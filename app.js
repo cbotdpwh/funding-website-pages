@@ -1,7 +1,10 @@
 (function () {
   'use strict';
   var TOKEN_KEY = 'fw_id_token';
-  var PAGES = ['dashboard', 'signin', 'request', 'approvals'];
+  var SESSION_KEY = 'fw_session';
+  var DASH_KEY = 'fw_dashboard';
+  var CLIENT_KEY = 'fw_client_id';
+  var PAGES = ['dashboard', 'signin', 'request', 'approvals', 'users'];
   var q = new URLSearchParams(location.search);
   var BOOT = {
     page: PAGES.indexOf(q.get('page')) >= 0 ? q.get('page') : 'dashboard',
@@ -10,9 +13,21 @@
     baseUrl: location.pathname,
     clientId: ''
   };
+  BOOT.clientId = store(localStorage, CLIENT_KEY) || '';
   var state = { session: null };
 
   // ---------- helpers ----------
+  // Browser storage can be switched off; every read and write is guarded.
+  function store(area, key, value) {
+    try {
+      if (value === undefined) return area.getItem(key);
+      if (value === null) area.removeItem(key); else area.setItem(key, value);
+    } catch (e) {}
+    return null;
+  }
+  function isAdmin(s) { return !!(s && s.signedIn && (s.role === 'OWNER' || s.role === 'ADMIN')); }
+  function roleLabel(r) { return { OWNER: 'Owner', ADMIN: 'Admin', USER: 'User', GUEST: 'Guest' }[r] || r; }
+  function fmt(n) { return Number(n || 0).toLocaleString('en-PH'); }
   function $(sel, root) { return (root || document).querySelector(sel); }
   function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
   function el(tag, attrs, text) {
@@ -26,8 +41,12 @@
     Object.keys(extra || {}).forEach(function (k) { q += '&' + k + '=' + encodeURIComponent(extra[k]); });
     return BOOT.baseUrl + q;
   }
-  function token() { try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
-  function setToken(t) { try { t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY); } catch (e) {} }
+  function token() { return store(sessionStorage, TOKEN_KEY) || ''; }
+  function setToken(t) {
+    store(sessionStorage, TOKEN_KEY, t || null);
+    store(sessionStorage, SESSION_KEY, null); // a new or cleared token means the saved session is stale
+    store(sessionStorage, DASH_KEY, null);
+  }
   function niceError(err) {
     var m = String((err && err.message) || err || 'Something went wrong.');
     return m.replace(/^(Exception|Error):\s*/, '').replace(/^(AUTH|DENIED|INPUT|CONFIG|DATA|SAVE):\s*/, '');
@@ -74,19 +93,22 @@
     $('#who').textContent = signedIn ? s.email : 'Guest';
     var chip = $('#role');
     chip.hidden = !signedIn;
-    chip.textContent = signedIn ? s.role : '';
+    chip.textContent = signedIn ? roleLabel(s.role) : '';
     $('#signout').hidden = !signedIn;
     $('#signin-link').hidden = !!signedIn;
-    $all('[data-admin-only]').forEach(function (n) { n.hidden = !(s && s.role === 'ADMIN'); });
-    var dash = $('#dash-action');
-    if (dash && s && (s.role === 'ADMIN' || s.role === 'USER')) dash.hidden = true;
+    $all('[data-admin-only]').forEach(function (n) { n.hidden = !isAdmin(s); });
+    $all('[data-hide-admin]').forEach(function (n) { n.hidden = isAdmin(s); });
   }
 
   // ---------- Google sign-in ----------
   var gsiReady = null;
+  // The sign-in client id arrives with the first session answer, then is kept in the browser.
+  var gotClientId;
+  var clientIdReady = new Promise(function (r) { gotClientId = r; });
+  if (BOOT.clientId) gotClientId();
   function loadGsi() {
     if (gsiReady) return gsiReady;
-    gsiReady = new Promise(function (resolve, reject) {
+    gsiReady = clientIdReady.then(function () { return new Promise(function (resolve, reject) {
       var s = document.createElement('script');
       s.src = 'https://accounts.google.com/gsi/client';
       s.async = true;
@@ -103,7 +125,7 @@
       };
       s.onerror = function () { reject(new Error('Could not reach Google sign-in. Check the connection and reload.')); };
       document.head.appendChild(s);
-    });
+    }); });
     return gsiReady;
   }
 
@@ -128,7 +150,7 @@
     if (state.session.signedIn) {
       panel.textContent = '';
       panel.appendChild(el('h2', {}, 'You are signed in'));
-      panel.appendChild(el('p', {}, state.session.email + ' has the ' + state.session.role + ' role.'));
+      panel.appendChild(el('p', {}, state.session.email + ' has the ' + roleLabel(state.session.role).toLowerCase() + ' role.'));
       var a = el('div', { 'class': 'actions' });
       a.appendChild(el('a', { 'class': 'btn primary', href: url('dashboard') }, 'Open the dashboard'));
       if (state.session.role === 'GUEST') a.appendChild(el('a', { 'class': 'btn', href: url('request') }, 'Request access'));
@@ -147,28 +169,28 @@
       signInPanel(p, 'Sign in first, so the request is tied to your Google account.');
       return;
     }
-    if (s.inactive) { body.appendChild(el('p', { 'class': 'notice error' }, 'This account is inactive. Ask an ADMIN to restore it.')); return; }
+    if (s.inactive) { body.appendChild(el('p', { 'class': 'notice error' }, 'This account was removed, so it cannot ask for a role. Ask an admin to restore it.')); return; }
     if (s.pending) {
       var w = el('div', { 'class': 'panel' });
       w.appendChild(el('h2', {}, 'Request #' + s.pending.approvalId + ' is waiting'));
-      w.appendChild(el('p', {}, 'You asked for the ' + s.pending.requestedRole + ' role. An ADMIN will review it; reload this page later to see the result.'));
+      w.appendChild(el('p', {}, 'You asked for the ' + roleLabel(s.pending.requestedRole).toLowerCase() + ' role. An admin will review it; reload this page later to see the result.'));
       body.appendChild(w); return;
     }
-    if (s.role === 'ADMIN') { body.appendChild(el('p', { 'class': 'notice' }, 'You already have the ADMIN role, the highest there is.')); return; }
+    if (isAdmin(s)) { body.appendChild(el('p', { 'class': 'notice' }, 'You already have the ' + roleLabel(s.role).toLowerCase() + ' role, so there is nothing to request.')); return; }
 
     body.appendChild(document.importNode($('#tpl-request-form').content, true));
     var form = $('form', body);
     var known = !!s.userId;
     if (known) {
       $('[data-names]', form).hidden = true;
-      form.insertBefore(el('p', {}, 'Requesting as ' + [s.givenName, s.middleName, s.familyName].filter(Boolean).join(' ') + ' (' + s.role + ').'), form.firstChild);
+      form.insertBefore(el('p', {}, 'Requesting as ' + [s.givenName, s.middleName, s.familyName].filter(Boolean).join(' ') + ' (' + roleLabel(s.role).toLowerCase() + ').'), form.firstChild);
     } else {
       $('#f-last', form).value = s.familyName || '';
       $('#f-first', form).value = s.givenName || '';
     }
     if (s.role === 'USER') {
-      $('input[value="2"]', form).closest('.choice').remove();
-      $('input[value="1"]', form).checked = true;
+      $('input[value="3"]', form).closest('.choice').remove();
+      $('input[value="2"]', form).checked = true;
     }
     var msg = $('[data-msg]', form);
     form.addEventListener('submit', function (ev) {
@@ -199,7 +221,8 @@
         body.textContent = '';
         var ok = el('div', { 'class': 'panel' });
         ok.appendChild(el('h2', {}, 'Request #' + r.approvalId + ' sent'));
-        ok.appendChild(el('p', {}, 'Every active ADMIN has been emailed. You keep guest access until one of them approves.'));
+        ok.appendChild(el('p', {}, 'Every active admin has been emailed. You keep guest access until one of them approves.'));
+        store(sessionStorage, SESSION_KEY, null);
         body.appendChild(ok);
         ok.setAttribute('tabindex', '-1'); ok.focus();
       }).catch(function (e) {
@@ -219,8 +242,8 @@
       signInPanel(p, 'Sign in with Google to review requests. Opening this page from an email does not approve anything.');
       return;
     }
-    if (s.role !== 'ADMIN') {
-      body.appendChild(el('p', { 'class': 'notice' }, 'Only an ADMIN can review role requests. You are signed in as ' + s.role + '.'));
+    if (!isAdmin(s)) {
+      body.appendChild(el('p', { 'class': 'notice' }, 'Only an admin can review role requests. You are signed in as ' + roleLabel(s.role).toLowerCase() + '.'));
       return;
     }
     var tabs = el('nav', { 'class': 'tabs', 'aria-label': 'Filter requests' });
@@ -268,7 +291,7 @@
         var empty = el('div', { 'class': 'empty' });
         empty.appendChild(el('h2', {}, BOOT.status === 'all' ? 'No requests yet' : 'Nothing is waiting'));
         empty.appendChild(el('p', {}, BOOT.status === 'all'
-          ? 'Requests appear here when someone asks for the USER or ADMIN role.'
+          ? 'Requests appear here when someone asks for the user or admin role.'
           : 'Every request has been decided. Past decisions are under All requests.'));
         if (BOOT.status !== 'all') empty.appendChild(el('a', { 'class': 'btn', href: url('approvals', { status: 'all' }) }, 'See all requests'));
         region.appendChild(empty);
@@ -309,15 +332,15 @@
     var c;
     c = cell('No.', 'num'); c.v.textContent = '#' + r.approvalId; tr.appendChild(c.td);
     c = cell('Person'); c.v.appendChild(el('span', {}, r.name || '(no name)')); c.v.appendChild(el('span', { 'class': 'sub' }, r.email)); tr.appendChild(c.td);
-    c = cell('Now'); c.v.textContent = r.currentRole; tr.appendChild(c.td);
-    c = cell('Asks for'); c.v.textContent = r.requestedRole; tr.appendChild(c.td);
+    c = cell('Now'); c.v.textContent = roleLabel(r.currentRole); tr.appendChild(c.td);
+    c = cell('Asks for'); c.v.textContent = roleLabel(r.requestedRole); tr.appendChild(c.td);
     c = cell('Requested', 'date'); c.v.textContent = r.requested; tr.appendChild(c.td);
     c = cell('Status'); c.v.appendChild(statusChip(r.status));
     if (r.decided) c.v.appendChild(el('span', { 'class': 'sub' }, r.decidedBy + ', ' + r.decided));
     tr.appendChild(c.td);
     c = cell('Action');
     if (r.status !== 'Pending') c.v.appendChild(el('span', { 'class': 'sub' }, 'Decided'));
-    else if (r.isOwn) c.v.appendChild(el('span', { 'class': 'sub' }, 'Your request: another ADMIN decides'));
+    else if (r.isOwn) c.v.appendChild(el('span', { 'class': 'sub' }, 'Your request: another admin decides'));
     else actionButtons(c.v, r, region);
     tr.appendChild(c.td);
     return tr;
@@ -340,8 +363,8 @@
     cell.textContent = '';
     var box = el('div', { 'class': 'confirm' });
     var q = decision === 'APPROVE'
-      ? 'Give ' + (r.name || r.email) + ' the ' + r.requestedRole + ' role?'
-      : 'Deny ' + (r.name || r.email) + '’s request for ' + r.requestedRole + '?';
+      ? 'Give ' + (r.name || r.email) + ' the ' + roleLabel(r.requestedRole).toLowerCase() + ' role?'
+      : 'Deny ' + (r.name || r.email) + '’s request for the ' + roleLabel(r.requestedRole).toLowerCase() + ' role?';
     var p = el('p', { id: 'q-' + r.approvalId }, q);
     box.appendChild(p);
     var yes = el('button', { type: 'button', 'class': 'btn primary', 'aria-describedby': 'q-' + r.approvalId }, decision === 'APPROVE' ? 'Yes, approve' : 'Yes, deny');
@@ -354,6 +377,7 @@
     yes.addEventListener('click', function () {
       yes.disabled = true; no.disabled = true; yes.setAttribute('aria-busy', 'true'); yes.textContent = 'Saving…';
       call('decide', r.approvalId, decision).then(function () {
+        store(sessionStorage, DASH_KEY, null);
         loadLedger(region);
       }).catch(function (e) {
         if (isAuthError(e)) { setToken(''); start(); return; }
@@ -364,21 +388,254 @@
     });
   }
 
-  // ---------- start ----------
-  function start() {
-    var cfg = BOOT.clientId ? Promise.resolve() : call('config').then(function (c) { BOOT.clientId = c.clientId; });
-    cfg.then(function () { return call('session'); }).then(function (s) {
-      if (token() && !s.signedIn) setToken(''); // expired or refused: back to guest
-      state.session = s;
-      paintAccount();
-      if (BOOT.page === 'signin') renderSignin();
-      if (BOOT.page === 'request') renderRequest();
-      if (BOOT.page === 'approvals') renderApprovals();
-    }).catch(function (e) {
-      var main = $('[data-page="' + BOOT.page + '"]');
-      var box = el('p', { 'class': 'notice error', role: 'alert' }, 'The site could not start: ' + niceError(e));
-      main.appendChild(box);
+  // ---------- shared states ----------
+  function errorBox(region, what, e, retry) {
+    region.setAttribute('aria-busy', 'false');
+    region.textContent = '';
+    var box = el('div', { 'class': 'notice error', role: 'alert' });
+    box.appendChild(el('p', {}, 'Could not load ' + what + ': ' + niceError(e)));
+    var b = el('button', { type: 'button', 'class': 'btn' }, 'Try again');
+    b.addEventListener('click', retry);
+    var a = el('div', { 'class': 'actions' }); a.appendChild(b); box.appendChild(a);
+    region.appendChild(box);
+  }
+
+  // ---------- dashboard ----------
+  // Every figure comes from the sheet through the back office; none are typed in here.
+  function renderDashboard(data) {
+    var body = $('#dash-body');
+    var s = state.session;
+    body.setAttribute('aria-busy', 'false');
+    body.textContent = '';
+    var figs = el('dl', { 'class': 'figures' });
+    function fig(label, value, note) {
+      var d = el('div', { 'class': 'figure-box' });
+      d.appendChild(el('dt', {}, label));
+      d.appendChild(el('dd', { 'class': 'figure' }, fmt(value)));
+      if (note) d.appendChild(el('dd', { 'class': 'note' }, note));
+      figs.appendChild(d);
+    }
+    fig('Funding requests', data.totalRequests, 'Logged on this site');
+    fig('Checklist items missing', data.checklistMissing, 'Documents still to upload');
+    if (typeof data.approvalsWaiting === 'number') fig('Role requests waiting', data.approvalsWaiting, 'Shown to admins only');
+    body.appendChild(figs);
+
+    if (!data.totalRequests) {
+      var empty = el('div', { 'class': 'empty' });
+      empty.appendChild(el('h2', {}, 'No funding requests yet'));
+      empty.appendChild(el('p', {}, 'Counts by status appear here once the first funding request is logged on this site.'));
+      if (!s || !s.signedIn || s.role === 'GUEST') empty.appendChild(el('a', { 'class': 'btn', href: url('request') }, 'Request access'));
+      else if (isAdmin(s) && data.approvalsWaiting) empty.appendChild(el('a', { 'class': 'btn', href: url('approvals') }, 'Review waiting role requests'));
+      body.appendChild(empty);
+      return;
+    }
+    var t = el('table', { 'class': 'ledger compact' });
+    t.appendChild(el('caption', {}, 'Requests by status'));
+    var hr = el('tr'); hr.appendChild(el('th', { scope: 'col' }, 'Status')); hr.appendChild(el('th', { scope: 'col', 'class': 'num' }, 'Requests'));
+    var thead = el('thead'); thead.appendChild(hr); t.appendChild(thead);
+    var tb = el('tbody');
+    data.byStatus.forEach(function (r) {
+      var tr = el('tr');
+      var a = cell('Status'); a.v.textContent = r.status; tr.appendChild(a.td);
+      var b = cell('Requests', 'num'); b.v.textContent = fmt(r.count); tr.appendChild(b.td);
+      tb.appendChild(tr);
     });
+    t.appendChild(tb);
+    body.appendChild(t);
+  }
+
+  function dashboardLoading() {
+    var body = $('#dash-body');
+    body.setAttribute('aria-busy', 'true');
+    body.textContent = '';
+    var figs = el('div', { 'class': 'figures skeleton', 'aria-hidden': 'true' });
+    for (var i = 0; i < 2; i++) { var d = el('div', { 'class': 'figure-box' }); d.appendChild(el('span')); d.appendChild(el('span')); figs.appendChild(d); }
+    body.appendChild(figs);
+    body.appendChild(el('p', { 'class': 'visually-hidden' }, 'Loading the summary…'));
+  }
+
+  // Shows the last saved figures at once (if any), then fetches fresh ones.
+  function loadDashboard() {
+    var cached = null;
+    try { cached = JSON.parse(store(sessionStorage, DASH_KEY) || 'null'); } catch (e) {}
+    if (cached) renderDashboard(cached); else dashboardLoading();
+    return call('dashboard').then(function (d) {
+      store(sessionStorage, DASH_KEY, JSON.stringify(d));
+      return d;
+    }, function (e) {
+      if (cached && !isAuthError(e)) return null; // keep the saved figures rather than blank the page
+      throw e;
+    });
+  }
+
+  // ---------- people (admins and the owner) ----------
+  var ACTION_TEXT = {
+    DEACTIVATE: { button: 'Remove', yes: 'Yes, remove', ask: function (u) { return 'Remove ' + who(u) + '? They lose access; their records stay.'; } },
+    REACTIVATE: { button: 'Restore', yes: 'Yes, restore', ask: function (u) { return 'Restore ' + who(u) + ' as ' + roleLabel(u.role).toLowerCase() + '?'; } },
+    MAKE_USER: { button: 'Make user', yes: 'Yes, make user', ask: function (u) { return 'Change ' + who(u) + ' from admin to user?'; } },
+    TRANSFER_OWNER: { button: 'Make owner', yes: 'Yes, hand over', ask: function (u) { return 'Hand the owner role to ' + who(u) + '? You become an admin, and only the new owner can undo this.'; } }
+  };
+  function who(u) { return u.name || u.email; }
+  var UCOLS = ['No.', 'Person', 'Role', 'Access', 'Action'];
+
+  function renderUsers() {
+    var body = $('#users-body');
+    var s = state.session;
+    body.textContent = '';
+    if (!s.signedIn) {
+      var p = el('div', { 'class': 'panel' }); body.appendChild(p);
+      signInPanel(p, 'Sign in with Google to manage who can use the site.');
+      return;
+    }
+    if (!isAdmin(s)) {
+      body.appendChild(el('p', { 'class': 'notice' }, 'Only an admin or the owner can manage people. You are signed in as ' + roleLabel(s.role).toLowerCase() + '.'));
+      return;
+    }
+    var region = el('div', { 'aria-live': 'polite', 'aria-busy': 'true' });
+    body.appendChild(region);
+    loadUsers(region);
+  }
+
+  function usersShell() {
+    var table = el('table', { 'class': 'ledger' });
+    table.appendChild(el('caption', { 'class': 'visually-hidden' }, 'People who can sign in'));
+    var tr = el('tr');
+    UCOLS.forEach(function (c) { tr.appendChild(el('th', { scope: 'col' }, c)); });
+    var thead = el('thead'); thead.appendChild(tr); table.appendChild(thead);
+    table.appendChild(el('tbody'));
+    return table;
+  }
+
+  function loadUsers(region, focusUserId) {
+    region.textContent = '';
+    region.setAttribute('aria-busy', 'true');
+    var table = usersShell();
+    for (var i = 0; i < 3; i++) {
+      var tr = el('tr', { 'class': 'skeleton', 'aria-hidden': 'true' });
+      UCOLS.forEach(function (c) { var x = cell(c); x.v.appendChild(el('span')); tr.appendChild(x.td); });
+      $('tbody', table).appendChild(tr);
+    }
+    region.appendChild(table);
+    region.appendChild(el('p', { 'class': 'visually-hidden' }, 'Loading people…'));
+    call('listUsers').then(function (res) {
+      region.setAttribute('aria-busy', 'false');
+      region.textContent = '';
+      if (!res.rows.length) {
+        var empty = el('div', { 'class': 'empty' });
+        empty.appendChild(el('h2', {}, 'Nobody has access yet'));
+        empty.appendChild(el('p', {}, 'People appear here once an admin approves their role request.'));
+        region.appendChild(empty);
+        return;
+      }
+      var t = usersShell();
+      res.rows.forEach(function (u) { $('tbody', t).appendChild(userRow(u, region)); });
+      region.appendChild(t);
+      if (focusUserId) { var b = $('tr[data-user="' + focusUserId + '"] button', t); if (b) b.focus(); }
+    }).catch(function (e) {
+      if (isAuthError(e)) { setToken(''); start(); return; }
+      errorBox(region, 'people', e, function () { loadUsers(region); });
+    });
+  }
+
+  function userRow(u, region) {
+    var tr = el('tr', { 'data-user': String(u.userId) });
+    var c;
+    c = cell('No.', 'num'); c.v.textContent = '#' + u.userId; tr.appendChild(c.td);
+    c = cell('Person'); c.v.appendChild(el('span', {}, (u.name || '(no name)') + (u.isMe ? ' (you)' : ''))); c.v.appendChild(el('span', { 'class': 'sub' }, u.email)); tr.appendChild(c.td);
+    c = cell('Role'); c.v.textContent = roleLabel(u.role); tr.appendChild(c.td);
+    c = cell('Access'); c.v.appendChild(el('span', { 'class': 'chip ' + (u.active ? 'ok' : 'no') }, u.active ? 'Active' : 'Removed')); tr.appendChild(c.td);
+    c = cell('Action');
+    if (!u.actions.length) c.v.appendChild(el('span', { 'class': 'sub' }, u.isMe ? 'This is you' : u.role === 'OWNER' ? 'The owner cannot be changed here' : 'Only the owner can change admins'));
+    else userButtons(c.v, u, region);
+    tr.appendChild(c.td);
+    return tr;
+  }
+
+  function userButtons(cellV, u, region) {
+    cellV.textContent = '';
+    var wrap = el('div', { 'class': 'actions' });
+    u.actions.forEach(function (act) {
+      var t = ACTION_TEXT[act];
+      if (!t) return;
+      var b = el('button', { type: 'button', 'class': 'btn', 'aria-label': t.button + ': ' + who(u) }, t.button);
+      b.addEventListener('click', function () { userConfirm(cellV, u, act, region); });
+      wrap.appendChild(b);
+    });
+    cellV.appendChild(wrap);
+  }
+
+  function userConfirm(cellV, u, act, region) {
+    $all('.ledger .confirm [data-cancel]').forEach(function (b) { b.click(); });
+    var t = ACTION_TEXT[act];
+    cellV.textContent = '';
+    var box = el('div', { 'class': 'confirm' });
+    box.appendChild(el('p', { id: 'u-' + u.userId }, t.ask(u)));
+    var yes = el('button', { type: 'button', 'class': 'btn primary', 'aria-describedby': 'u-' + u.userId }, t.yes);
+    var no = el('button', { type: 'button', 'class': 'btn', 'data-cancel': '' }, 'Cancel');
+    var msg = el('p', { 'class': 'help', role: 'status' });
+    box.appendChild(yes); box.appendChild(no); box.appendChild(msg);
+    cellV.appendChild(box);
+    yes.focus();
+    no.addEventListener('click', function () { userButtons(cellV, u, region); var b = $('button', cellV); if (b) b.focus(); });
+    yes.addEventListener('click', function () {
+      yes.disabled = true; no.disabled = true; yes.setAttribute('aria-busy', 'true'); yes.textContent = 'Saving…';
+      call('updateUser', u.userId, act).then(function () {
+        store(sessionStorage, DASH_KEY, null);
+        if (act === 'TRANSFER_OWNER') { store(sessionStorage, SESSION_KEY, null); start(); return; }
+        loadUsers(region, u.userId);
+      }).catch(function (e) {
+        if (isAuthError(e)) { setToken(''); start(); return; }
+        yes.disabled = false; no.disabled = false; yes.removeAttribute('aria-busy'); yes.textContent = t.yes;
+        msg.textContent = niceError(e); msg.classList.add('error');
+      });
+    });
+  }
+
+  // ---------- start ----------
+  // Speed: the page frame shows at once, the last known session paints the
+  // header straight away, and the session and dashboard calls go out together.
+  function renderPage() {
+    paintAccount();
+    if (BOOT.page === 'signin') renderSignin();
+    if (BOOT.page === 'request') renderRequest();
+    if (BOOT.page === 'approvals') renderApprovals();
+    if (BOOT.page === 'users') renderUsers();
+  }
+
+  var GUEST = { signedIn: false, role: 'GUEST', email: '', userId: null, pending: null, inactive: false };
+
+  function start() {
+    var cached = null;
+    if (!token()) cached = GUEST;
+    else { try { cached = JSON.parse(store(sessionStorage, SESSION_KEY) || 'null'); } catch (e) {} }
+    // Pages that load their own data wait for the fresh session, so they never act on stale rights.
+    var waits = BOOT.page === 'users' || BOOT.page === 'approvals' || BOOT.page === 'request';
+    if (cached) { state.session = cached; paintAccount(); if (!waits) renderPage(); }
+    if (BOOT.clientId && BOOT.page === 'signin') loadGsi(); // fetch the Google button script early
+
+    var dash = BOOT.page === 'dashboard' ? loadDashboard() : null;
+    var sess = call('session').then(function (s) {
+      if (s.clientId && s.clientId !== BOOT.clientId) { BOOT.clientId = s.clientId; store(localStorage, CLIENT_KEY, s.clientId); }
+      delete s.clientId;
+      gotClientId();
+      if (token() && !s.signedIn) setToken(''); // expired or refused: back to guest
+      var changed = JSON.stringify(s) !== JSON.stringify(cached);
+      state.session = s;
+      if (s.signedIn) store(sessionStorage, SESSION_KEY, JSON.stringify(s));
+      if (changed || waits) renderPage();
+      return s;
+    });
+    sess.catch(function (e) {
+      var main = $('[data-page="' + BOOT.page + '"]');
+      if ($('.start-error', main)) return;
+      main.appendChild(el('p', { 'class': 'notice error start-error', role: 'alert' }, 'The site could not start: ' + niceError(e)));
+    });
+    if (dash) {
+      Promise.all([sess, dash]).then(function (r) { if (r[1]) renderDashboard(r[1]); }).catch(function (e) {
+        if (isAuthError(e)) { setToken(''); start(); return; }
+        errorBox($('#dash-body'), 'the summary', e, function () { start(); });
+      });
+    }
   }
 
   wireNav();

@@ -5,22 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Funding requests</title>
   <meta name="description" content="Log funding requests, track their status and the documents each one needs.">
+  <link rel="preconnect" href="https://script.google.com">
+  <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600&family=Red+Hat+Mono:wght@400;500&family=Red+Hat+Text:wght@400;500&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+  <link rel="icon" type="image/png" href="dpwh-seal-96.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="bar">
+  <header>
+    <div class="bar">
     <div class="container bar-inner">
-      <a class="wordmark" data-nav="dashboard" href="#" aria-label="Funding requests, dashboard">Funding requests</a>
-      <nav aria-label="Main">
-        <ul class="nav">
-          <li><a data-nav="dashboard" href="#">Dashboard</a></li>
-          <li><a data-nav="request" href="#">Request access</a></li>
-          <li data-admin-only hidden><a data-nav="approvals" href="#">Approvals</a></li>
-        </ul>
-      </nav>
+      <a class="brand" data-nav="dashboard" href="#">
+        <img src="dpwh-seal-96.png" srcset="dpwh-seal-96.png 1x, dpwh-seal-192.png 2x" width="44" height="44" alt="DPWH seal">
+        <span class="brand-text"><b>DPWH Region III</b><span>Funding requests</span></span>
+      </a>
       <div class="account" aria-live="polite">
         <span id="who" class="who">Guest</span>
         <span id="role" class="chip" hidden></span>
@@ -28,6 +28,15 @@
         <a id="signin-link" class="linkish" data-nav="signin" href="#">Sign in</a>
       </div>
     </div>
+    </div>
+    <nav class="subnav" aria-label="Main">
+      <ul class="container nav">
+        <li><a data-nav="dashboard" href="#">Dashboard</a></li>
+        <li data-hide-admin><a data-nav="request" href="#">Request access</a></li>
+        <li data-admin-only hidden><a data-nav="approvals" href="#">Approvals</a></li>
+        <li data-admin-only hidden><a data-nav="users" href="#">People</a></li>
+      </ul>
+    </nav>
   </header>
 
   <main id="main" class="container" tabindex="-1">
@@ -38,11 +47,7 @@
         <h1>Funding dashboard</h1>
         <p>A summary of every funding request, open to everyone.</p>
       </div>
-      <div class="empty">
-        <h2>No summaries yet</h2>
-        <p>Totals by status and fund source appear here once funding requests are logged on this site.</p>
-        <a class="btn" data-nav="request" href="#" id="dash-action">Request access to log requests</a>
-      </div>
+      <div id="dash-body" aria-live="polite"></div>
     </section>
 
     <section data-page="signin" hidden>
@@ -56,7 +61,7 @@
     <section data-page="request" hidden>
       <div class="page-head">
         <h1>Request access</h1>
-        <p>Ask for the USER or ADMIN role. Any other ADMIN reviews it.</p>
+        <p>Ask for the user or admin role. An admin reviews it.</p>
       </div>
       <div id="request-body" aria-live="polite"></div>
     </section>
@@ -64,9 +69,17 @@
     <section data-page="approvals" hidden>
       <div class="page-head">
         <h1>Role requests</h1>
-        <p>Approve or deny requests for the USER and ADMIN roles. Your own request is decided by another ADMIN.</p>
+        <p>Approve or deny requests for the user and admin roles. Your own request is decided by another admin.</p>
       </div>
       <div id="approvals-body"></div>
+    </section>
+
+    <section data-page="users" hidden>
+      <div class="page-head">
+        <h1>People</h1>
+        <p>Everyone who can sign in. Removing someone only switches their access off; their records stay.</p>
+      </div>
+      <div id="users-body"></div>
     </section>
   </main>
 
@@ -89,8 +102,8 @@
       </div>
       <fieldset>
         <legend>Role</legend>
-        <label class="choice"><input type="radio" name="role" value="2" checked><b>User</b><span>Log requests, evaluate them and upload checklist documents.</span></label>
-        <label class="choice" data-admin-choice><input type="radio" name="role" value="1"><b>Admin</b><span>Everything a user does, plus choice lists, reference tabs and approvals.</span></label>
+        <label class="choice"><input type="radio" name="role" value="3" checked><b>User</b><span>Log requests, evaluate them and upload checklist documents.</span></label>
+        <label class="choice" data-admin-choice><input type="radio" name="role" value="2"><b>Admin</b><span>Everything a user does, plus choice lists, reference tabs, approvals and removing users.</span></label>
       </fieldset>
       <p class="help" data-msg role="status"></p>
       <div class="actions"><button type="submit" class="btn primary">Send request</button></div>
