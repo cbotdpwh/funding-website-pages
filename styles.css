@@ -22,7 +22,6 @@
   --radius-panel: 12px; --radius-btn: 8px; --radius-chip: 6px; --rule-hair: 1px;
   --shadow-panel: 0 2px 12px rgba(25, 45, 60, 0.05);
   --shadow-raised: 0 8px 24px rgba(25, 45, 60, 0.18); --shadow-press: 0 1px 2px rgba(25, 45, 60, 0.18);
-  --mascot-hat: #E8711C; --mascot-hat-brim: #C2560F; --mascot-hat-shine: #F39A55; --mascot-hat-edge: #A8682F;
 }
 *, *::before, *::after { box-sizing: border-box; }
 html, body { overflow-x: clip; }
@@ -265,10 +264,6 @@ th.num .sorter { flex-direction: row-reverse; }
 .ml-ring-track { fill: none; stroke: var(--dpwh-blue-soft); stroke-width: 34; }
 .ml-ring { fill: none; stroke: var(--dpwh-navy); stroke-width: 34; stroke-linecap: round; transition: stroke-dashoffset 420ms var(--ease-out), stroke var(--dur-base) var(--ease-out); }
 .ready .ml-ring { stroke: var(--approved); }
-.ml-hat { fill: var(--mascot-hat); }
-.ml-hat-shine { fill: var(--mascot-hat-shine); }
-.ml-hat-ridge { fill: var(--mascot-hat-brim); }
-.ml-brim { fill: var(--mascot-hat-brim); }
 .ml-blink { opacity: 0; animation: ml-blink 4.6s steps(1, end) infinite 1.2s; }
 .mascot .ml-figure { transform-box: view-box; transform-origin: 640px 1240px; animation: ml-bob 2.4s ease-in-out infinite; }
 @keyframes ml-bob { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-16px) rotate(-1deg); } }
