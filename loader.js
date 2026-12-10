@@ -33,10 +33,19 @@
     '</g></g></g>' +
     '</svg>';
 
+  // Loaders still working, and the welcome screen (splash) if it is up.
+  // While the splash is up, other loaders stay hidden behind it, and the
+  // splash waits for them to finish before it opens the page.
+  var active = [];
+  var splashUp = false;
+
   function create(label, opts) {
     opts = opts || {};
+    var me = {};
+    if (!opts.splash) active.push(me);
+    function forget() { var i = active.indexOf(me); if (i >= 0) active.splice(i, 1); }
     var box = document.createElement('div');
-    box.className = 'loading-screen' + (opts.compact ? ' compact' : '');
+    box.className = 'loading-screen' + (opts.compact ? ' compact' : '') + (opts.splash ? ' splash' : '');
     // The full-screen version sits outside <main>, so it is its own labelled region (a landmark).
     if (!opts.compact) { box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'Loading'); }
     var inner = document.createElement('div');
@@ -70,13 +79,16 @@
     paint();
     // Fast loads show nothing at all.
     box.hidden = true;
-    var showTimer = setTimeout(function () {
+    var showTimer;
+    function show() {
       if (finished) return;
+      if (splashUp && !opts.splash) { showTimer = setTimeout(show, 150); return; }
       // Sit just under the site header, so the seal and menu stay in view.
       var head = document.querySelector('body > header');
-      if (!opts.compact && head) box.style.top = Math.max(0, head.getBoundingClientRect().bottom) + 'px';
+      if (!opts.compact && !opts.splash && head) box.style.top = Math.max(0, head.getBoundingClientRect().bottom) + 'px';
       box.hidden = false;
-    }, opts.delay === undefined ? 400 : opts.delay);
+    }
+    if (opts.delay === 0) show(); else showTimer = setTimeout(show, opts.delay === undefined ? 400 : opts.delay);
 
     function still() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
     function remove() { if (box.parentNode) box.parentNode.removeChild(box); }
@@ -97,7 +109,7 @@
        * reveal: the element that opens (default: the page's main area).
        */
       done: function (reveal) {
-        finished = true;
+        finished = true; forget();
         clearInterval(timer); clearTimeout(showTimer);
         if (box.hidden) { remove(); return Promise.resolve(); }
         p = 1; paint();
@@ -129,12 +141,40 @@
       },
       /** Stop without finishing (an error is about to be shown). */
       stop: function () {
-        finished = true;
+        finished = true; forget();
         clearInterval(timer); clearTimeout(showTimer);
         remove();
       }
     };
   }
 
-  window.FWLoader = { create: create };
+  /**
+   * The welcome screen (D-069): the eagle in front of the whole site, once per
+   * browser tab. It stays at least a moment (so he can blink), and leaves when
+   * the page says its first answers are in (release) and no other loader is
+   * still working. Then the page opens from the centre.
+   */
+  function splash(label) {
+    var ld = create(label, { splash: true, delay: 0, step: 'Getting things ready' });
+    document.body.appendChild(ld.el);
+    splashUp = true;
+    var t0 = Date.now(), MIN = 1600, MAX = 12000, released = false, gone = false;
+    function check() {
+      if (gone) return;
+      var waited = Date.now() - t0;
+      if (waited > MAX || (released && waited >= MIN && !active.length)) {
+        gone = true;
+        ld.done(document.querySelector('main')).then(function () { splashUp = false; });
+        return;
+      }
+      setTimeout(check, 100);
+    }
+    setTimeout(check, 100);
+    return {
+      step: ld.step,
+      release: function () { released = true; }
+    };
+  }
+
+  window.FWLoader = { create: create, splash: splash };
 })();

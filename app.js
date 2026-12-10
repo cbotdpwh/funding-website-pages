@@ -5,6 +5,7 @@
   var DASH_KEY = 'fw_dashboard';
   var LIST_KEY = 'fw_requests'; // the last few request pages seen, so going back shows them at once
   var CLIENT_KEY = 'fw_client_id';
+  var HELLO_KEY = 'fw_hello'; // set once the eagle has welcomed this tab
   var PAGES = ['dashboard', 'requests', 'fund', 'signin', 'request', 'approvals', 'users'];
   var q = new URLSearchParams(location.search);
   var BOOT = {
@@ -86,10 +87,12 @@
 
   // ---------- shell ----------
   function wireNav() {
+    // The request detail page belongs under Requests in the menu.
+    var here = BOOT.page === 'fund' ? 'requests' : BOOT.page;
     $all('[data-nav]').forEach(function (a) {
       var p = a.getAttribute('data-nav');
       a.setAttribute('href', url(p));
-      if (p === BOOT.page && a.closest('.nav')) a.setAttribute('aria-current', 'page');
+      if (p === here && a.closest('.dock')) a.setAttribute('aria-current', 'page');
     });
     $('[data-page="' + BOOT.page + '"]').hidden = false;
     $('#signout').addEventListener('click', function () {
@@ -479,28 +482,137 @@
     return p;
   }
 
-  function renderDashboard(data) {
+  // ---------- line art for the dashboard cards (D-069) ----------
+  // Small isometric drawings, drawn as thin lines with one orange part, like
+  // an engineer's sketch. Points are (x, y, z) on a flat grid; iso() tilts
+  // them 30 degrees. Shapes are listed back to front and filled with the card
+  // colour, so a nearer shape hides the lines behind it.
+  function iso(p) { return [(p[0] - p[1]) * 0.866, (p[0] + p[1]) * 0.5 - p[2]]; }
+  function box(x, y, z, w, d, h) {
+    // the three faces you can see: right side, front side, top
+    return [
+      [[x + w, y, z], [x + w, y + d, z], [x + w, y + d, z + h], [x + w, y, z + h]],
+      [[x, y + d, z], [x + w, y + d, z], [x + w, y + d, z + h], [x, y + d, z + h]],
+      [[x, y, z + h], [x + w, y, z + h], [x + w, y + d, z + h], [x, y + d, z + h]]
+    ];
+  }
+  function flat(x, y, z, w, d) { return [[x, y, z], [x + w, y, z], [x + w, y + d, z], [x, y + d, z]]; }
+  function line(a, b) { return { pts: [a, b], open: true }; }
+  var ART = {
+    // a tray of request papers with an orange tab on the top sheet
+    requests: function () {
+      var s = [];
+      box(0, 0, 0, 64, 44, 12).forEach(function (f) { s.push({ pts: f }); });
+      [0, 1, 2].forEach(function (i) { s.push({ pts: flat(6 + 3 * i, 4 - 1 * i, 14 + 5 * i, 50, 34) }); });
+      var z = 24;
+      [10, 16, 22].forEach(function (y, i) { s.push(line([16, y, z], [i === 2 ? 40 : 52, y, z])); });
+      s.push({ pts: flat(48, 26, z + 0.5, 10, 6), accent: true });
+      return s;
+    },
+    // a clipboard: three rows ticked, one still missing (orange)
+    checklist: function () {
+      var s = [];
+      box(0, 0, 0, 46, 62, 3).forEach(function (f) { s.push({ pts: f }); });
+      box(15, -3, 3, 16, 7, 4).forEach(function (f) { s.push({ pts: f }); });
+      [14, 26, 38, 50].forEach(function (y, i) {
+        var missing = i === 3;
+        s.push({ pts: flat(6, y - 3, 3, 7, 7), accent: missing });
+        s.push(line([17, y, 3], [missing ? 32 : 40, y, 3]));
+        if (!missing) s.push({ pts: [[7.5, y, 3], [9.5, y + 2.5, 3], [12, y - 2.5, 3]], open: true });
+      });
+      return s;
+    },
+    // an ID card with an orange clip: someone asking for access
+    people: function () {
+      var s = [];
+      box(0, 0, 0, 62, 42, 2.5).forEach(function (f) { s.push({ pts: f }); });
+      s.push({ pts: flat(6, 9, 2.5, 17, 24) });
+      var head = [], shoulders = [];
+      for (var a = 0; a <= 24; a++) { var t = a / 24 * Math.PI * 2; head.push([14.5 + 3.6 * Math.cos(t), 17 + 3.6 * Math.sin(t), 2.5]); }
+      for (var b = 0; b <= 12; b++) { var u = Math.PI + b / 12 * Math.PI; shoulders.push([14.5 + 6 * Math.cos(u), 30 + 5 * Math.sin(u), 2.5]); }
+      s.push({ pts: head, open: true });
+      s.push({ pts: shoulders, open: true });
+      [14, 21, 28].forEach(function (y, i) { s.push(line([29, y, 2.5], [i === 1 ? 46 : 55, y, 2.5])); });
+      box(25, -5, 2.5, 12, 6, 3).forEach(function (f) { s.push({ pts: f, accent: true }); });
+      return s;
+    }
+  };
+  function drawArt(name) {
+    var NS = 'http://www.w3.org/2000/svg';
+    var shapes = ART[name](), minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'art'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
+    shapes.forEach(function (sh, i) {
+      var d = sh.pts.map(function (p, j) {
+        var q = iso(p);
+        minX = Math.min(minX, q[0]); maxX = Math.max(maxX, q[0]); minY = Math.min(minY, q[1]); maxY = Math.max(maxY, q[1]);
+        return (j ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1);
+      }).join('') + (sh.open ? '' : 'Z');
+      var path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', d);
+      path.setAttribute('pathLength', '1');
+      if (sh.accent) path.setAttribute('class', 'accent');
+      else if (sh.open) path.setAttribute('class', 'open');
+      path.style.setProperty('--i', String(i));
+      svg.appendChild(path);
+    });
+    var pad = 3;
+    svg.setAttribute('viewBox', [minX - pad, minY - pad, maxX - minX + 2 * pad, maxY - minY + 2 * pad].map(function (n) { return n.toFixed(1); }).join(' '));
+    return svg;
+  }
+
+  // Big figures count up from zero on the first showing. The real number is in
+  // the page for screen readers from the start; only the moving copy is hidden.
+  function figure(cls, value, animate) {
+    var p = el('p', { 'class': cls });
+    var shown = el('span', { 'aria-hidden': 'true' }, animate ? '0' : fmt(value));
+    p.appendChild(shown);
+    p.appendChild(el('span', { 'class': 'visually-hidden' }, fmt(value)));
+    if (animate && value > 0 && window.requestAnimationFrame) {
+      var t0 = null, ms = 900;
+      var stepFn = function (t) {
+        if (t0 === null) t0 = t;
+        var k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+        shown.textContent = fmt(Math.round(value * e));
+        if (k < 1) requestAnimationFrame(stepFn);
+      };
+      setTimeout(function () { requestAnimationFrame(stepFn); }, 250);
+    } else shown.textContent = fmt(value);
+    return p;
+  }
+  function stillMotion() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
+
+  // A dashboard card: index number, drawing, title, figure (reference style, D-069).
+  function kpiCard(n, tone, art, id, label, value, note, extra, animate) {
+    var k = el('section', { 'class': 'kpi tone-' + tone, 'aria-labelledby': id });
+    k.style.setProperty('--n', String(n - 1));
+    k.appendChild(el('span', { 'class': 'brackets', 'aria-hidden': 'true' }));
+    k.appendChild(el('span', { 'class': 'kpi-no', 'aria-hidden': 'true' }, ('00' + n).slice(-3)));
+    k.appendChild(drawArt(art));
+    var foot = el('div', { 'class': 'kpi-foot' });
+    foot.appendChild(el('h2', { id: id, 'class': 'kpi-label' }, label));
+    foot.appendChild(figure('figure' + (n === 1 ? ' big' : ''), value, animate));
+    if (note) foot.appendChild(el('p', { 'class': 'note' }, note));
+    if (extra) foot.appendChild(extra);
+    k.appendChild(foot);
+    return k;
+  }
+
+  // animate: true on the first showing in this page; later redraws (fresh
+  // figures arriving) swap the numbers without replaying any movement.
+  function renderDashboard(data, animate) {
     var body = $('#dash-body');
     var s = state.session;
+    if (animate === undefined) animate = !state.dashShown;
+    if (stillMotion()) animate = false;
+    state.dashShown = true;
     body.setAttribute('aria-busy', 'false');
     body.textContent = '';
+    body.classList.toggle('calm', !animate);
     var grid = el('div', { 'class': 'kpis' });
-    var lead = el('section', { 'class': 'kpi lead', 'aria-labelledby': 'kpi-total' });
-    lead.appendChild(el('h2', { id: 'kpi-total', 'class': 'kpi-label' }, 'Funding requests'));
-    lead.appendChild(el('p', { 'class': 'figure big' }, fmt(data.totalRequests)));
-    var tl = trendLine(data); if (tl) lead.appendChild(tl);
-    grid.appendChild(lead);
-    var side = el('div', { 'class': 'kpi-side' });
-    function small(id, label, value, note, warn) {
-      var k = el('section', { 'class': 'kpi' + (warn ? ' warn' : ''), 'aria-labelledby': id });
-      k.appendChild(el('h2', { id: id, 'class': 'kpi-label' }, label));
-      k.appendChild(el('p', { 'class': 'figure' }, fmt(value)));
-      k.appendChild(el('p', { 'class': 'note' }, note));
-      side.appendChild(k);
-    }
-    small('kpi-missing', 'Checklist items missing', data.checklistMissing, data.checklistMissing ? 'Documents still to upload' : 'Nothing missing', data.checklistMissing > 0);
-    if (typeof data.approvalsWaiting === 'number') small('kpi-wait', 'Role requests waiting', data.approvalsWaiting, 'Shown to admins only', data.approvalsWaiting > 0);
-    grid.appendChild(side);
+    grid.appendChild(kpiCard(1, 'dark', 'requests', 'kpi-total', 'Funding requests', data.totalRequests, null, trendLine(data), animate));
+    grid.appendChild(kpiCard(2, 'cream', 'checklist', 'kpi-missing', 'Checklist items missing', data.checklistMissing, data.checklistMissing ? 'Documents still to upload' : 'Nothing missing', null, animate));
+    if (typeof data.approvalsWaiting === 'number') grid.appendChild(kpiCard(3, 'dark', 'people', 'kpi-wait', 'Role requests waiting', data.approvalsWaiting, 'Shown to admins only', null, animate));
     body.appendChild(grid);
 
     if (!data.totalRequests) {
@@ -540,23 +652,27 @@
     body.setAttribute('aria-busy', 'true');
     body.textContent = '';
     var grid = el('div', { 'class': 'kpis skeleton', 'aria-hidden': 'true' });
-    var lead = el('div', { 'class': 'kpi lead' }); lead.appendChild(el('span')); lead.appendChild(el('span', { 'class': 'tall' })); grid.appendChild(lead);
-    var side = el('div', { 'class': 'kpi-side' });
-    for (var i = 0; i < 2; i++) { var d = el('div', { 'class': 'kpi' }); d.appendChild(el('span')); d.appendChild(el('span')); side.appendChild(d); }
-    grid.appendChild(side);
+    ['dark', 'cream', 'dark'].forEach(function (tone) {
+      var d = el('div', { 'class': 'kpi tone-' + tone });
+      d.appendChild(el('span')); d.appendChild(el('span', { 'class': 'tall' }));
+      grid.appendChild(d);
+    });
     body.appendChild(grid);
     state.dashLoader = loaderIn(body, 'Preparing the dashboard');
   }
 
   // Shows the last saved figures at once (if any), then fetches fresh ones.
+  // The promise gives null when the fresh figures are the same as the saved ones,
+  // so nothing is redrawn and nothing flickers.
   function loadDashboard() {
-    var cached = null;
-    try { cached = JSON.parse(store(sessionStorage, DASH_KEY) || 'null'); } catch (e) {}
+    var cached = null, raw = store(sessionStorage, DASH_KEY) || 'null';
+    try { cached = JSON.parse(raw); } catch (e) {}
     state.dashLoader = null;
     if (cached) renderDashboard(cached); else dashboardLoading();
     return call('dashboard').then(function (d) {
-      store(sessionStorage, DASH_KEY, JSON.stringify(d));
-      return d;
+      var fresh = JSON.stringify(d);
+      store(sessionStorage, DASH_KEY, fresh);
+      return cached && fresh === raw ? null : d;
     }, function (e) {
       if (cached && !isAuthError(e)) return null; // keep the saved figures rather than blank the page
       throw e;
@@ -767,7 +883,7 @@
       call('listRequests', args).then(function (res) {
         if (seq !== listSeq) return;
         listSave(args, res);
-        if (JSON.stringify(res) !== JSON.stringify(saved)) drawList(region, res, statusSel, purposeSel);
+        if (JSON.stringify(res) !== JSON.stringify(saved)) drawList(region, res, statusSel, purposeSel, true);
       }).catch(function (e) {
         if (seq === listSeq && isAuthError(e)) { setToken(''); start(); }
       });
@@ -807,7 +923,8 @@
     });
   }
 
-  function drawList(region, res, statusSel, purposeSel) {
+  // quiet: a background refresh found changes; swap the rows without the slide-in.
+  function drawList(region, res, statusSel, purposeSel, quiet) {
     var L = BOOT.list;
     region.setAttribute('aria-busy', 'false');
     region.textContent = '';
@@ -827,8 +944,9 @@
       region.appendChild(empty);
       return;
     }
-    var wrap = el('div', { 'class': 'table-scroll' });
+    var wrap = el('div', { 'class': 'table-scroll' + (quiet || stillMotion() ? '' : ' enter') });
     wrap.appendChild(requestsTable(res));
+    $all('tbody tr', wrap).forEach(function (tr, i) { if (i < 12) tr.style.setProperty('--r', String(i)); });
     region.appendChild(wrap);
     region.appendChild(pager(res));
   }
@@ -1255,15 +1373,28 @@
   }
 
   var GUEST = { signedIn: false, role: 'GUEST', email: '', userId: null, pending: null, inactive: false };
+  // Only the parts that change what the page shows. Comparing these (and not
+  // the whole answer) stops a needless second drawing of the page (D-069).
+  function sameRights(a, b) {
+    if (!a || !b) return false;
+    return ['signedIn', 'role', 'email', 'userId', 'inactive'].every(function (k) { return (a[k] || null) === (b[k] || null); }) &&
+      JSON.stringify(a.pending || null) === JSON.stringify(b.pending || null);
+  }
 
   function start() {
     var cached = null;
     if (!token()) cached = GUEST;
     else { try { cached = JSON.parse(store(sessionStorage, SESSION_KEY) || 'null'); } catch (e) {} }
+    // The eagle welcomes each new browser tab once (D-069); later pages open at once.
+    var splash = null;
+    if (!store(sessionStorage, HELLO_KEY) && window.FWLoader && FWLoader.splash) {
+      store(sessionStorage, HELLO_KEY, '1');
+      splash = FWLoader.splash('Floating Equipment Division');
+    }
     // Pages that load their own data wait for the fresh session, so they never act on stale rights.
     var waits = BOOT.page === 'users' || BOOT.page === 'approvals' || BOOT.page === 'request' || BOOT.page === 'requests' || BOOT.page === 'fund';
     // A saved sign-in from this tab is shown at once; the server still checks rights on every call,
-    // and the page redraws if the fresh check says something changed (D-065).
+    // and the page redraws only if the fresh check changes what you may see (D-065).
     if (cached) { state.session = cached; paintAccount(); renderPage(); waits = false; }
     if (waits) {
       var wb = $('#' + ({ users: 'users', approvals: 'approvals', request: 'request', requests: 'requests', fund: 'fund' })[BOOT.page] + '-body');
@@ -1277,10 +1408,11 @@
       delete s.clientId;
       gotClientId();
       if (token() && !s.signedIn) setToken(''); // expired or refused: back to guest
-      var changed = JSON.stringify(s) !== JSON.stringify(cached);
+      var changed = !sameRights(s, cached);
       state.session = s;
       if (s.signedIn) store(sessionStorage, SESSION_KEY, JSON.stringify(s));
       if (isMember(s) && BOOT.page !== 'requests') prefetchRequests();
+      if (splash) splash.step(0.5, 'Checking your sign-in');
       var sl = state.sessLoader; state.sessLoader = null;
       if (sl) return sl.done().then(function () { renderPage(); return s; });
       if (changed || waits) renderPage();
@@ -1292,17 +1424,22 @@
       if ($('.start-error', main)) return;
       main.appendChild(el('p', { 'class': 'notice error start-error', role: 'alert' }, 'The site could not start: ' + niceError(e)));
     });
+    var settled = [sess];
     if (dash) {
       sess.then(function () { if (state.dashLoader) state.dashLoader.step(0.45, 'Counting funding requests'); }, function () {});
-      Promise.all([sess, dash]).then(function (r) {
+      var drawn = Promise.all([sess, dash]).then(function (r) {
         var ld = state.dashLoader; state.dashLoader = null;
+        if (splash) splash.step(0.85, 'Counting funding requests');
         return (ld ? ld.done() : Promise.resolve()).then(function () { if (r[1]) renderDashboard(r[1]); });
       }).catch(function (e) {
         if (state.dashLoader) { state.dashLoader.stop(); state.dashLoader = null; }
         if (isAuthError(e)) { setToken(''); start(); return; }
         errorBox($('#dash-body'), 'the summary', e, function () { start(); });
       });
+      settled.push(drawn);
     }
+    // The welcome screen leaves once the first answers are in (and any page loader has finished).
+    if (splash) Promise.all(settled.map(function (p) { return p.then(null, function () {}); })).then(function () { splash.release(); });
   }
 
   wireNav();
