@@ -26,7 +26,7 @@
     '<circle class="ml-ring" cx="640" cy="640" r="' + R + '" stroke-dasharray="' + RING.toFixed(1) + '" transform="rotate(-90 640 640)"/>' +
     // everything of him stays inside the ring; his face sits at its centre
     '<defs><clipPath id="ml-inside"><circle cx="640" cy="640" r="' + (R - 17) + '"/></clipPath></defs>' +
-    '<g clip-path="url(#ml-inside)"><g class="ml-figure"><g transform="translate(0 178)">' +
+    '<g clip-path="url(#ml-inside)"><g class="ml-figure"><g transform="translate(640 628) scale(1.3) translate(-640 -470)">' +
     '<image href="eagle.webp" x="-40" y="0" width="1360" height="1254"/>' +
     '<image class="ml-blink" href="eagle-blink.webp" x="-40" y="0" width="1360" height="1254"/>' +
     // the hard hat, straight on top (he faces the front)
