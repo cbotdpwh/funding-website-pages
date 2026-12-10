@@ -292,3 +292,32 @@ th.num .sorter { flex-direction: row-reverse; }
   .open-from-centre { animation: none !important; }
 }
 @media print { .loading-screen { display: none !important; } }
+
+/* ---------- one funding request (slice 3) ---------- */
+.page-head .back { margin: 0; }
+.page-head .back a { display: inline-flex; align-items: center; min-height: 44px; color: var(--dpwh-navy); font-size: var(--text-sm); }
+.page-head .back a::before { content: "\2190"; margin-right: var(--space-2xs); }
+.facts { display: flex; flex-wrap: wrap; gap: var(--rule-hair); margin: 0 0 var(--space-xl); background: var(--border); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-panel); overflow: hidden; box-shadow: var(--shadow-panel); }
+.facts > div { flex: 1 1 10rem; background: var(--surface); padding: var(--space-sm) var(--space-md); }
+.facts dt { font-size: var(--text-xs); color: var(--ink-muted); margin-bottom: var(--space-2xs); }
+.facts dd { margin: 0; font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fund-block { display: grid; gap: var(--space-sm); margin-bottom: var(--space-xl); }
+.fund-block > h2 { margin: 0; }
+.notice.ok { background: var(--ok-soft); border-color: var(--ok-line); color: var(--ok-ink); }
+.notice.warn { background: var(--dpwh-orange-soft); border-color: var(--wait-line); color: var(--wait-ink); }
+@media (min-width: 48rem) {
+  .ledger.allot { min-width: 40rem; }
+  .ledger.allot .share { width: 32%; }
+}
+@media (max-width: 47.99rem) {
+  .ledger.allot td > .v, .ledger.list td > .v { overflow-wrap: anywhere; }
+  .ledger:not(.compact) tfoot, .ledger:not(.compact) tfoot tr { display: flex; justify-content: space-between; width: 100%; }
+  .ledger:not(.compact) tfoot th, .ledger:not(.compact) tfoot td { display: block; width: auto; border-top: 0; }
+  .ledger:not(.compact) tfoot td.share { display: none; }
+  .ledger.allot td.share .v { width: 100%; }
+}
+.ledger tfoot tr { background: var(--surface-alt); }
+.ledger tfoot th, .ledger tfoot td { padding: var(--space-sm); background: var(--surface-alt); border-top: var(--rule-hair) solid var(--border); font-weight: 600; text-align: left; }
+.ledger tfoot td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ledger.list td.num a { color: var(--dpwh-navy); font-weight: 500; display: inline-flex; align-items: center; min-height: 32px; }
+.table-scroll:focus-visible { outline: 2px solid var(--dpwh-navy); outline-offset: 2px; }
