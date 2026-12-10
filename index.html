@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Funding requests</title>
+  <meta name="description" content="Log funding requests, track their status and the documents each one needs.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600&family=Red+Hat+Mono:wght@400;500&family=Red+Hat+Text:wght@400;500&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="container bar-inner">
+      <a class="wordmark" data-nav="dashboard" href="#" aria-label="Funding requests, dashboard">Funding requests</a>
+      <nav aria-label="Main">
+        <ul class="nav">
+          <li><a data-nav="dashboard" href="#">Dashboard</a></li>
+          <li><a data-nav="request" href="#">Request access</a></li>
+          <li data-admin-only hidden><a data-nav="approvals" href="#">Approvals</a></li>
+        </ul>
+      </nav>
+      <div class="account" aria-live="polite">
+        <span id="who" class="who">Guest</span>
+        <span id="role" class="chip" hidden></span>
+        <button type="button" id="signout" class="linkish" hidden>Sign out</button>
+        <a id="signin-link" class="linkish" data-nav="signin" href="#">Sign in</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="container" tabindex="-1">
+    <noscript><p class="notice error">This site needs JavaScript turned on.</p></noscript>
+
+    <section data-page="dashboard" hidden>
+      <div class="page-head">
+        <h1>Funding dashboard</h1>
+        <p>A summary of every funding request, open to everyone.</p>
+      </div>
+      <div class="empty">
+        <h2>No summaries yet</h2>
+        <p>Totals by status and fund source appear here once funding requests are logged on this site.</p>
+        <a class="btn" data-nav="request" href="#" id="dash-action">Request access to log requests</a>
+      </div>
+    </section>
+
+    <section data-page="signin" hidden>
+      <div class="page-head">
+        <h1>Sign in</h1>
+        <p>Use your Google account. You can open the dashboard without signing in.</p>
+      </div>
+      <div class="panel" data-signin-panel></div>
+    </section>
+
+    <section data-page="request" hidden>
+      <div class="page-head">
+        <h1>Request access</h1>
+        <p>Ask for the USER or ADMIN role. Any other ADMIN reviews it.</p>
+      </div>
+      <div id="request-body" aria-live="polite"></div>
+    </section>
+
+    <section data-page="approvals" hidden>
+      <div class="page-head">
+        <h1>Role requests</h1>
+        <p>Approve or deny requests for the USER and ADMIN roles. Your own request is decided by another ADMIN.</p>
+      </div>
+      <div id="approvals-body"></div>
+    </section>
+  </main>
+
+  <template id="tpl-signin">
+    <h2>Sign in with Google</h2>
+    <p data-why>Signing in tells the site who you are, so it can show what your role allows.</p>
+    <div class="gsi-slot" data-gsi></div>
+    <p class="help" data-msg role="status"></p>
+  </template>
+
+  <template id="tpl-request-form">
+    <form class="fields" novalidate>
+      <div data-names>
+        <div class="field"><label for="f-last">Last name</label><input id="f-last" name="lastName" autocomplete="family-name" required maxlength="60"></div>
+        <p class="help" id="h-last"></p>
+        <div class="field"><label for="f-first">First name</label><input id="f-first" name="firstName" autocomplete="given-name" required maxlength="60"></div>
+        <p class="help" id="h-first"></p>
+        <div class="field"><label for="f-middle">Middle name (optional)</label><input id="f-middle" name="middleName" autocomplete="additional-name" maxlength="60"></div>
+        <p class="help" id="h-middle"></p>
+      </div>
+      <fieldset>
+        <legend>Role</legend>
+        <label class="choice"><input type="radio" name="role" value="2" checked><b>User</b><span>Log requests, evaluate them and upload checklist documents.</span></label>
+        <label class="choice" data-admin-choice><input type="radio" name="role" value="1"><b>Admin</b><span>Everything a user does, plus choice lists, reference tabs and approvals.</span></label>
+      </fieldset>
+      <p class="help" data-msg role="status"></p>
+      <div class="actions"><button type="submit" class="btn primary">Send request</button></div>
+    </form>
+  </template>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
