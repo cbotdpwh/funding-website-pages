@@ -4,13 +4,22 @@
   var SESSION_KEY = 'fw_session';
   var DASH_KEY = 'fw_dashboard';
   var CLIENT_KEY = 'fw_client_id';
-  var PAGES = ['dashboard', 'signin', 'request', 'approvals', 'users'];
+  var PAGES = ['dashboard', 'requests', 'signin', 'request', 'approvals', 'users'];
   var q = new URLSearchParams(location.search);
   var BOOT = {
     page: PAGES.indexOf(q.get('page')) >= 0 ? q.get('page') : 'dashboard',
     status: q.get('status') === 'all' ? 'all' : 'pending',
     focusId: /^\d{1,9}$/.test(q.get('id') || '') ? Number(q.get('id')) : null,
     baseUrl: location.pathname,
+    // Requests list state lives in the web address, so a filtered view can be shared or bookmarked.
+    list: {
+      search: (q.get('q') || '').slice(0, 80),
+      status: /^\d{1,3}$/.test(q.get('st') || '') ? q.get('st') : '',
+      purpose: /^\d{1,3}$/.test(q.get('pu') || '') ? q.get('pu') : '',
+      sort: ['id', 'received', 'total', 'status', 'missing', 'purpose'].indexOf(q.get('sort')) >= 0 ? q.get('sort') : 'id',
+      dir: q.get('dir') === 'asc' ? 'asc' : 'desc',
+      page: /^\d{1,5}$/.test(q.get('pg') || '') ? Number(q.get('pg')) : 1
+    },
     clientId: ''
   };
   BOOT.clientId = store(localStorage, CLIENT_KEY) || '';
@@ -25,6 +34,7 @@
     } catch (e) {}
     return null;
   }
+  function isMember(s) { return !!(s && s.signedIn && s.userId && (s.role === 'OWNER' || s.role === 'ADMIN' || s.role === 'USER')); }
   function isAdmin(s) { return !!(s && s.signedIn && (s.role === 'OWNER' || s.role === 'ADMIN')); }
   function roleLabel(r) { return { OWNER: 'Owner', ADMIN: 'Admin', USER: 'User', GUEST: 'Guest' }[r] || r; }
   function fmt(n) { return Number(n || 0).toLocaleString('en-PH'); }
@@ -98,6 +108,7 @@
     $('#signin-link').hidden = !!signedIn;
     $all('[data-admin-only]').forEach(function (n) { n.hidden = !isAdmin(s); });
     $all('[data-hide-admin]').forEach(function (n) { n.hidden = isAdmin(s); });
+    $all('[data-member-only]').forEach(function (n) { n.hidden = !isMember(s); });
   }
 
   // ---------- Google sign-in ----------
@@ -280,10 +291,12 @@
       COLS.forEach(function (c) { var x = cell(c); x.v.appendChild(el('span')); x.v.style.width = '100%'; tr.appendChild(x.td); });
       $('tbody', table).appendChild(tr);
     }
+    var ld = loaderIn(region, 'Loading role requests');
     region.appendChild(table);
-    region.appendChild(el('p', { 'class': 'visually-hidden' }, 'Loading requests…'));
 
     call('listApprovals', BOOT.status).then(function (res) {
+      return ld.done().then(function () { return res; });
+    }).then(function (res) {
       region.setAttribute('aria-busy', 'false');
       region.textContent = '';
       if (!res.rows.length) {
@@ -300,6 +313,7 @@
       var f = $('tr.focus', t);
       if (f) f.scrollIntoView({ block: 'center' });
     }).catch(function (e) {
+      ld.stop();
       region.setAttribute('aria-busy', 'false');
       if (isAuthError(e)) { setToken(''); start(); return; }
       region.textContent = '';
@@ -375,6 +389,7 @@
       yes.disabled = true; no.disabled = true; yes.setAttribute('aria-busy', 'true'); yes.textContent = 'Saving…';
       call('decide', r.approvalId, decision).then(function () {
         store(sessionStorage, DASH_KEY, null);
+        toast('Request #' + r.approvalId + (decision === 'APPROVE' ? ' approved' : ' denied') + '. Saved and logged.');
         loadLedger(region);
       }).catch(function (e) {
         if (isAuthError(e)) { setToken(''); start(); return; }
@@ -395,6 +410,25 @@
     b.addEventListener('click', retry);
     var a = el('div', { 'class': 'actions' }); a.appendChild(b); box.appendChild(a);
     region.appendChild(box);
+  }
+
+  // A short confirmation after a save. It slides in, stays 5 seconds, and is
+  // read out by screen readers through the polite live region.
+  function toast(text) {
+    var host = $('#toasts');
+    if (!host) return;
+    var t = el('div', { 'class': 'toast' });
+    t.appendChild(icon('check'));
+    t.appendChild(el('span', {}, text));
+    host.appendChild(t);
+    setTimeout(function () { t.classList.add('leaving'); setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 220); }, 5000);
+  }
+
+  // The dredging progress bar (web/loader.js) at the top of a region.
+  function loaderIn(region, label, opts) {
+    var ld = window.FWLoader ? FWLoader.create(label, opts) : { el: el('p', { 'class': 'visually-hidden' }, label), step: function () {}, done: function () { return Promise.resolve(); }, stop: function () {} };
+    region.insertBefore(ld.el, region.firstChild);
+    return ld;
   }
 
   // ---------- icons (line icons, 1.8px stroke, DESIGN.md 2.3) ----------
@@ -507,13 +541,14 @@
     for (var i = 0; i < 2; i++) { var d = el('div', { 'class': 'kpi' }); d.appendChild(el('span')); d.appendChild(el('span')); side.appendChild(d); }
     grid.appendChild(side);
     body.appendChild(grid);
-    body.appendChild(el('p', { 'class': 'visually-hidden' }, 'Loading the summary…'));
+    state.dashLoader = loaderIn(body, 'Loading the summary');
   }
 
   // Shows the last saved figures at once (if any), then fetches fresh ones.
   function loadDashboard() {
     var cached = null;
     try { cached = JSON.parse(store(sessionStorage, DASH_KEY) || 'null'); } catch (e) {}
+    state.dashLoader = null;
     if (cached) renderDashboard(cached); else dashboardLoading();
     return call('dashboard').then(function (d) {
       store(sessionStorage, DASH_KEY, JSON.stringify(d));
@@ -521,6 +556,239 @@
     }, function (e) {
       if (cached && !isAuthError(e)) return null; // keep the saved figures rather than blank the page
       throw e;
+    });
+  }
+
+  // ---------- funding requests list ----------
+  // One page of 50 at a time. Search, filters and sorting run on the server
+  // (Apps Script), so 10,000 requests feel the same as 10. Everything the
+  // person picks is written into the web address.
+  var RCOLS = [
+    { key: 'id', label: 'No.', cls: 'num', sort: 'id' },
+    { key: 'received', label: 'Received', cls: 'date', sort: 'received' },
+    { key: 'project', label: 'Project', sort: 'purpose' },
+    { key: 'total', label: 'Amount requested', cls: 'num', sort: 'total' },
+    { key: 'status', label: 'Status', sort: 'status' },
+    { key: 'missing', label: 'Missing documents', cls: 'num', sort: 'missing' }
+  ];
+  function peso(n) {
+    if (n === null || n === undefined || n === '') return '–';
+    return '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function listUrl(over) {
+    var L = Object.assign({}, BOOT.list, over || {});
+    var extra = {};
+    if (L.search) extra.q = L.search;
+    if (L.status !== '') extra.st = L.status;
+    if (L.purpose) extra.pu = L.purpose;
+    if (L.sort !== 'id') extra.sort = L.sort;
+    if (L.dir !== 'desc') extra.dir = L.dir;
+    if (L.page > 1) extra.pg = L.page;
+    return url('requests', extra);
+  }
+  function statusTone(name) {
+    var n = String(name).toUpperCase();
+    if (/APPROV|RELEASED|COMPLETE/.test(n)) return 'ok';
+    if (/REJECT|DENIED|CANCEL/.test(n)) return 'no';
+    if (/NOT YET/.test(n)) return '';
+    return 'wait';
+  }
+
+  function renderRequests() {
+    var body = $('#requests-body');
+    var s = state.session;
+    body.textContent = '';
+    if (!s.signedIn) {
+      var p = el('div', { 'class': 'panel' }); body.appendChild(p);
+      signInPanel(p, 'Sign in with Google to see the list of funding requests. Guests can open the dashboard.');
+      return;
+    }
+    if (!isMember(s)) {
+      var n = el('div', { 'class': 'notice' });
+      n.appendChild(el('p', {}, 'The requests list is for users and admins. Ask for access, and an admin will review it.'));
+      var a = el('div', { 'class': 'actions' }); a.appendChild(el('a', { 'class': 'btn', href: url('request') }, 'Request access')); n.appendChild(a);
+      body.appendChild(n);
+      return;
+    }
+    var form = el('form', { 'class': 'toolbar', role: 'search', 'aria-label': 'Search and filter requests' });
+    function field(id, label, control) {
+      var f = el('div', { 'class': 'field' });
+      f.appendChild(el('label', { 'for': id }, label));
+      f.appendChild(control);
+      form.appendChild(f);
+      return control;
+    }
+    var search = field('r-search', 'Search', el('input', { id: 'r-search', type: 'search', name: 'q', maxlength: '80', placeholder: 'Project, purpose, status or #number', autocomplete: 'off' }));
+    search.value = BOOT.list.search;
+    var status = field('r-status', 'Status', el('select', { id: 'r-status', name: 'st' }));
+    var purpose = field('r-purpose', 'Purpose', el('select', { id: 'r-purpose', name: 'pu' }));
+    [status, purpose].forEach(function (sel) { sel.appendChild(el('option', { value: '' }, 'All')); });
+    var SORTS = [['id:desc', 'Newest first'], ['id:asc', 'Oldest first'], ['total:desc', 'Largest amount'], ['total:asc', 'Smallest amount'], ['missing:desc', 'Most missing documents'], ['received:desc', 'Latest received']];
+    var sortSel = field('r-sort', 'Sort', el('select', { id: 'r-sort', name: 'sort' }));
+    var nowSort = BOOT.list.sort + ':' + BOOT.list.dir;
+    SORTS.forEach(function (o) { sortSel.appendChild(el('option', { value: o[0] }, o[1])); });
+    if (!SORTS.some(function (o) { return o[0] === nowSort; })) sortSel.appendChild(el('option', { value: nowSort }, 'Column you picked'));
+    sortSel.value = nowSort;
+    var go = el('button', { type: 'submit', 'class': 'btn primary' }, 'Search');
+    var acts = el('div', { 'class': 'actions toolbar-actions' }); acts.appendChild(go);
+    var clear = el('a', { 'class': 'linkish', href: listUrl({ search: '', status: '', purpose: '', page: 1, sort: 'id', dir: 'desc' }) }, 'Clear');
+    acts.appendChild(clear);
+    form.appendChild(acts);
+    body.appendChild(form);
+    // The count is announced; the table itself is not read out on every change.
+    var said = el('p', { 'class': 'visually-hidden', role: 'status', id: 'requests-said' });
+    body.appendChild(said);
+    var region = el('div', { 'class': 'list-region' });
+    body.appendChild(region);
+
+    function apply(over) {
+      Object.assign(BOOT.list, over);
+      var ns = BOOT.list.sort + ':' + BOOT.list.dir;
+      if (!$('option[value="' + ns + '"]', sortSel)) sortSel.appendChild(el('option', { value: ns }, 'Column you picked'));
+      sortSel.value = ns;
+      history.replaceState(null, '', listUrl());
+      loadRequests(region, status, purpose);
+    }
+    form.addEventListener('submit', function (ev) { ev.preventDefault(); apply({ search: search.value.trim().slice(0, 80), page: 1 }); });
+    status.addEventListener('change', function () { apply({ status: status.value, page: 1 }); });
+    purpose.addEventListener('change', function () { apply({ purpose: purpose.value, page: 1 }); });
+    sortSel.addEventListener('change', function () { var v = sortSel.value.split(':'); apply({ sort: v[0], dir: v[1], page: 1 }); });
+    region.addEventListener('click', function (ev) {
+      var a = ev.target.closest('a[data-list]');
+      if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+      ev.preventDefault();
+      apply(JSON.parse(a.getAttribute('data-list')));
+      var h = $('#requests-title'); if (h) h.focus({ preventScroll: false });
+    });
+    loadRequests(region, status, purpose);
+  }
+
+  function fillMenu(sel, items, chosen) {
+    var keep = sel.options[0];
+    sel.textContent = '';
+    sel.appendChild(keep);
+    items.forEach(function (it) {
+      var o = el('option', { value: String(it.id) }, it.name + ' (' + fmt(it.count) + ')');
+      sel.appendChild(o);
+    });
+    if (chosen !== '' && !items.some(function (it) { return String(it.id) === String(chosen); })) {
+      sel.appendChild(el('option', { value: String(chosen) }, 'Chosen filter (0)'));
+    }
+    sel.value = chosen;
+  }
+
+  function requestsTable(res) {
+    var t = el('table', { 'class': 'ledger list' });
+    t.appendChild(el('caption', { 'class': 'visually-hidden' }, 'Funding requests, page ' + res.page + ' of ' + res.pages));
+    var hr = el('tr');
+    RCOLS.forEach(function (c) {
+      var th = el('th', { scope: 'col', 'class': c.cls || '' });
+      var on = BOOT.list.sort === c.sort;
+      if (on) th.setAttribute('aria-sort', BOOT.list.dir === 'asc' ? 'ascending' : 'descending');
+      var next = { sort: c.sort, dir: on && BOOT.list.dir === 'desc' ? 'asc' : 'desc', page: 1 };
+      var a = el('a', { href: listUrl(next), 'data-list': JSON.stringify(next), 'class': 'sorter' + (on ? ' on' : '') }, c.label);
+      a.appendChild(icon(on && BOOT.list.dir === 'asc' ? 'up' : 'down', 'sort-icon'));
+      th.appendChild(a);
+      hr.appendChild(th);
+    });
+    var thead = el('thead'); thead.appendChild(hr); t.appendChild(thead);
+    var tb = el('tbody');
+    var frag = document.createDocumentFragment();
+    res.rows.forEach(function (r) {
+      var tr = el('tr');
+      var c;
+      c = cell('No.', 'num'); c.v.textContent = '#' + r.id; tr.appendChild(c.td);
+      c = cell('Received', 'date'); c.v.textContent = r.received || '–'; tr.appendChild(c.td);
+      c = cell('Project');
+      c.v.appendChild(el('span', { 'class': 'main' }, r.project || 'Project not read yet'));
+      c.v.appendChild(el('span', { 'class': 'sub' }, [r.purpose, r.source].filter(Boolean).join(' · ') || 'Purpose not set'));
+      tr.appendChild(c.td);
+      c = cell('Amount requested', 'num'); c.v.textContent = peso(r.total);
+      if (r.evaluated !== null && r.evaluated !== undefined) c.v.appendChild(el('span', { 'class': 'sub' }, 'Evaluated ' + peso(r.evaluated)));
+      tr.appendChild(c.td);
+      c = cell('Status'); c.v.appendChild(el('span', { 'class': 'chip dot ' + statusTone(r.status) }, r.status)); tr.appendChild(c.td);
+      c = cell('Missing documents', 'num'); c.v.textContent = fmt(r.missing); if (r.missing) c.td.classList.add('warn'); tr.appendChild(c.td);
+      frag.appendChild(tr);
+    });
+    tb.appendChild(frag);
+    t.appendChild(tb);
+    return t;
+  }
+
+  function pager(res) {
+    var nav = el('nav', { 'class': 'pager', 'aria-label': 'Pages' });
+    var from = res.total ? (res.page - 1) * res.size + 1 : 0, to = Math.min(res.total, res.page * res.size);
+    nav.appendChild(el('p', { 'class': 'pager-count' }, fmt(from) + '–' + fmt(to) + ' of ' + fmt(res.total) + (res.total !== res.all ? ' (filtered from ' + fmt(res.all) + ')' : '')));
+    var btns = el('div', { 'class': 'actions' });
+    function link(label, page, rel) {
+      if (page < 1 || page > res.pages || page === res.page) {
+        btns.appendChild(el('span', { 'class': 'btn', 'aria-disabled': 'true' }, label));
+        return;
+      }
+      btns.appendChild(el('a', { 'class': 'btn', href: listUrl({ page: page }), 'data-list': JSON.stringify({ page: page }), rel: rel }, label));
+    }
+    link('Previous', res.page - 1, 'prev');
+    btns.appendChild(el('span', { 'class': 'pager-page' }, 'Page ' + fmt(res.page) + ' of ' + fmt(res.pages)));
+    link('Next', res.page + 1, 'next');
+    nav.appendChild(btns);
+    return nav;
+  }
+
+  var listSeq = 0, listLoader = null;
+  function loadRequests(region, statusSel, purposeSel) {
+    var seq = ++listSeq;
+    if (listLoader) { listLoader.stop(); listLoader = null; }
+    region.setAttribute('aria-busy', 'true');
+    var old = $('table', region);
+    if (old) {
+      old.classList.add('stale');
+    } else {
+      region.textContent = '';
+      var t = requestsTable({ rows: [], page: 1, pages: 1 });
+      for (var i = 0; i < 6; i++) {
+        var tr = el('tr', { 'class': 'skeleton', 'aria-hidden': 'true' });
+        RCOLS.forEach(function (c) { var x = cell(c.label); x.v.appendChild(el('span')); tr.appendChild(x.td); });
+        $('tbody', t).appendChild(tr);
+      }
+      region.appendChild(t);
+    }
+    var prev = $('.dredge', region); if (prev) prev.parentNode.removeChild(prev);
+    var ld = listLoader = loaderIn(region, old ? 'Loading the next page' : 'Loading funding requests', old ? { compact: true } : null);
+    var L = BOOT.list;
+    call('listRequests', { page: L.page, size: 50, search: L.search, status: L.status, purpose: L.purpose, sort: L.sort, dir: L.dir }).then(function (res) {
+      if (seq !== listSeq) return null;
+      return ld.done().then(function () { return res; });
+    }).then(function (res) {
+      if (!res || seq !== listSeq) return;
+      listLoader = null;
+      region.setAttribute('aria-busy', 'false');
+      region.textContent = '';
+      var said = $('#requests-said');
+      if (said) said.textContent = fmt(res.total) + (res.total === 1 ? ' request' : ' requests') + ', page ' + fmt(res.page) + ' of ' + fmt(res.pages);
+      BOOT.list.page = res.page;
+      fillMenu(statusSel, res.statuses, L.status);
+      fillMenu(purposeSel, res.purposes, L.purpose);
+      var head = el('h2', { id: 'requests-title', 'class': 'list-title', tabindex: '-1' }, fmt(res.total) + (res.total === 1 ? ' request' : ' requests'));
+      region.appendChild(head);
+      if (!res.total) {
+        var filtered = res.all > 0;
+        var empty = filtered
+          ? emptyBox('inbox', 'No request matches', 'Try another word, or clear the filters to see all ' + fmt(res.all) + ' requests.')
+          : emptyBox('inbox', 'No funding requests yet', 'Requests appear here once the first one is logged on this site.');
+        if (filtered) empty.appendChild(el('a', { 'class': 'btn', href: listUrl({ search: '', status: '', purpose: '', page: 1 }), 'data-list': JSON.stringify({ search: '', status: '', purpose: '', page: 1 }) }, 'Clear filters'));
+        region.appendChild(empty);
+        return;
+      }
+      var wrap = el('div', { 'class': 'table-scroll' });
+      wrap.appendChild(requestsTable(res));
+      region.appendChild(wrap);
+      region.appendChild(pager(res));
+    }).catch(function (e) {
+      ld.stop();
+      if (seq !== listSeq) return;
+      listLoader = null;
+      if (isAuthError(e)) { setToken(''); start(); return; }
+      errorBox(region, 'the requests', e, function () { loadRequests(region, statusSel, purposeSel); });
     });
   }
 
@@ -571,9 +839,11 @@
       UCOLS.forEach(function (c) { var x = cell(c); x.v.appendChild(el('span')); tr.appendChild(x.td); });
       $('tbody', table).appendChild(tr);
     }
+    var ld = loaderIn(region, 'Loading people');
     region.appendChild(table);
-    region.appendChild(el('p', { 'class': 'visually-hidden' }, 'Loading people…'));
     call('listUsers').then(function (res) {
+      return ld.done().then(function () { return res; });
+    }).then(function (res) {
       region.setAttribute('aria-busy', 'false');
       region.textContent = '';
       if (!res.rows.length) {
@@ -586,6 +856,7 @@
       region.appendChild(t);
       if (focusUserId) { var b = $('tr[data-user="' + focusUserId + '"] button', t); if (b) b.focus(); }
     }).catch(function (e) {
+      ld.stop();
       if (isAuthError(e)) { setToken(''); start(); return; }
       errorBox(region, 'people', e, function () { loadUsers(region); });
     });
@@ -635,6 +906,7 @@
       yes.disabled = true; no.disabled = true; yes.setAttribute('aria-busy', 'true'); yes.textContent = 'Saving…';
       call('updateUser', u.userId, act).then(function () {
         store(sessionStorage, DASH_KEY, null);
+        toast({ DEACTIVATE: 'Removed ', REACTIVATE: 'Restored ', MAKE_USER: 'Changed to user: ', TRANSFER_OWNER: 'Owner role handed to ' }[act] + who(u) + '. Saved and logged.');
         if (act === 'TRANSFER_OWNER') { store(sessionStorage, SESSION_KEY, null); start(); return; }
         loadUsers(region, u.userId);
       }).catch(function (e) {
@@ -654,6 +926,7 @@
     if (BOOT.page === 'request') renderRequest();
     if (BOOT.page === 'approvals') renderApprovals();
     if (BOOT.page === 'users') renderUsers();
+    if (BOOT.page === 'requests') renderRequests();
   }
 
   var GUEST = { signedIn: false, role: 'GUEST', email: '', userId: null, pending: null, inactive: false };
@@ -663,8 +936,12 @@
     if (!token()) cached = GUEST;
     else { try { cached = JSON.parse(store(sessionStorage, SESSION_KEY) || 'null'); } catch (e) {} }
     // Pages that load their own data wait for the fresh session, so they never act on stale rights.
-    var waits = BOOT.page === 'users' || BOOT.page === 'approvals' || BOOT.page === 'request';
+    var waits = BOOT.page === 'users' || BOOT.page === 'approvals' || BOOT.page === 'request' || BOOT.page === 'requests';
     if (cached) { state.session = cached; paintAccount(); if (!waits) renderPage(); }
+    if (waits) {
+      var wb = $('#' + ({ users: 'users', approvals: 'approvals', request: 'request', requests: 'requests' })[BOOT.page] + '-body');
+      if (wb && !wb.firstChild) state.sessLoader = loaderIn(wb, 'Checking who you are');
+    }
     if (BOOT.clientId && BOOT.page === 'signin') loadGsi(); // fetch the Google button script early
 
     var dash = BOOT.page === 'dashboard' ? loadDashboard() : null;
@@ -676,16 +953,24 @@
       var changed = JSON.stringify(s) !== JSON.stringify(cached);
       state.session = s;
       if (s.signedIn) store(sessionStorage, SESSION_KEY, JSON.stringify(s));
+      var sl = state.sessLoader; state.sessLoader = null;
+      if (sl) return sl.done().then(function () { renderPage(); return s; });
       if (changed || waits) renderPage();
       return s;
     });
     sess.catch(function (e) {
+      if (state.sessLoader) { state.sessLoader.stop(); state.sessLoader = null; }
       var main = $('[data-page="' + BOOT.page + '"]');
       if ($('.start-error', main)) return;
       main.appendChild(el('p', { 'class': 'notice error start-error', role: 'alert' }, 'The site could not start: ' + niceError(e)));
     });
     if (dash) {
-      Promise.all([sess, dash]).then(function (r) { if (r[1]) renderDashboard(r[1]); }).catch(function (e) {
+      sess.then(function () { if (state.dashLoader) state.dashLoader.step(0.45, 'Counting funding requests'); }, function () {});
+      Promise.all([sess, dash]).then(function (r) {
+        var ld = state.dashLoader; state.dashLoader = null;
+        return (ld ? ld.done() : Promise.resolve()).then(function () { if (r[1]) renderDashboard(r[1]); });
+      }).catch(function (e) {
+        if (state.dashLoader) { state.dashLoader.stop(); state.dashLoader = null; }
         if (isAuthError(e)) { setToken(''); start(); return; }
         errorBox($('#dash-body'), 'the summary', e, function () { start(); });
       });

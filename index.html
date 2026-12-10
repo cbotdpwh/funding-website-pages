@@ -32,6 +32,7 @@
     <nav class="subnav" aria-label="Main">
       <ul class="container nav">
         <li><a data-nav="dashboard" href="#">Dashboard</a></li>
+        <li data-member-only hidden><a data-nav="requests" href="#">Requests</a></li>
         <li data-hide-admin><a data-nav="request" href="#">Request access</a></li>
         <li data-admin-only hidden><a data-nav="approvals" href="#">Approvals</a></li>
         <li data-admin-only hidden><a data-nav="users" href="#">People</a></li>
@@ -48,6 +49,14 @@
         <p>A summary of every funding request, open to everyone.</p>
       </div>
       <div id="dash-body" aria-live="polite"></div>
+    </section>
+
+    <section data-page="requests" hidden>
+      <div class="page-head">
+        <h1>Funding requests</h1>
+        <p>Every request logged on this site, newest first. Search and filters run on the server, so the list stays quick with thousands of requests.</p>
+      </div>
+      <div id="requests-body"></div>
     </section>
 
     <section data-page="signin" hidden>
@@ -82,6 +91,7 @@
       <div id="users-body"></div>
     </section>
   </main>
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 
   <template id="tpl-signin">
     <h2>Sign in with Google</h2>
@@ -111,6 +121,7 @@
   </template>
 
   <script src="config.js"></script>
+  <script src="loader.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
