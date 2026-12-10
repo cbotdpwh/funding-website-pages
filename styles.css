@@ -22,7 +22,7 @@
   --radius-panel: 12px; --radius-btn: 8px; --radius-chip: 6px; --rule-hair: 1px;
   --shadow-panel: 0 2px 12px rgba(25, 45, 60, 0.05);
   --shadow-raised: 0 8px 24px rgba(25, 45, 60, 0.18); --shadow-press: 0 1px 2px rgba(25, 45, 60, 0.18);
-  --eagle-brown: #7E4426; --eagle-brown-deep: #5C2F1B; --eagle-tan: #B8683A; --eagle-crest: #DB9558; --eagle-crest-light: #EBB57A; --eagle-cream: #FBE8CC; --eagle-iris: #3A2117; --eagle-beak: #5A5153; --eagle-beak-shine: #7A7173; --eagle-mouth: #8E3B3B; --eagle-tongue: #E37C78; --eagle-foot: #F2B52E; --eagle-claw: #4A4244; --mascot-hat: #EC9A45; --mascot-hat-brim: #D07E33; --mascot-hat-edge: #A8682F;
+  --mascot-hat: #F0A23E; --mascot-hat-brim: #D9822A; --mascot-hat-shine: #F7C27A; --mascot-hat-edge: #A8682F;
 }
 *, *::before, *::after { box-sizing: border-box; }
 html, body { overflow-x: clip; }
@@ -249,56 +249,36 @@ th.num .sorter { flex-direction: row-reverse; }
 }
 
 /* ---- loading screen (D-051, redrawn D-055; web/loader.js) ----
- * An original mascot holds a sheet with a progress ring, in the middle of the
+ * Chaste's eagle in a hard hat inside a round progress ring, in the middle of the
  * page, in front. The page then opens outward from the centre. */
 .loading-screen { position: fixed; left: 0; right: 0; bottom: 0; top: 0; z-index: 20; display: grid; place-items: center; padding: var(--space-lg); background: var(--canvas); animation: fade-in var(--dur-base) var(--ease-out) both; }
 .loading-screen.compact { position: absolute; inset: 0; z-index: 2; background: color-mix(in srgb, var(--canvas) 88%, transparent); align-items: start; padding-top: var(--space-2xl); }
 .loading-inner { display: grid; justify-items: center; gap: var(--space-2xs); text-align: center; max-width: 22rem; }
-.mascot { width: 190px; height: auto; overflow: visible; margin-bottom: var(--space-sm); }
-.compact .mascot { width: 112px; }
+.mascot { width: 230px; height: auto; overflow: visible; margin-bottom: var(--space-sm); }
+.compact .mascot { width: 132px; }
 .loading-title { font-size: var(--text-xl); font-weight: 600; color: var(--dpwh-navy-deep); letter-spacing: -0.011em; }
 .compact .loading-title { font-size: var(--text-lg); }
 .loading-step { font-size: var(--text-sm); color: var(--ink-muted); min-height: 1lh; }
 .loading-screen.leaving { opacity: 0; transition: opacity var(--dur-base) var(--ease-out); }
 .ml-shadow { fill: var(--border); }
-.ml-feather { fill: var(--eagle-brown); }
-.ml-crest-back { fill: var(--eagle-tan); }
-.ml-crest { fill: var(--eagle-crest); }
-.ml-crest-light { fill: var(--eagle-crest-light); }
-.ml-face, .ml-chest { fill: var(--eagle-cream); }
-.ml-foot path { fill: var(--eagle-foot); }
-.ml-claw { fill: var(--eagle-claw); }
-.ml-brow { fill: none; stroke: var(--eagle-brown-deep); stroke-width: 3.4; stroke-linecap: round; }
-.ml-white { fill: var(--surface); }
-.ml-eyes { transform-box: fill-box; transform-origin: center; animation: ml-blink 4.2s ease-in-out infinite; }
-.ml-iris { fill: var(--eagle-iris); }
-.ml-glint { fill: var(--surface); }
-.ml-mouth { fill: var(--eagle-mouth); }
-.ml-tongue { fill: var(--eagle-tongue); }
-.ml-beak { fill: var(--eagle-beak); }
-.ml-beak-shine { fill: none; stroke: var(--eagle-beak-shine); stroke-width: 2.4; stroke-linecap: round; }
-.ml-wing { fill: var(--eagle-brown); }
-.ml-wing-dark { fill: var(--eagle-brown-deep); }
-.ml-hat { fill: var(--mascot-hat); }
-.ml-hat-ridge { stroke: var(--mascot-hat-brim); stroke-width: 4; stroke-linecap: round; }
-.ml-brim { fill: var(--mascot-hat-brim); }
-.ml-paper { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1.5; }
-.ml-fold { fill: var(--surface-alt); stroke: var(--border-strong); stroke-width: 1.2; }
-.ml-ring-track { fill: none; stroke: var(--dpwh-blue-soft); stroke-width: 4; }
-.ml-ring { fill: none; stroke: var(--dpwh-navy); stroke-width: 4; stroke-linecap: round; transition: stroke-dashoffset 420ms var(--ease-out); }
-.ml-ring-dot { fill: var(--dpwh-navy); }
-.ml-ring-icon { stroke: var(--surface); stroke-width: 2.6; stroke-linecap: round; }
-.mascot .ml-figure, .mascot .ml-sheet, .mascot .ml-hand { transform-box: view-box; transform-origin: 100px 210px; animation: ml-bob 2.4s ease-in-out infinite; }
-.ready .ml-ring-dot { fill: var(--approved); transition: fill var(--dur-base) var(--ease-out); }
+.ml-disc { fill: var(--surface); }
+.ml-ring-track { fill: none; stroke: var(--dpwh-blue-soft); stroke-width: 34; }
+.ml-ring { fill: none; stroke: var(--dpwh-navy); stroke-width: 34; stroke-linecap: round; transition: stroke-dashoffset 420ms var(--ease-out), stroke var(--dur-base) var(--ease-out); }
 .ready .ml-ring { stroke: var(--approved); }
-@keyframes ml-bob { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-3px) rotate(-1.2deg); } }
-@keyframes ml-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+.ml-hat { fill: var(--mascot-hat); }
+.ml-hat-shine { fill: var(--mascot-hat-shine); }
+.ml-hat-ridge { fill: var(--mascot-hat-brim); }
+.ml-brim { fill: var(--mascot-hat-brim); }
+.ml-blink { opacity: 0; animation: ml-blink 4.6s steps(1, end) infinite 1.2s; }
+.mascot .ml-figure { transform-box: view-box; transform-origin: 640px 1240px; animation: ml-bob 2.4s ease-in-out infinite; }
+@keyframes ml-bob { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-16px) rotate(-1deg); } }
+@keyframes ml-blink { 0%, 93% { opacity: 0; } 94%, 97% { opacity: 1; } 98%, 100% { opacity: 0; } }
 .open-from-centre { animation: open-centre 620ms var(--ease-in-out) both; }
 @keyframes open-centre { from { clip-path: circle(48px at var(--ox, 50%) var(--oy, 40%)); } to { clip-path: circle(var(--or, 150vmax) at var(--ox, 50%) var(--oy, 40%)); } }
 .list-region { position: relative; min-height: 12rem; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .ml-eyes, .mascot .ml-figure, .mascot .ml-sheet, .mascot .ml-hand { animation: none !important; }
+  .ml-blink, .mascot .ml-figure { animation: none !important; }
   .ml-ring { transition: none !important; }
   .open-from-centre { animation: none !important; }
 }

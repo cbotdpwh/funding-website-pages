@@ -1,7 +1,7 @@
 /* The loading screen (D-051, redrawn in D-055).
- * An original mascot, a young Philippine eagle in an orange hard hat (D-056), stands in
- * the middle of the page in front of everything, holding a sheet of paper.
- * On the sheet, a ring fills as the real parts of the load finish. Under the
+ * Chaste's eagle in an orange hard hat (D-059) sits in the middle of the page,
+ * in front of everything, inside a round progress ring that fills as the real
+ * parts of the load finish. He blinks now and then. Under the
  * figure: a short title and the step being worked on. When everything has
  * arrived, the mascot steps back and the page opens outward from the centre.
  *
@@ -13,59 +13,28 @@
  */
 (function () {
   'use strict';
-  var RING = 2 * Math.PI * 23; // circumference of the progress ring (r = 23)
-  var BODY = 'M100 50c32 0 56 28 56 70 0 50-24 82-56 82s-56-32-56-82c0-42 24-70 56-70z';
+  var R = 690;                      // radius of the ring around the eagle (image units)
+  var RING = 2 * Math.PI * R;       // its circumference
 
-  // A young Philippine eagle (an original drawing, flat style with no outlines):
-  // layered shaggy crest around an orange hard hat, big round eyes, a dark
-  // hooked bill, brown wings holding the progress sheet, yellow feet.
+  // Chaste's own eagle drawing (D-059), with a hard hat added on top and a
+  // second picture of the eyes closed that flashes in now and then (a blink).
+  // A progress ring goes all the way round him, like a round loading button.
   var FIGURE =
-    '<svg class="mascot" viewBox="0 0 200 236" aria-hidden="true" focusable="false">' +
-    '<ellipse class="ml-shadow" cx="100" cy="222" rx="48" ry="7"/>' +
+    '<svg class="mascot" viewBox="-80 -80 1440 1440" aria-hidden="true" focusable="false">' +
+    '<circle class="ml-disc" cx="640" cy="640" r="' + R + '"/>' +
+    '<circle class="ml-ring-track" cx="640" cy="640" r="' + R + '"/>' +
+    '<circle class="ml-ring" cx="640" cy="640" r="' + R + '" stroke-dasharray="' + RING.toFixed(1) + '" transform="rotate(-90 640 640)"/>' +
     '<g class="ml-figure">' +
-    // feet and claws
-    '<g class="ml-foot"><path d="M70 196h26l3 14H67z"/><path d="M104 196h26l3 14h-32z"/></g>' +
-    '<g class="ml-claw"><path d="M67 208l-3 8 6-4zM78 210l-1 8 5-6zM89 210l1 8 3-7zM101 208l-1 8 5-5zM113 210l0 8 4-7zM126 210l3 7 2-8z"/></g>' +
-    // body: brown back, cream face and chest
-    '<path class="ml-feather" d="' + BODY + '"/>' +
-    // crest: three layers of pointed feather tufts
-    '<path class="ml-crest-back" d="M82.6 122.1Q63.8 147.0 42.0 137.1Q55.5 118.4 74.3 83.0ZM72.8 113.1Q39.0 128.9 20.8 109.1Q45.5 97.0 84.9 70.8ZM68.9 98.5Q30.8 92.9 23.3 63.8Q51.4 67.4 99.5 66.9ZM71.8 84.9Q41.9 60.2 49.5 28.4Q71.8 46.1 113.1 69.8ZM124.2 78.4Q146.0 45.7 130.1 15.3Q113.5 39.1 80.4 73.8ZM130.3 91.0Q165.7 74.4 165.9 42.7Q139.5 54.5 93.0 67.7ZM130.3 105.0Q169.0 109.0 182.7 83.4Q154.2 79.9 107.0 67.7ZM123.5 118.4Q153.2 140.9 175.2 125.4Q153.5 108.3 120.4 74.5ZM112.9 124.8Q127.1 152.6 150.4 146.6Q140.2 125.8 127.9 87.7Z"/>' +
-    '<path class="ml-crest" d="M75.5 113.2Q52.3 134.5 34.2 127.3Q51.1 111.2 76.6 81.2ZM71.2 98.9Q37.6 102.5 23.2 84.5Q47.9 81.4 88.1 71.7ZM74.1 85.2Q43.9 69.6 40.5 44.5Q63.0 55.6 101.9 69.2ZM82.4 75.2Q67.6 44.9 80.2 18.4Q91.4 40.4 114.3 72.9ZM123.8 81.7Q150.4 61.1 149.3 35.0Q129.4 49.8 94.2 69.8ZM128.7 94.8Q162.4 93.7 174.2 73.9Q149.3 74.3 108.1 70.3ZM126.8 108.7Q154.4 125.9 171.8 115.9Q151.6 102.8 120.1 77.4Z"/>' +
-    '<path class="ml-crest-light" d="M69.1 92.9Q45.5 98.7 32.4 90.9Q49.6 86.5 77.0 76.8ZM85.0 70.5Q69.6 51.1 70.7 32.2Q82.1 46.3 102.6 66.8ZM122.8 76.5Q143.6 64.5 148.6 47.6Q133.2 56.3 107.2 67.5ZM131.1 94.0Q153.3 100.7 165.8 93.4Q149.6 88.3 123.7 77.6Z"/>' +
-    '<path class="ml-face" d="M100 66c26 0 42 18 42 40 0 14-6 22-12 28l4 8-10-2c-6 4-14 6-24 6s-18-2-24-6l-10 2 4-8c-6-6-12-14-12-28 0-22 16-40 42-40z"/>' +
-    '<path class="ml-chest" d="M70 140c8 6 18 8 30 8s22-2 30-8c8 16 8 40 0 56H70c-8-16-8-40 0-56z"/>' +
-    // eyes: white, dark iris, glint; soft brows
-    '<path class="ml-brow" d="M68 84c5-6 14-7 20-3M132 84c-5-6-14-7-20-3"/>' +
-    '<circle class="ml-white" cx="80" cy="99" r="11"/><circle class="ml-white" cx="120" cy="99" r="11"/>' +
-    '<g class="ml-eyes"><circle class="ml-iris" cx="82" cy="100" r="8"/><circle class="ml-iris" cx="118" cy="100" r="8"/></g>' +
-    '<circle class="ml-glint" cx="85" cy="96.5" r="2.8"/><circle class="ml-glint" cx="121" cy="96.5" r="2.8"/>' +
-    // open smiling mouth under a dark hooked bill
-    '<path class="ml-mouth" d="M91 112c3 8 9 12 15 10 2-1 3-3 3-6z"/>' +
-    '<path class="ml-tongue" d="M95 117c3 3 7 4 10 3-1-3-6-5-10-3z"/>' +
-    '<path class="ml-beak" d="M87 106c0-10 26-12 28-1 1 7-1 14-6 20 0-5-2-8-6-9-6-1-12-2-16-10z"/>' +
-    '<path class="ml-beak-shine" d="M93 102c4-3 11-4 15-2"/>' +
-    // hard hat: dome, ridge, brim
-    '<path class="ml-hat" d="M60 68c0-24 18-38 40-38s40 14 40 38z"/>' +
-    '<path class="ml-hat-ridge" d="M100 32v34"/>' +
-    '<rect class="ml-brim" x="52" y="64" width="96" height="10" rx="5"/>' +
-    // wings behind the sheet
-    '<path class="ml-wing" d="M48 116c-12 18-14 44-4 62l14-6c-2-20 0-40 6-54z"/>' +
-    '<path class="ml-wing" d="M152 116c12 18 14 44 4 62l-14-6c2-20 0-40-6-54z"/>' +
+    '<image href="eagle.webp" x="0" y="0" width="1254" height="1254"/>' +
+    '<image class="ml-blink" href="eagle-blink.webp" x="0" y="0" width="1254" height="1254"/>' +
+    // the hard hat, tipped a little to one side
+    '<g transform="rotate(-6 630 180)">' +
+    '<path class="ml-hat" d="M392 292C392 140 500 52 630 52s238 88 238 240z"/>' +
+    '<path class="ml-hat-shine" d="M452 262c2-86 54-150 132-170-50 36-80 94-86 170z"/>' +
+    '<rect class="ml-hat-ridge" x="604" y="54" width="52" height="236" rx="22"/>' +
+    '<rect class="ml-brim" x="346" y="270" width="568" height="54" rx="27"/>' +
     '</g>' +
-    // the sheet, held in front, with the progress ring on it
-    '<g class="ml-sheet">' +
-    '<rect class="ml-paper" x="56" y="124" width="88" height="72" rx="5"/>' +
-    '<path class="ml-fold" d="M130 124h9a5 5 0 0 1 5 5v9z"/>' +
-    '<circle class="ml-ring-track" cx="100" cy="160" r="23"/>' +
-    '<circle class="ml-ring" cx="100" cy="160" r="23" stroke-dasharray="' + RING.toFixed(2) + '" transform="rotate(-90 100 160)"/>' +
-    '<circle class="ml-ring-dot" cx="100" cy="160" r="14"/>' +
-    '<path class="ml-ring-icon" d="M94 166v-5M100 166v-11M106 166v-8"/>' +
     '</g>' +
-    // wing tips in front of the sheet's sides, layered feathers
-    '<g class="ml-hand"><path class="ml-wing" d="M44 140c-2 14 2 30 12 38 2-3 3-6 3-9 3 2 6 3 9 3-1-3-2-6-4-8 3 0 6 0 8-1-6-10-14-18-28-23z"/>' +
-    '<path class="ml-wing-dark" d="M48 156c2 8 6 14 11 17 0-3 0-5-1-7-4-3-7-6-10-10z"/></g>' +
-    '<g class="ml-hand"><path class="ml-wing" d="M156 140c2 14-2 30-12 38-2-3-3-6-3-9-3 2-6 3-9 3 1-3 2-6 4-8-3 0-6 0-8-1 6-10 14-18 28-23z"/>' +
-    '<path class="ml-wing-dark" d="M152 156c-2 8-6 14-11 17 0-3 0-5 1-7 4-3 7-6 10-10z"/></g>' +
     '</svg>';
 
   function create(label, opts) {
