@@ -424,10 +424,12 @@
     setTimeout(function () { t.classList.add('leaving'); setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 220); }, 5000);
   }
 
-  // The dredging progress bar (web/loader.js) at the top of a region.
+  // The loading screen (web/loader.js): in front of the whole page for a
+  // first load, or over one area (compact) when only that area refreshes.
   function loaderIn(region, label, opts) {
     var ld = window.FWLoader ? FWLoader.create(label, opts) : { el: el('p', { 'class': 'visually-hidden' }, label), step: function () {}, done: function () { return Promise.resolve(); }, stop: function () {} };
-    region.insertBefore(ld.el, region.firstChild);
+    if (opts && opts.compact) region.insertBefore(ld.el, region.firstChild);
+    else document.body.appendChild(ld.el);
     return ld;
   }
 
@@ -541,7 +543,7 @@
     for (var i = 0; i < 2; i++) { var d = el('div', { 'class': 'kpi' }); d.appendChild(el('span')); d.appendChild(el('span')); side.appendChild(d); }
     grid.appendChild(side);
     body.appendChild(grid);
-    state.dashLoader = loaderIn(body, 'Loading the summary');
+    state.dashLoader = loaderIn(body, 'Preparing the dashboard');
   }
 
   // Shows the last saved figures at once (if any), then fetches fresh ones.
@@ -752,8 +754,8 @@
       }
       region.appendChild(t);
     }
-    var prev = $('.dredge', region); if (prev) prev.parentNode.removeChild(prev);
-    var ld = listLoader = loaderIn(region, old ? 'Loading the next page' : 'Loading funding requests', old ? { compact: true } : null);
+    var prev = $('.loading-screen', region); if (prev) prev.parentNode.removeChild(prev);
+    var ld = listLoader = loaderIn(region, old ? 'Loading the next page' : 'Gathering funding requests', old ? { compact: true } : null);
     var L = BOOT.list;
     call('listRequests', { page: L.page, size: 50, search: L.search, status: L.status, purpose: L.purpose, sort: L.sort, dir: L.dir }).then(function (res) {
       if (seq !== listSeq) return null;
@@ -940,7 +942,7 @@
     if (cached) { state.session = cached; paintAccount(); if (!waits) renderPage(); }
     if (waits) {
       var wb = $('#' + ({ users: 'users', approvals: 'approvals', request: 'request', requests: 'requests' })[BOOT.page] + '-body');
-      if (wb && !wb.firstChild) state.sessLoader = loaderIn(wb, 'Checking who you are');
+      if (wb && !wb.firstChild) state.sessLoader = loaderIn(wb, 'Checking your sign-in');
     }
     if (BOOT.clientId && BOOT.page === 'signin') loadGsi(); // fetch the Google button script early
 
