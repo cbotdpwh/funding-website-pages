@@ -201,7 +201,6 @@
         [['f-last', 'h-last', true], ['f-first', 'h-first', true], ['f-middle', 'h-middle', false]].forEach(function (f) {
           var input = $('#' + f[0], form), help = $('#' + f[1], form), v = input.value.trim();
           var ok = (!v && !f[2]) || /^[A-Za-zÀ-ÖØ-öø-ÿÑñ][A-Za-zÀ-ÖØ-öø-ÿÑñ .'-]{0,59}$/.test(v);
-          input.closest('.field').setAttribute('aria-invalid', ok ? 'false' : 'true');
           input.setAttribute('aria-invalid', ok ? 'false' : 'true');
           input.setAttribute('aria-describedby', f[1]);
           help.textContent = ok ? '' : (v ? 'Use letters, spaces, dots, dashes or apostrophes.' : 'Required.');
@@ -288,11 +287,9 @@
       region.setAttribute('aria-busy', 'false');
       region.textContent = '';
       if (!res.rows.length) {
-        var empty = el('div', { 'class': 'empty' });
-        empty.appendChild(el('h2', {}, BOOT.status === 'all' ? 'No requests yet' : 'Nothing is waiting'));
-        empty.appendChild(el('p', {}, BOOT.status === 'all'
-          ? 'Requests appear here when someone asks for the user or admin role.'
-          : 'Every request has been decided. Past decisions are under All requests.'));
+        var empty = BOOT.status === 'all'
+          ? emptyBox('inbox', 'No requests yet', 'Requests appear here when someone asks for the user or admin role.')
+          : emptyBox('check', 'Nothing is waiting', 'Every request has been decided. Past decisions are under All requests.');
         if (BOOT.status !== 'all') empty.appendChild(el('a', { 'class': 'btn', href: url('approvals', { status: 'all' }) }, 'See all requests'));
         region.appendChild(empty);
         return;
@@ -400,44 +397,100 @@
     region.appendChild(box);
   }
 
+  // ---------- icons (line icons, 1.8px stroke, DESIGN.md 2.3) ----------
+  var ICONS = {
+    inbox: 'M4 13h4l2 3h4l2-3h4M5.5 5h13L21 13v6H3v-6z',
+    people: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c.6-3.6 3.3-6 6.5-6s5.9 2.4 6.5 6M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.5c2 .8 3.2 2.8 3.5 5.5',
+    check: 'M4 12.5l5 5L20 6.5',
+    up: 'M12 19V5M6 11l6-6 6 6',
+    down: 'M12 5v14M6 13l6 6 6-6',
+    flat: 'M5 12h14'
+  };
+  function icon(name, cls) {
+    var NS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
+    svg.setAttribute('class', 'icon' + (cls ? ' ' + cls : ''));
+    var p = document.createElementNS(NS, 'path'); p.setAttribute('d', ICONS[name]); svg.appendChild(p);
+    return svg;
+  }
+  function emptyBox(iconName, title, text) {
+    var box = el('div', { 'class': 'empty' });
+    box.appendChild(icon(iconName, 'empty-icon'));
+    box.appendChild(el('h2', {}, title));
+    box.appendChild(el('p', {}, text));
+    return box;
+  }
+
   // ---------- dashboard ----------
   // Every figure comes from the sheet through the back office; none are typed in here.
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function monthName(ym, back) {
+    var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)) - 1 - (back || 0);
+    if (m < 0) { m += 12; y -= 1; }
+    return MONTHS[m];
+  }
+  function trendLine(data) {
+    if (typeof data.thisMonth !== 'number' || !data.month) return null;
+    var diff = data.thisMonth - data.lastMonth;
+    var p = el('p', { 'class': 'trend ' + (diff > 0 ? 'up' : diff < 0 ? 'down' : 'flat') });
+    p.appendChild(icon(diff > 0 ? 'up' : diff < 0 ? 'down' : 'flat'));
+    var now = monthName(data.month), before = monthName(data.month, 1);
+    p.appendChild(el('span', {}, fmt(data.thisMonth) + ' received in ' + now + ', ' +
+      (diff === 0 ? 'the same as ' + before : (diff > 0 ? fmt(diff) + ' more than ' : fmt(-diff) + ' fewer than ') + before + ' (' + fmt(data.lastMonth) + ')')));
+    return p;
+  }
+
   function renderDashboard(data) {
     var body = $('#dash-body');
     var s = state.session;
     body.setAttribute('aria-busy', 'false');
     body.textContent = '';
-    var figs = el('dl', { 'class': 'figures' });
-    function fig(label, value, note) {
-      var d = el('div', { 'class': 'figure-box' });
-      d.appendChild(el('dt', {}, label));
-      d.appendChild(el('dd', { 'class': 'figure' }, fmt(value)));
-      if (note) d.appendChild(el('dd', { 'class': 'note' }, note));
-      figs.appendChild(d);
+    var grid = el('div', { 'class': 'kpis' });
+    var lead = el('section', { 'class': 'kpi lead', 'aria-labelledby': 'kpi-total' });
+    lead.appendChild(el('h2', { id: 'kpi-total', 'class': 'kpi-label' }, 'Funding requests'));
+    lead.appendChild(el('p', { 'class': 'figure big' }, fmt(data.totalRequests)));
+    var tl = trendLine(data); if (tl) lead.appendChild(tl);
+    grid.appendChild(lead);
+    var side = el('div', { 'class': 'kpi-side' });
+    function small(id, label, value, note, warn) {
+      var k = el('section', { 'class': 'kpi' + (warn ? ' warn' : ''), 'aria-labelledby': id });
+      k.appendChild(el('h2', { id: id, 'class': 'kpi-label' }, label));
+      k.appendChild(el('p', { 'class': 'figure' }, fmt(value)));
+      k.appendChild(el('p', { 'class': 'note' }, note));
+      side.appendChild(k);
     }
-    fig('Funding requests', data.totalRequests, 'Logged on this site');
-    fig('Checklist items missing', data.checklistMissing, 'Documents still to upload');
-    if (typeof data.approvalsWaiting === 'number') fig('Role requests waiting', data.approvalsWaiting, 'Shown to admins only');
-    body.appendChild(figs);
+    small('kpi-missing', 'Checklist items missing', data.checklistMissing, data.checklistMissing ? 'Documents still to upload' : 'Nothing missing', data.checklistMissing > 0);
+    if (typeof data.approvalsWaiting === 'number') small('kpi-wait', 'Role requests waiting', data.approvalsWaiting, 'Shown to admins only', data.approvalsWaiting > 0);
+    grid.appendChild(side);
+    body.appendChild(grid);
 
     if (!data.totalRequests) {
-      var empty = el('div', { 'class': 'empty' });
-      empty.appendChild(el('h2', {}, 'No funding requests yet'));
-      empty.appendChild(el('p', {}, 'Counts by status appear here once the first funding request is logged on this site.'));
+      var empty = emptyBox('inbox', 'No funding requests yet', 'Counts by status appear here once the first funding request is logged on this site.');
       if (!s || !s.signedIn || s.role === 'GUEST') empty.appendChild(el('a', { 'class': 'btn', href: url('request') }, 'Request access'));
       else if (isAdmin(s) && data.approvalsWaiting) empty.appendChild(el('a', { 'class': 'btn', href: url('approvals') }, 'Review waiting role requests'));
       body.appendChild(empty);
       return;
     }
-    var t = el('table', { 'class': 'ledger compact' });
+    var max = Math.max.apply(null, data.byStatus.map(function (r) { return r.count; }).concat([1]));
+    var t = el('table', { 'class': 'ledger compact bars' });
     t.appendChild(el('caption', {}, 'Requests by status'));
-    var hr = el('tr'); hr.appendChild(el('th', { scope: 'col' }, 'Status')); hr.appendChild(el('th', { scope: 'col', 'class': 'num' }, 'Requests'));
+    var hr = el('tr');
+    hr.appendChild(el('th', { scope: 'col' }, 'Status'));
+    hr.appendChild(el('th', { scope: 'col', 'class': 'num' }, 'Requests'));
+    hr.appendChild(el('th', { scope: 'col', 'class': 'share' }, 'Share'));
     var thead = el('thead'); thead.appendChild(hr); t.appendChild(thead);
     var tb = el('tbody');
     data.byStatus.forEach(function (r) {
       var tr = el('tr');
       var a = cell('Status'); a.v.textContent = r.status; tr.appendChild(a.td);
       var b = cell('Requests', 'num'); b.v.textContent = fmt(r.count); tr.appendChild(b.td);
+      var c = cell('Share', 'share');
+      var pct = Math.round(100 * r.count / data.totalRequests);
+      var bar = el('span', { 'class': 'meter', 'aria-hidden': 'true' });
+      var fill = el('span'); fill.style.width = Math.round(100 * r.count / max) + '%'; bar.appendChild(fill);
+      c.v.appendChild(bar); c.v.appendChild(el('span', { 'class': 'pct' }, pct + '%'));
+      tr.appendChild(c.td);
       tb.appendChild(tr);
     });
     t.appendChild(tb);
@@ -448,9 +501,12 @@
     var body = $('#dash-body');
     body.setAttribute('aria-busy', 'true');
     body.textContent = '';
-    var figs = el('div', { 'class': 'figures skeleton', 'aria-hidden': 'true' });
-    for (var i = 0; i < 2; i++) { var d = el('div', { 'class': 'figure-box' }); d.appendChild(el('span')); d.appendChild(el('span')); figs.appendChild(d); }
-    body.appendChild(figs);
+    var grid = el('div', { 'class': 'kpis skeleton', 'aria-hidden': 'true' });
+    var lead = el('div', { 'class': 'kpi lead' }); lead.appendChild(el('span')); lead.appendChild(el('span', { 'class': 'tall' })); grid.appendChild(lead);
+    var side = el('div', { 'class': 'kpi-side' });
+    for (var i = 0; i < 2; i++) { var d = el('div', { 'class': 'kpi' }); d.appendChild(el('span')); d.appendChild(el('span')); side.appendChild(d); }
+    grid.appendChild(side);
+    body.appendChild(grid);
     body.appendChild(el('p', { 'class': 'visually-hidden' }, 'Loading the summary…'));
   }
 
@@ -521,9 +577,7 @@
       region.setAttribute('aria-busy', 'false');
       region.textContent = '';
       if (!res.rows.length) {
-        var empty = el('div', { 'class': 'empty' });
-        empty.appendChild(el('h2', {}, 'Nobody has access yet'));
-        empty.appendChild(el('p', {}, 'People appear here once an admin approves their role request.'));
+        var empty = emptyBox('people', 'Nobody has access yet', 'People appear here once an admin approves their role request.');
         region.appendChild(empty);
         return;
       }
