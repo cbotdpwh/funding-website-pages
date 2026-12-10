@@ -24,7 +24,9 @@
     '<circle class="ml-disc" cx="640" cy="640" r="' + R + '"/>' +
     '<circle class="ml-ring-track" cx="640" cy="640" r="' + R + '"/>' +
     '<circle class="ml-ring" cx="640" cy="640" r="' + R + '" stroke-dasharray="' + RING.toFixed(1) + '" transform="rotate(-90 640 640)"/>' +
-    '<g class="ml-figure">' +
+    // everything of him stays inside the ring; his face sits at its centre
+    '<defs><clipPath id="ml-inside"><circle cx="640" cy="640" r="' + (R - 17) + '"/></clipPath></defs>' +
+    '<g clip-path="url(#ml-inside)"><g class="ml-figure"><g transform="translate(0 178)">' +
     '<image href="eagle.webp" x="-40" y="0" width="1360" height="1254"/>' +
     '<image class="ml-blink" href="eagle-blink.webp" x="-40" y="0" width="1360" height="1254"/>' +
     // the hard hat, straight on top (he faces the front)
@@ -34,7 +36,7 @@
     '<rect class="ml-hat-ridge" x="604" y="54" width="52" height="236" rx="22"/>' +
     '<rect class="ml-brim" x="346" y="270" width="568" height="54" rx="27"/>' +
     '</g>' +
-    '</g>' +
+    '</g></g></g>' +
     '</svg>';
 
   function create(label, opts) {
