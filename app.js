@@ -3,6 +3,7 @@
   var TOKEN_KEY = 'fw_id_token';
   var SESSION_KEY = 'fw_session';
   var DASH_KEY = 'fw_dashboard';
+  var LIST_KEY = 'fw_requests'; // the last few request pages seen, so going back shows them at once
   var CLIENT_KEY = 'fw_client_id';
   var PAGES = ['dashboard', 'requests', 'signin', 'request', 'approvals', 'users'];
   var q = new URLSearchParams(location.search);
@@ -56,6 +57,7 @@
     store(sessionStorage, TOKEN_KEY, t || null);
     store(sessionStorage, SESSION_KEY, null); // a new or cleared token means the saved session is stale
     store(sessionStorage, DASH_KEY, null);
+    store(sessionStorage, LIST_KEY, null);
   }
   function niceError(err) {
     var m = String((err && err.message) || err || 'Something went wrong.');
@@ -361,7 +363,7 @@
     cell.textContent = '';
     var wrap = el('div', { 'class': 'actions' });
     [['APPROVE', 'Approve'], ['DENY', 'Deny']].forEach(function (d) {
-      var b = el('button', { type: 'button', 'class': 'btn', 'aria-label': d[1] + ' request #' + r.approvalId + ' from ' + (r.name || r.email) }, d[1]);
+      var b = el('button', { type: 'button', 'class': 'btn ' + (d[0] === 'APPROVE' ? 'go' : 'stop'), 'aria-label': d[1] + ' request #' + r.approvalId + ' from ' + (r.name || r.email) }, d[1]);
       b.addEventListener('click', function () { confirmStep(cell, r, d[0], region); });
       wrap.appendChild(b);
     });
@@ -388,7 +390,7 @@
     yes.addEventListener('click', function () {
       yes.disabled = true; no.disabled = true; yes.setAttribute('aria-busy', 'true'); yes.textContent = 'Saving…';
       call('decide', r.approvalId, decision).then(function () {
-        store(sessionStorage, DASH_KEY, null);
+        store(sessionStorage, DASH_KEY, null); store(sessionStorage, LIST_KEY, null);
         toast('Request #' + r.approvalId + (decision === 'APPROVE' ? ' approved' : ' denied') + '. Saved and logged.');
         loadLedger(region);
       }).catch(function (e) {
@@ -737,8 +739,40 @@
   }
 
   var listSeq = 0, listLoader = null;
+  // Saved request pages (D-065): up to 8 recent views, kept for this browser tab only.
+  function listArgs(L) { return { page: L.page, size: 50, search: L.search, status: L.status, purpose: L.purpose, sort: L.sort, dir: L.dir }; }
+  function listAll() { var all = null; try { all = JSON.parse(store(sessionStorage, LIST_KEY) || 'null'); } catch (e) {} return all || []; }
+  function listSaved(args) {
+    var k = JSON.stringify(args), hit = listAll().filter(function (x) { return x.k === k; })[0];
+    return hit ? hit.v : null;
+  }
+  function listSave(args, res) {
+    var k = JSON.stringify(args);
+    store(sessionStorage, LIST_KEY, JSON.stringify([{ k: k, v: res }].concat(listAll().filter(function (x) { return x.k !== k; })).slice(0, 8)));
+  }
+  // Fetch the first page quietly once sign-in is known, so opening Requests needs no wait.
+  function prefetchRequests() {
+    var args = listArgs({ page: 1, search: '', status: '', purpose: '', sort: 'id', dir: 'desc' });
+    if (listSaved(args)) return;
+    call('listRequests', args).then(function (res) { listSave(args, res); }, function () {});
+  }
+
   function loadRequests(region, statusSel, purposeSel) {
     var seq = ++listSeq;
+    var args = listArgs(BOOT.list), saved = listSaved(args);
+    if (saved) {
+      // Show the saved page straight away (no loading screen), then check quietly for changes.
+      if (listLoader) { listLoader.stop(); listLoader = null; }
+      drawList(region, saved, statusSel, purposeSel);
+      call('listRequests', args).then(function (res) {
+        if (seq !== listSeq) return;
+        listSave(args, res);
+        if (JSON.stringify(res) !== JSON.stringify(saved)) drawList(region, res, statusSel, purposeSel);
+      }).catch(function (e) {
+        if (seq === listSeq && isAuthError(e)) { setToken(''); start(); }
+      });
+      return;
+    }
     if (listLoader) { listLoader.stop(); listLoader = null; }
     region.setAttribute('aria-busy', 'true');
     var old = $('table', region);
@@ -756,35 +790,14 @@
     }
     var prev = $('.loading-screen', region); if (prev) prev.parentNode.removeChild(prev);
     var ld = listLoader = loaderIn(region, old ? 'Loading the next page' : 'Gathering funding requests', old ? { compact: true } : null);
-    var L = BOOT.list;
-    call('listRequests', { page: L.page, size: 50, search: L.search, status: L.status, purpose: L.purpose, sort: L.sort, dir: L.dir }).then(function (res) {
+    call('listRequests', args).then(function (res) {
       if (seq !== listSeq) return null;
       return ld.done().then(function () { return res; });
     }).then(function (res) {
       if (!res || seq !== listSeq) return;
       listLoader = null;
-      region.setAttribute('aria-busy', 'false');
-      region.textContent = '';
-      var said = $('#requests-said');
-      if (said) said.textContent = fmt(res.total) + (res.total === 1 ? ' request' : ' requests') + ', page ' + fmt(res.page) + ' of ' + fmt(res.pages);
-      BOOT.list.page = res.page;
-      fillMenu(statusSel, res.statuses, L.status);
-      fillMenu(purposeSel, res.purposes, L.purpose);
-      var head = el('h2', { id: 'requests-title', 'class': 'list-title', tabindex: '-1' }, fmt(res.total) + (res.total === 1 ? ' request' : ' requests'));
-      region.appendChild(head);
-      if (!res.total) {
-        var filtered = res.all > 0;
-        var empty = filtered
-          ? emptyBox('inbox', 'No request matches', 'Try another word, or clear the filters to see all ' + fmt(res.all) + ' requests.')
-          : emptyBox('inbox', 'No funding requests yet', 'Requests appear here once the first one is logged on this site.');
-        if (filtered) empty.appendChild(el('a', { 'class': 'btn', href: listUrl({ search: '', status: '', purpose: '', page: 1 }), 'data-list': JSON.stringify({ search: '', status: '', purpose: '', page: 1 }) }, 'Clear filters'));
-        region.appendChild(empty);
-        return;
-      }
-      var wrap = el('div', { 'class': 'table-scroll' });
-      wrap.appendChild(requestsTable(res));
-      region.appendChild(wrap);
-      region.appendChild(pager(res));
+      listSave(args, res);
+      drawList(region, res, statusSel, purposeSel);
     }).catch(function (e) {
       ld.stop();
       if (seq !== listSeq) return;
@@ -792,6 +805,32 @@
       if (isAuthError(e)) { setToken(''); start(); return; }
       errorBox(region, 'the requests', e, function () { loadRequests(region, statusSel, purposeSel); });
     });
+  }
+
+  function drawList(region, res, statusSel, purposeSel) {
+    var L = BOOT.list;
+    region.setAttribute('aria-busy', 'false');
+    region.textContent = '';
+    var said = $('#requests-said');
+    if (said) said.textContent = fmt(res.total) + (res.total === 1 ? ' request' : ' requests') + ', page ' + fmt(res.page) + ' of ' + fmt(res.pages);
+    BOOT.list.page = res.page;
+    fillMenu(statusSel, res.statuses, L.status);
+    fillMenu(purposeSel, res.purposes, L.purpose);
+    var head = el('h2', { id: 'requests-title', 'class': 'list-title', tabindex: '-1' }, fmt(res.total) + (res.total === 1 ? ' request' : ' requests'));
+    region.appendChild(head);
+    if (!res.total) {
+      var filtered = res.all > 0;
+      var empty = filtered
+        ? emptyBox('inbox', 'No request matches', 'Try another word, or clear the filters to see all ' + fmt(res.all) + ' requests.')
+        : emptyBox('inbox', 'No funding requests yet', 'Requests appear here once the first one is logged on this site.');
+      if (filtered) empty.appendChild(el('a', { 'class': 'btn', href: listUrl({ search: '', status: '', purpose: '', page: 1 }), 'data-list': JSON.stringify({ search: '', status: '', purpose: '', page: 1 }) }, 'Clear filters'));
+      region.appendChild(empty);
+      return;
+    }
+    var wrap = el('div', { 'class': 'table-scroll' });
+    wrap.appendChild(requestsTable(res));
+    region.appendChild(wrap);
+    region.appendChild(pager(res));
   }
 
   // ---------- people (admins and the owner) ----------
@@ -907,7 +946,7 @@
     yes.addEventListener('click', function () {
       yes.disabled = true; no.disabled = true; yes.setAttribute('aria-busy', 'true'); yes.textContent = 'Saving…';
       call('updateUser', u.userId, act).then(function () {
-        store(sessionStorage, DASH_KEY, null);
+        store(sessionStorage, DASH_KEY, null); store(sessionStorage, LIST_KEY, null);
         toast({ DEACTIVATE: 'Removed ', REACTIVATE: 'Restored ', MAKE_USER: 'Changed to user: ', TRANSFER_OWNER: 'Owner role handed to ' }[act] + who(u) + '. Saved and logged.');
         if (act === 'TRANSFER_OWNER') { store(sessionStorage, SESSION_KEY, null); start(); return; }
         loadUsers(region, u.userId);
@@ -939,7 +978,9 @@
     else { try { cached = JSON.parse(store(sessionStorage, SESSION_KEY) || 'null'); } catch (e) {} }
     // Pages that load their own data wait for the fresh session, so they never act on stale rights.
     var waits = BOOT.page === 'users' || BOOT.page === 'approvals' || BOOT.page === 'request' || BOOT.page === 'requests';
-    if (cached) { state.session = cached; paintAccount(); if (!waits) renderPage(); }
+    // A saved sign-in from this tab is shown at once; the server still checks rights on every call,
+    // and the page redraws if the fresh check says something changed (D-065).
+    if (cached) { state.session = cached; paintAccount(); renderPage(); waits = false; }
     if (waits) {
       var wb = $('#' + ({ users: 'users', approvals: 'approvals', request: 'request', requests: 'requests' })[BOOT.page] + '-body');
       if (wb && !wb.firstChild) state.sessLoader = loaderIn(wb, 'Checking your sign-in');
@@ -955,6 +996,7 @@
       var changed = JSON.stringify(s) !== JSON.stringify(cached);
       state.session = s;
       if (s.signedIn) store(sessionStorage, SESSION_KEY, JSON.stringify(s));
+      if (isMember(s) && BOOT.page !== 'requests') prefetchRequests();
       var sl = state.sessLoader; state.sessLoader = null;
       if (sl) return sl.done().then(function () { renderPage(); return s; });
       if (changed || waits) renderPage();
