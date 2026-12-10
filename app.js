@@ -872,7 +872,9 @@
       $('#fund-sub').textContent = f.project || 'Project not read yet';
       document.title = 'Request #' + f.id + ' · Funding requests';
       region.appendChild(fundFacts(f));
+      if (f.canEvaluate && f.choices) region.appendChild(evaluateBlock(f, region));
       region.appendChild(allotmentBlock(f));
+      region.appendChild(documentsBlock(f.documents || []));
       region.appendChild(historyBlock(f.history));
     }).catch(function (e) {
       ld.stop();
@@ -951,6 +953,136 @@
     foot.appendChild(fr); t.appendChild(foot);
     var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-label': 'Allotment table, scrolls sideways' }); wrap.appendChild(t);
     sec.appendChild(wrap);
+    return sec;
+  }
+
+  // ---------- evaluation form (slice 3 PR 2) ----------
+  var UPLOAD_MAX = 10 * 1024 * 1024;
+  var UPLOAD_TYPES = { 'application/pdf': 'PDF', 'image/png': 'PNG', 'image/jpeg': 'JPG' };
+  function readBase64(file) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(String(r.result).replace(/^data:[^,]*,/, '')); };
+      r.onerror = function () { reject(new Error('The file could not be read. Attach it again.')); };
+      r.readAsDataURL(file);
+    });
+  }
+  function evaluateBlock(f, region) {
+    var ev = f.evaluation;
+    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'eval-title' });
+    sec.appendChild(el('h2', { id: 'eval-title' }, ev ? 'Update the evaluation' : 'Record the evaluation'));
+    sec.appendChild(el('p', { 'class': 'help' }, ev
+      ? 'Change the source, status or total. Attach a file only if there is a new program of work; it is saved as the next copy, and the old one stays.'
+      : 'Choose the fund source and status, type the evaluated total, and attach the evaluated program of work.'));
+    var form = el('form', { 'class': 'fields', novalidate: '' });
+    function selectField(id, label, list, value, help) {
+      var d = el('div', { 'class': 'field' });
+      d.appendChild(el('label', { 'for': id }, label));
+      var sel = el('select', { id: id, required: '', 'aria-describedby': id + '-h' });
+      sel.appendChild(el('option', { value: '' }, 'Choose…'));
+      list.forEach(function (c) { var o = el('option', { value: String(c.id) }, c.name); if (c.id === value) o.selected = true; sel.appendChild(o); });
+      d.appendChild(sel);
+      form.appendChild(d);
+      form.appendChild(el('p', { 'class': 'help', id: id + '-h' }, help || ''));
+      return sel;
+    }
+    var src = selectField('e-source', 'Fund source', f.choices.sources, ev && ev.source, 'Choose N/A if the request is rejected.');
+    var st = selectField('e-status', 'Status', f.choices.statuses, ev ? ev.status : f.statusId, 'Where this request stands after the evaluation.');
+    var td = el('div', { 'class': 'field' });
+    td.appendChild(el('label', { 'for': 'e-total' }, 'Evaluated total in pesos'));
+    var total = el('input', { id: 'e-total', inputmode: 'decimal', autocomplete: 'off', required: '', maxlength: '20', 'aria-describedby': 'e-total-h' });
+    if (ev && ev.total !== null) total.value = String(ev.total);
+    td.appendChild(total); form.appendChild(td);
+    form.appendChild(el('p', { 'class': 'help', id: 'e-total-h' }, 'For example 4612500.00'));
+    var dd = el('div', { 'class': 'field' });
+    dd.appendChild(el('label', { 'for': 'e-desc' }, 'What the file is'));
+    var desc = el('input', { id: 'e-desc', autocomplete: 'off', maxlength: '60', 'aria-describedby': 'e-desc-h' });
+    desc.value = 'PROGRAM OF WORK';
+    dd.appendChild(desc); form.appendChild(dd);
+    form.appendChild(el('p', { 'class': 'help', id: 'e-desc-h' }, 'Used in the file name, for example ' + (String(f.received || '').slice(0, 4) || '2026') + '-' + ('000' + f.id).slice(-4) + '_PROGRAM-OF-WORK_01.pdf'));
+    var fd = el('div', { 'class': 'field' });
+    fd.appendChild(el('label', { 'for': 'e-file' }, ev ? 'New file (optional)' : 'Evaluated program of work'));
+    var file = el('input', { id: 'e-file', type: 'file', accept: '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg', 'aria-describedby': 'e-file-h' });
+    if (!ev) file.setAttribute('required', '');
+    fd.appendChild(file); form.appendChild(fd);
+    form.appendChild(el('p', { 'class': 'help', id: 'e-file-h' }, 'PDF, PNG or JPG, up to 10 MB.'));
+    var msg = el('p', { 'class': 'help', role: 'status' });
+    form.appendChild(msg);
+    var acts = el('div', { 'class': 'actions' });
+    var btn = el('button', { type: 'submit', 'class': 'btn primary' }, ev ? 'Save changes' : 'Save evaluation');
+    acts.appendChild(btn); form.appendChild(acts);
+
+    function mark(input, text) {
+      var help = $('#' + input.id + '-h', form);
+      input.setAttribute('aria-invalid', text ? 'true' : 'false');
+      help.classList.toggle('error', !!text);
+      if (text) help.textContent = text;
+      return text ? input : null;
+    }
+    var helpText = {};
+    [src, st, total, desc, file].forEach(function (i) { helpText[i.id] = $('#' + i.id + '-h', form).textContent; });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      msg.textContent = ''; msg.classList.remove('error');
+      [src, st, total, desc, file].forEach(function (i) { $('#' + i.id + '-h', form).textContent = helpText[i.id]; mark(i, ''); });
+      var picked = file.files && file.files[0];
+      var kind = picked ? (picked.type || ({ pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' })[String(picked.name).split('.').pop().toLowerCase()] || '') : '';
+      var raw = total.value.replace(/[₱,\s]/g, '');
+      var bad = (!src.value && mark(src, 'Choose a fund source.')) ||
+        (!st.value && mark(st, 'Choose a status.')) ||
+        (!/^\d{1,12}(\.\d{1,2})?$/.test(raw) && mark(total, 'Type the amount in pesos, for example 4612500.00')) ||
+        (!/^[A-Z0-9][A-Z0-9 .()\/-]{1,58}[A-Z0-9).]$/.test(desc.value.trim().replace(/\s+/g, ' ').toUpperCase()) && mark(desc, 'Use 3 to 60 letters or numbers, for example PROGRAM OF WORK.')) ||
+        (!picked && !ev && mark(file, 'Attach the evaluated program of work.')) ||
+        (picked && !UPLOAD_TYPES[kind] && mark(file, 'Attach a PDF, PNG or JPG file.')) ||
+        (picked && picked.size > UPLOAD_MAX && mark(file, 'This file is larger than 10 MB. Save a smaller copy.')) ||
+        (picked && !picked.size && mark(file, 'This file is empty.'));
+      if (bad) { bad.focus(); return; }
+      btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = picked ? 'Uploading…' : 'Saving…';
+      (picked ? readBase64(picked) : Promise.resolve(null)).then(function (data) {
+        return call('evaluate', {
+          fundId: f.id, fundSource: Number(src.value), fundStatus: Number(st.value), evaluatedTotal: raw,
+          description: desc.value.trim(), file: data ? { mime: kind, data: data } : null
+        });
+      }).then(function (r) {
+        store(sessionStorage, DASH_KEY, null); store(sessionStorage, LIST_KEY, null);
+        toast(r.file ? 'Saved. The file is stored as ' + r.file + '.' : 'Evaluation saved.');
+        loadFund(region);
+      }).catch(function (err) {
+        if (isAuthError(err)) { setToken(''); start(); return; }
+        btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = ev ? 'Save changes' : 'Save evaluation';
+        msg.textContent = niceError(err); msg.classList.add('error');
+        msg.setAttribute('tabindex', '-1'); msg.focus();
+      });
+    });
+    if (ev) {
+      // Already evaluated: keep the form folded so the allotment stays near the top.
+      var det = el('details', { 'class': 'eval-fold' });
+      det.appendChild(el('summary', { 'class': 'btn' }, 'Change the evaluation or upload a new file'));
+      var kids = Array.prototype.slice.call(sec.childNodes, 1);
+      kids.forEach(function (k) { det.appendChild(k); });
+      det.appendChild(form);
+      sec.appendChild(det);
+    } else sec.appendChild(form);
+    return sec;
+  }
+
+  function documentsBlock(docs) {
+    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'docs-title' });
+    sec.appendChild(el('h2', { id: 'docs-title' }, 'Uploaded files'));
+    if (!docs.length) {
+      sec.appendChild(el('p', { 'class': 'help' }, 'No files are uploaded for this request yet.'));
+      return sec;
+    }
+    var ul = el('ul', { 'class': 'doc-list' });
+    docs.forEach(function (d) {
+      var li = el('li');
+      var name = d.description || 'File #' + d.id;
+      if (d.link) { var a = el('a', { href: d.link, target: '_blank', rel: 'noopener' }, name); a.appendChild(el('span', { 'class': 'visually-hidden' }, ' (opens in Google Drive, new tab)')); li.appendChild(a); }
+      else li.appendChild(el('span', {}, name));
+      li.appendChild(el('span', { 'class': 'help' }, (d.checklist ? 'Checklist file · ' : '') + 'File #' + d.id));
+      ul.appendChild(li);
+    });
+    sec.appendChild(ul);
     return sec;
   }
 
