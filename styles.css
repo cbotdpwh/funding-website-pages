@@ -22,7 +22,7 @@
   --radius-panel: 12px; --radius-btn: 8px; --radius-chip: 6px; --rule-hair: 1px;
   --shadow-panel: 0 2px 12px rgba(25, 45, 60, 0.05);
   --shadow-raised: 0 8px 24px rgba(25, 45, 60, 0.18); --shadow-press: 0 1px 2px rgba(25, 45, 60, 0.18);
-  --spoil-light: #C99A6D; --spoil-mid: #A87A4F; --spoil-deep: #8F6A45;
+  --eagle-brown: #7A5634; --eagle-brown-deep: #553A22; --eagle-cream: #F5EAD6; --eagle-crest: #C89A5E; --eagle-beak: #8193A8; --eagle-iris: #A9BDD0; --eagle-foot: #E6B64E; --mascot-cheek: #E9A79A; --mascot-hat: #E3964B; --mascot-hat-edge: #A8682F;
 }
 *, *::before, *::after { box-sizing: border-box; }
 html, body { overflow-x: clip; }
@@ -248,45 +248,56 @@ th.num .sorter { flex-direction: row-reverse; }
   .ledger.list { min-width: 0; }
 }
 
-/* ---- dredging progress bar (D-051, web/loader.js) ----
- * Only the cutter head turns, spoils move along the pipe and drop at the tip,
- * and only while something is loading. The water never moves (DESIGN.md 5).
- * --p (0 to 1) is set by loader.js from real progress. */
-.dredge { --p: 0; display: grid; gap: var(--space-xs); justify-items: start; max-width: 26rem; padding: var(--space-md) 0; animation: fade-in var(--dur-base) var(--ease-out) both; }
-.dredge.compact { max-width: 18rem; padding-block: var(--space-xs); }
-.dredge-art { width: 100%; height: auto; overflow: visible; }
-.dredge-text { font-size: var(--text-sm); color: var(--ink-muted); }
-.dredge.finished { opacity: 0; transition: opacity var(--dur-base) var(--ease-out) 60ms; }
-.dl-line, .dl-bank, .dl-bed, .dl-water, .dl-ladder, .dl-pipe, .dl-flow { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.dl-line { stroke: var(--dpwh-navy); stroke-width: 1.8; }
-.dl-line.thin { stroke-width: 1.2; }
-.dl-bank { stroke: var(--dpwh-blue); stroke-width: 1.8; }
-.dl-water { stroke: var(--waterway); stroke-width: 1.8; }
-.dl-water.faint { stroke-width: 1.2; opacity: 0.55; }
-.dl-bed { stroke: var(--border-strong); stroke-width: 1.8; }
-.dl-silt { fill: var(--caution); opacity: 0.7; }
-.dl-hull { fill: var(--surface); stroke: var(--dpwh-navy); stroke-width: 1.8; stroke-linejoin: round; }
-.dl-cabin { fill: var(--dpwh-blue-soft); stroke: var(--dpwh-navy); stroke-width: 1.8; }
-.dl-hat { fill: var(--dpwh-orange); stroke: none; }
-.dl-ladder { stroke: var(--dpwh-navy); stroke-width: 3.2; }
-.dl-cutter { fill: var(--dpwh-orange-soft); stroke: var(--dpwh-navy); stroke-width: 1.6; transform-box: fill-box; transform-origin: center; animation: dl-spin 1.2s linear infinite; }
-.dl-pipe { stroke: var(--dpwh-navy); stroke-width: 4; }
-.dl-flow { stroke: var(--dpwh-orange); stroke-width: 2; stroke-dasharray: 2 7; animation: dl-flow 0.9s linear infinite; }
-.dl-floats { fill: var(--dpwh-orange-soft); stroke: var(--dpwh-orange); stroke-width: 1.2; }
-.dl-track { fill: var(--surface-alt); stroke: var(--border); stroke-width: 1; }
-.dl-river { fill: var(--dpwh-blue-soft); stroke: none; }
-.dl-nozzle { fill: var(--dpwh-navy); }
-.dl-fill { fill: url(#dl-spoil); transform-box: fill-box; transform-origin: left center; transform: scaleX(var(--p)); transition: transform 420ms var(--ease-out); }
-.dl-shore { fill: var(--dpwh-navy); transform-box: fill-box; transform-origin: left center; transform: scaleX(var(--p)); transition: transform 420ms var(--ease-out); }
-.dl-tip { transform: translateX(calc(var(--p) * 340px)); transition: transform 420ms var(--ease-out); }
-.dl-clod { fill: var(--spoil-mid); animation: dl-drop 0.9s ease-in infinite; }
-.dl-clod.two { fill: var(--spoil-light); animation-delay: 0.45s; }
-@keyframes dl-spin { to { transform: rotate(360deg); } }
-@keyframes dl-flow { to { stroke-dashoffset: -9; } }
-@keyframes dl-drop { 0% { transform: translateY(-6px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(4px); opacity: 0; } }
+/* ---- loading screen (D-051, redrawn D-055; web/loader.js) ----
+ * An original mascot holds a sheet with a progress ring, in the middle of the
+ * page, in front. The page then opens outward from the centre. */
+.loading-screen { position: fixed; left: 0; right: 0; bottom: 0; top: 0; z-index: 20; display: grid; place-items: center; padding: var(--space-lg); background: var(--canvas); animation: fade-in var(--dur-base) var(--ease-out) both; }
+.loading-screen.compact { position: absolute; inset: 0; z-index: 2; background: color-mix(in srgb, var(--canvas) 88%, transparent); align-items: start; padding-top: var(--space-2xl); }
+.loading-inner { display: grid; justify-items: center; gap: var(--space-2xs); text-align: center; max-width: 22rem; }
+.mascot { width: 190px; height: auto; overflow: visible; margin-bottom: var(--space-sm); }
+.compact .mascot { width: 112px; }
+.loading-title { font-size: var(--text-xl); font-weight: 600; color: var(--dpwh-navy-deep); letter-spacing: -0.011em; }
+.compact .loading-title { font-size: var(--text-lg); }
+.loading-step { font-size: var(--text-sm); color: var(--ink-muted); min-height: 1lh; }
+.loading-screen.leaving { opacity: 0; transition: opacity var(--dur-base) var(--ease-out); }
+.ml-shadow { fill: var(--border); }
+.ml-crest { fill: var(--eagle-crest); stroke: var(--eagle-brown-deep); stroke-width: 2; stroke-linejoin: round; }
+.ml-crest-line { stroke: var(--eagle-brown-deep); stroke-width: 1.6; stroke-linecap: round; opacity: 0.5; }
+.ml-foot path { fill: var(--eagle-foot); stroke: var(--eagle-brown-deep); stroke-width: 1.6; stroke-linejoin: round; }
+.ml-feather { fill: var(--eagle-brown); }
+.ml-face, .ml-chest { fill: var(--eagle-cream); }
+.ml-shade { fill: var(--dpwh-navy-deep); opacity: 0.12; }
+.ml-outline { fill: none; stroke: var(--eagle-brown-deep); stroke-width: 2; }
+.ml-brow { fill: none; stroke: var(--eagle-brown); stroke-width: 3; stroke-linecap: round; }
+.ml-eyes { transform-box: fill-box; transform-origin: center; animation: ml-blink 4.2s ease-in-out infinite; }
+.ml-iris { fill: var(--eagle-iris); stroke: var(--dpwh-navy-deep); stroke-width: 1.5; }
+.ml-pupil { fill: var(--dpwh-navy-deep); }
+.ml-glint { fill: var(--surface); }
+.ml-cheek { fill: var(--mascot-cheek); }
+.ml-beak { fill: var(--eagle-beak); stroke: var(--dpwh-navy-deep); stroke-width: 1.8; stroke-linejoin: round; }
+.ml-beak-tip { fill: var(--dpwh-navy-deep); }
+.ml-hat { fill: var(--mascot-hat); stroke: var(--mascot-hat-edge); stroke-width: 2; }
+.ml-hat-ridge { stroke: var(--mascot-hat-edge); stroke-width: 3; stroke-linecap: round; opacity: 0.55; }
+.ml-brim { fill: var(--mascot-hat); stroke: var(--mascot-hat-edge); stroke-width: 2; }
+.ml-paper { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1.5; }
+.ml-fold { fill: var(--surface-alt); stroke: var(--border-strong); stroke-width: 1.2; }
+.ml-ring-track { fill: none; stroke: var(--dpwh-blue-soft); stroke-width: 4; }
+.ml-ring { fill: none; stroke: var(--dpwh-navy); stroke-width: 4; stroke-linecap: round; transition: stroke-dashoffset 420ms var(--ease-out); }
+.ml-ring-dot { fill: var(--dpwh-navy); }
+.ml-ring-icon { stroke: var(--surface); stroke-width: 2.6; stroke-linecap: round; }
+.ml-hand { fill: var(--eagle-brown); stroke: var(--eagle-brown-deep); stroke-width: 2; stroke-linejoin: round; }
+.mascot .ml-figure, .mascot .ml-sheet, .mascot .ml-hand { transform-box: view-box; transform-origin: 100px 210px; animation: ml-bob 2.4s ease-in-out infinite; }
+.ready .ml-ring-dot { fill: var(--approved); transition: fill var(--dur-base) var(--ease-out); }
+.ready .ml-ring { stroke: var(--approved); }
+@keyframes ml-bob { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-3px) rotate(-1.2deg); } }
+@keyframes ml-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+.open-from-centre { animation: open-centre 620ms var(--ease-in-out) both; }
+@keyframes open-centre { from { clip-path: circle(48px at var(--ox, 50%) var(--oy, 40%)); } to { clip-path: circle(var(--or, 150vmax) at var(--ox, 50%) var(--oy, 40%)); } }
+.list-region { position: relative; min-height: 12rem; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .dl-cutter, .dl-flow, .dl-clod { animation: none !important; }
-  .dl-fill, .dl-shore, .dl-tip { transition: none !important; }
+  .ml-eyes, .mascot .ml-figure, .mascot .ml-sheet, .mascot .ml-hand { animation: none !important; }
+  .ml-ring { transition: none !important; }
+  .open-from-centre { animation: none !important; }
 }
-@media print { .dredge { display: none !important; } }
+@media print { .loading-screen { display: none !important; } }

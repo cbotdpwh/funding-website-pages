@@ -1,76 +1,100 @@
-/* The dredging progress bar (D-051).
- * A cutter suction dredger works the riverbed; the spoils travel along its
- * floating pipeline to the bank and pile up as the progress bar.
+/* The loading screen (D-051, redrawn in D-055).
+ * An original mascot, a young Philippine eagle in an orange hard hat (D-056), stands in
+ * the middle of the page in front of everything, holding a sheet of paper.
+ * On the sheet, a ring fills as the real parts of the load finish. Under the
+ * figure: a short title and the step being worked on. When everything has
+ * arrived, the mascot steps back and the page opens outward from the centre.
  *
- * Honest progress: the bar only moves a full step when a real part of the
+ * Honest progress: the ring only moves a full step when a real part of the
  * load finishes; while waiting it creeps toward the next step and never
- * reaches the end until the data has arrived. No percent figure is shown.
- * Loads that finish in under 0.4 s show nothing, so it never flickers.
- * With reduced motion the drawing stands still and the bar simply fills.
+ * closes until the data has arrived. No percent figure is shown.
+ * Loads under 0.4 s show nothing, so it never flickers.
+ * Reduced motion: no sway and no opening circle; the screen simply goes.
  */
 (function () {
   'use strict';
-  var NS = 'http://www.w3.org/2000/svg';
-  var DRAWING =
-    '<svg class="dredge-art" viewBox="0 0 360 140" aria-hidden="true" focusable="false">' +
-    // left bank and the river
-    '<path class="dl-river" d="M44 62 H360 V104 H96 Q60 100 44 62 Z"/>' +
-    '<path class="dl-bank" d="M0 46 H22 L44 62"/>' +
-    '<path class="dl-water" d="M44 62 H360"/>' +
-    '<path class="dl-water faint" d="M60 68 H150 M196 68 H262"/>' +
-    // riverbed with silt the cutter is loosening
-    '<path class="dl-bed" d="M44 62 Q60 100 96 104 H360"/>' +
-    '<g class="dl-silt"><circle cx="300" cy="101" r="1.6"/><circle cx="318" cy="100" r="1.4"/><circle cx="332" cy="102" r="1.8"/><circle cx="276" cy="102" r="1.3"/><circle cx="350" cy="101" r="1.5"/></g>' +
-    // spuds (the two posts that pin the dredger in place)
-    '<path class="dl-line" d="M176 18 V100 M186 24 V96"/>' +
-    // hull floating on the water line
-    '<path class="dl-hull" d="M168 52 H300 L292 68 H176 Z"/>' +
-    // cabin with windows
-    '<rect class="dl-cabin" x="226" y="28" width="44" height="24" rx="2"/>' +
-    '<path class="dl-line thin" d="M232 34 h10 v7 h-10 z M248 34 h10 v7 h-10 z"/>' +
-    // the worker on deck, hard hat in DPWH orange, hand on the winch lever
-    '<circle class="dl-line" cx="206" cy="39" r="3.4"/>' +
-    '<path class="dl-hat" d="M202 38 a4.2 4.2 0 0 1 8.4 0 h1.6 h-11.6 z"/>' +
-    '<path class="dl-line" d="M206 43 V50 M206 45 L212 48 M206 50 L203 52 M206 50 L209 52"/>' +
-    '<path class="dl-line" d="M212 48 L215 44"/>' +
-    // A-frame and the ladder reaching down to the cutter head
-    '<path class="dl-line" d="M292 52 L306 28 L314 52"/>' +
-    '<path class="dl-line thin" d="M306 28 L340 90"/>' +
-    '<path class="dl-ladder" d="M296 58 L342 98"/>' +
-    '<g class="dl-cutter"><circle cx="344" cy="100" r="6.5"/><path d="M344 93.5 V106.5 M337.5 100 H350.5 M339.4 95.4 L348.6 104.6 M348.6 95.4 L339.4 104.6"/></g>' +
-    // floating discharge pipeline on its floats, then down the bank
-    '<path class="dl-pipe" d="M168 58 H46 Q30 58 26 72 L14 112"/>' +
-    '<path class="dl-flow" d="M168 58 H46 Q30 58 26 72 L14 112"/>' +
-    '<g class="dl-floats"><ellipse cx="150" cy="62" rx="5" ry="2.4"/><ellipse cx="120" cy="62" rx="5" ry="2.4"/><ellipse cx="90" cy="62" rx="5" ry="2.4"/><ellipse cx="60" cy="62" rx="5" ry="2.4"/></g>' +
-    // the progress bar: a spoil bank, with the shore pipe extending along it
-    '<rect class="dl-track" x="10" y="120" width="340" height="12" rx="6"/>' +
-    '<rect class="dl-fill" x="10" y="120" width="340" height="12" rx="6"/>' +
-    '<rect class="dl-shore" x="10" y="112" width="340" height="3" rx="1.5"/>' +
-    '<g class="dl-tip"><path class="dl-nozzle" d="M7 110 h6 l-1 6 h-4 z"/><circle class="dl-clod" cx="10" cy="119" r="2.2"/><circle class="dl-clod two" cx="11.5" cy="119" r="1.7"/></g>' +
-    '<defs><pattern id="dl-spoil" width="9" height="12" patternUnits="userSpaceOnUse">' +
-    '<rect width="9" height="12" fill="var(--dpwh-orange-soft)"/><circle cx="3" cy="8" r="2.2" fill="var(--spoil-mid)"/><circle cx="7" cy="4" r="2.2" fill="var(--spoil-light)"/><circle cx="7.5" cy="10" r="1.5" fill="var(--spoil-deep)"/>' +
-    '</pattern></defs>' +
+  var RING = 2 * Math.PI * 23; // circumference of the progress ring (r = 23)
+  var BODY = 'M100 46c34 0 58 28 58 72 0 52-24 84-58 84s-58-32-58-84c0-44 24-72 58-72z';
+
+  // A young Philippine eagle (an original drawing): fluffy round body, shaggy
+  // crest poking out from under an orange hard hat, big blue-grey bill.
+  var FIGURE =
+    '<svg class="mascot" viewBox="0 0 200 236" aria-hidden="true" focusable="false">' +
+    '<defs><clipPath id="ml-body"><path d="' + BODY + '"/></clipPath></defs>' +
+    '<ellipse class="ml-shadow" cx="100" cy="222" rx="46" ry="7"/>' +
+    '<g class="ml-figure">' +
+    // shaggy crest: long pointed feathers fanning out behind the head
+    '<path class="ml-crest" d="M62 84 L30 70 L52 66 L26 50 L54 54 L40 32 L66 46 L68 24 L82 42 L100 22 L118 42 L132 24 L134 46 L160 32 L146 54 L174 50 L148 66 L170 70 L138 84 Z"/>' +
+    '<path class="ml-crest-line" d="M50 62l16 8M58 46l12 12M142 46l-12 12M150 62l-16 8"/>' +
+    // feet with talons
+    '<g class="ml-foot"><path d="M70 200h28v6c0 4-3 6-6 6h-2l-2 4-3-4h-2l-2 4-3-4h-2l-2 4-3-4c-3 0-3-3-3-6z"/>' +
+    '<path d="M102 200h28v6c0 3 0 6-3 6l-3 4-2-4h-2l-3 4-2-4h-2l-3 4-2-4h-2c-3 0-6-2-6-6z"/></g>' +
+    // one rounded body: brown feathers, pale face and chest
+    '<g clip-path="url(#ml-body)">' +
+    '<rect class="ml-feather" x="30" y="40" width="140" height="170"/>' +
+    '<ellipse class="ml-face" cx="100" cy="102" rx="44" ry="38"/>' +
+    '<ellipse class="ml-chest" cx="100" cy="176" rx="34" ry="34"/>' +
+    '<path class="ml-shade" d="M150 70c10 22 10 70-6 104 12-12 20-40 18-68-1-14-5-26-12-36z"/>' +
+    '</g>' +
+    '<path class="ml-outline" d="' + BODY + '"/>' +
+    // eyes: blue-grey iris, dark pupil, a soft brow
+    '<path class="ml-brow" d="M70 84c6-4 13-4 19-1M130 84c-6-4-13-4-19-1"/>' +
+    '<g class="ml-eyes"><circle class="ml-iris" cx="80" cy="95" r="8"/><circle class="ml-iris" cx="120" cy="95" r="8"/>' +
+    '<circle class="ml-pupil" cx="81" cy="95" r="4.6"/><circle class="ml-pupil" cx="119" cy="95" r="4.6"/></g>' +
+    '<circle class="ml-glint" cx="83" cy="92.5" r="1.8"/><circle class="ml-glint" cx="121" cy="92.5" r="1.8"/>' +
+    '<ellipse class="ml-cheek" cx="66" cy="108" rx="6" ry="3.4"/><ellipse class="ml-cheek" cx="134" cy="108" rx="6" ry="3.4"/>' +
+    // big arched bill with a hooked tip
+    '<path class="ml-beak" d="M88 104c0-9 24-9 24 0 0 8-4 14-12 20-2-5-12-11-12-20z"/>' +
+    '<path class="ml-beak-tip" d="M104 116c-1 3-2 5-4 8-1-2-3-4-5-6 3 0 6-1 9-2z"/>' +
+    // hard hat: dome, ridge, brim
+    '<path class="ml-hat" d="M58 72c0-26 19-42 42-42s42 16 42 42z"/>' +
+    '<path class="ml-hat-ridge" d="M100 32v38"/>' +
+    '<rect class="ml-brim" x="50" y="68" width="100" height="10" rx="5"/>' +
+    '</g>' +
+    // the sheet, held in front, with the progress ring on it
+    '<g class="ml-sheet">' +
+    '<rect class="ml-paper" x="56" y="124" width="88" height="72" rx="5"/>' +
+    '<path class="ml-fold" d="M130 124h9a5 5 0 0 1 5 5v9z"/>' +
+    '<circle class="ml-ring-track" cx="100" cy="160" r="23"/>' +
+    '<circle class="ml-ring" cx="100" cy="160" r="23" stroke-dasharray="' + RING.toFixed(2) + '" transform="rotate(-90 100 160)"/>' +
+    '<circle class="ml-ring-dot" cx="100" cy="160" r="14"/>' +
+    '<path class="ml-ring-icon" d="M94 166v-5M100 166v-11M106 166v-8"/>' +
+    '</g>' +
+    // wings wrapped round the sheet's sides, feather tips in front
+    '<path class="ml-hand" d="M46 132c-6 14-4 32 8 42 2-4 3-6 4-9 2 3 4 5 6 6 0-4 0-7-1-10 2 1 4 2 6 2-3-8-8-20-23-31z"/>' +
+    '<path class="ml-hand" d="M154 132c6 14 4 32-8 42-2-4-3-6-4-9-2 3-4 5-6 6 0-4 0-7 1-10-2 1-4 2-6 2 3-8 8-20 23-31z"/>' +
     '</svg>';
 
   function create(label, opts) {
     opts = opts || {};
     var box = document.createElement('div');
-    box.className = 'dredge' + (opts.compact ? ' compact' : '');
-    box.setAttribute('role', 'progressbar');
-    box.setAttribute('aria-label', label);
-    box.setAttribute('aria-valuemin', '0');
-    box.setAttribute('aria-valuemax', '100');
-    box.setAttribute('aria-valuenow', '0');
-    box.innerHTML = DRAWING;
-    var text = document.createElement('p');
-    text.className = 'dredge-text';
-    text.textContent = label;
-    box.appendChild(text);
+    box.className = 'loading-screen' + (opts.compact ? ' compact' : '');
+    // The full-screen version sits outside <main>, so it is its own labelled region (a landmark).
+    if (!opts.compact) { box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'Loading'); }
+    var inner = document.createElement('div');
+    inner.className = 'loading-inner';
+    var bar = inner;
+    bar.setAttribute('role', 'progressbar');
+    bar.setAttribute('aria-label', label);
+    bar.setAttribute('aria-valuemin', '0');
+    bar.setAttribute('aria-valuemax', '100');
+    bar.setAttribute('aria-valuenow', '0');
+    inner.innerHTML = FIGURE;
+    var title = document.createElement('p');
+    title.className = 'loading-title';
+    title.textContent = label;
+    var step = document.createElement('p');
+    step.className = 'loading-step';
+    step.textContent = opts.step || 'Getting things ready';
+    inner.appendChild(title);
+    inner.appendChild(step);
+    box.appendChild(inner);
+    var ring = inner.querySelector('.ml-ring');
 
     var p = 0, cap = 0.15, timer = null, finished = false;
     function paint() {
-      box.style.setProperty('--p', p.toFixed(4));
-      box.setAttribute('aria-valuenow', String(Math.round(p * 100)));
+      ring.style.strokeDashoffset = (RING * (1 - p)).toFixed(2);
+      bar.setAttribute('aria-valuenow', String(Math.round(p * 100)));
     }
     // Creep toward the next step while waiting, slowing as it gets close.
     function tick() { if (p < cap) { p += (cap - p) * 0.06; paint(); } }
@@ -78,7 +102,16 @@
     paint();
     // Fast loads show nothing at all.
     box.hidden = true;
-    var showTimer = setTimeout(function () { if (!finished) box.hidden = false; }, opts.delay === undefined ? 400 : opts.delay);
+    var showTimer = setTimeout(function () {
+      if (finished) return;
+      // Sit just under the site header, so the seal and menu stay in view.
+      var head = document.querySelector('body > header');
+      if (!opts.compact && head) box.style.top = Math.max(0, head.getBoundingClientRect().bottom) + 'px';
+      box.hidden = false;
+    }, opts.delay === undefined ? 400 : opts.delay);
+
+    function still() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
+    function remove() { if (box.parentNode) box.parentNode.removeChild(box); }
 
     return {
       el: box,
@@ -86,25 +119,51 @@
       step: function (share, words) {
         p = Math.max(p, Math.min(share, 0.95));
         cap = Math.min(0.95, p + (1 - p) * 0.6);
-        if (words) { text.textContent = words; box.setAttribute('aria-valuetext', words); }
+        if (words) { step.textContent = words; bar.setAttribute('aria-valuetext', words); }
         paint();
       },
-      /** Everything arrived: finish the bar, then remove it. */
-      done: function () {
+      /**
+       * Everything arrived: close the ring, then hand over. The promise resolves
+       * so the page can draw itself underneath; right after, the page opens
+       * outward from the centre (reveal) while this screen fades.
+       * reveal: the element that opens (default: the page's main area).
+       */
+      done: function (reveal) {
         finished = true;
         clearInterval(timer); clearTimeout(showTimer);
-        if (box.hidden) { if (box.parentNode) box.parentNode.removeChild(box); return Promise.resolve(); }
+        if (box.hidden) { remove(); return Promise.resolve(); }
         p = 1; paint();
-        box.classList.add('finished');
+        step.textContent = 'Ready';
+        box.classList.add('ready');
+        var target = reveal || (opts.compact ? box.parentNode : document.querySelector('main'));
         return new Promise(function (resolve) {
-          setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); resolve(); }, 260);
+          setTimeout(function () {
+            resolve(); // the page draws itself now
+            setTimeout(function () {
+              box.classList.add('leaving');
+              if (target && !still()) {
+                // The circle grows from the middle of the screen, wherever the page is scrolled.
+                var r = target.getBoundingClientRect();
+                target.style.setProperty('--ox', Math.round(innerWidth / 2 - r.left) + 'px');
+                var ox = innerWidth / 2 - r.left, oy = Math.max(0, Math.min(r.height, innerHeight / 2 - r.top));
+                target.style.setProperty('--oy', Math.round(oy) + 'px');
+                // Just big enough to reach the farthest corner, so the whole opening is visible.
+                target.style.setProperty('--or', Math.ceil(Math.hypot(Math.max(ox, r.width - ox), Math.max(oy, Math.min(r.height, innerHeight) - oy))) + 'px');
+                target.classList.remove('open-from-centre');
+                void target.offsetWidth; // restart the animation if it ran before
+                target.classList.add('open-from-centre');
+                setTimeout(function () { target.classList.remove('open-from-centre'); }, 700);
+              }
+              setTimeout(remove, still() ? 0 : 220);
+            }, 0);
+          }, 280); // a moment to see the ring close
         });
       },
       /** Stop without finishing (an error is about to be shown). */
       stop: function () {
         finished = true;
         clearInterval(timer); clearTimeout(showTimer);
-        if (box.parentNode) box.parentNode.removeChild(box);
+        remove();
       }
     };
   }
