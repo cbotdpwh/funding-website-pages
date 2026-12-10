@@ -6,10 +6,13 @@
   var LIST_KEY = 'fw_requests'; // the last few request pages seen, so going back shows them at once
   var CLIENT_KEY = 'fw_client_id';
   var HELLO_KEY = 'fw_hello'; // set once the eagle has welcomed this tab
-  var PAGES = ['dashboard', 'requests', 'fund', 'signin', 'request', 'approvals', 'users'];
+  var PAGES = ['home', 'dashboard', 'requests', 'fund', 'signin', 'request', 'approvals', 'users'];
   var q = new URLSearchParams(location.search);
   var BOOT = {
     page: PAGES.indexOf(q.get('page')) >= 0 ? q.get('page') : 'dashboard',
+    // No page in the address: the site picks one by role (D-072): members get their front page,
+    // people signed in without a role get Request access, guests get the dashboard.
+    auto: PAGES.indexOf(q.get('page')) < 0,
     status: q.get('status') === 'all' ? 'all' : 'pending',
     focusId: /^\d{1,9}$/.test(q.get('id') || '') ? Number(q.get('id')) : null,
     baseUrl: location.pathname,
@@ -37,6 +40,8 @@
     return null;
   }
   function isMember(s) { return !!(s && s.signedIn && s.userId && (s.role === 'OWNER' || s.role === 'ADMIN' || s.role === 'USER')); }
+  function isNewcomer(s) { return !!(s && s.signedIn && !isMember(s) && !isAdmin(s)); }
+  function landing(s) { return isMember(s) || isAdmin(s) ? 'home' : isNewcomer(s) ? 'request' : 'dashboard'; }
   function isAdmin(s) { return !!(s && s.signedIn && (s.role === 'OWNER' || s.role === 'ADMIN')); }
   function roleLabel(r) { return { OWNER: 'Owner', ADMIN: 'Admin', USER: 'User', GUEST: 'Guest' }[r] || r; }
   function fmt(n) { return Number(n || 0).toLocaleString('en-PH'); }
@@ -87,18 +92,25 @@
 
   // ---------- shell ----------
   function wireNav() {
-    // The request detail page belongs under Requests in the menu.
-    var here = BOOT.page === 'fund' ? 'requests' : BOOT.page;
-    $all('[data-nav]').forEach(function (a) {
-      var p = a.getAttribute('data-nav');
-      a.setAttribute('href', url(p));
-      if (p === here && a.closest('.dock')) a.setAttribute('aria-current', 'page');
-    });
-    $('[data-page="' + BOOT.page + '"]').hidden = false;
+    $all('[data-nav]').forEach(function (a) { a.setAttribute('href', url(a.getAttribute('data-nav'))); });
+    $all('[data-home]').forEach(function (a) { a.setAttribute('href', BOOT.baseUrl); }); // the seal: your own landing page
+    showPage(BOOT.page);
     $('#signout').addEventListener('click', function () {
       setToken('');
       if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
       location.href = url('dashboard');
+    });
+  }
+
+  // Shows one page and marks it in the floating menu. The menu is hidden on
+  // the front page, which has its own big buttons (D-072).
+  function showPage(p) {
+    BOOT.page = p;
+    $all('[data-page]').forEach(function (sec) { sec.hidden = sec.getAttribute('data-page') !== p; });
+    document.body.setAttribute('data-view', p);
+    var here = p === 'fund' ? 'requests' : p; // a request's own page sits under Requests
+    $all('.dock a[data-nav]').forEach(function (a) {
+      if (a.getAttribute('data-nav') === here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
   }
 
@@ -112,8 +124,9 @@
     $('#signout').hidden = !signedIn;
     $('#signin-link').hidden = !!signedIn;
     $all('[data-admin-only]').forEach(function (n) { n.hidden = !isAdmin(s); });
-    $all('[data-hide-admin]').forEach(function (n) { n.hidden = isAdmin(s); });
     $all('[data-member-only]').forEach(function (n) { n.hidden = !isMember(s); });
+    $all('[data-newcomer-only]').forEach(function (n) { n.hidden = !isNewcomer(s); });
+    $all('[data-guest-only]').forEach(function (n) { n.hidden = !!(s && s.signedIn); });
   }
 
   // ---------- Google sign-in ----------
@@ -155,9 +168,19 @@
     }).catch(function (e) { msg.textContent = e.message; msg.classList.add('error'); });
   }
 
+  // After Google sign-in, find out the role first, then open that person's landing page.
   function onCredential(cred) {
     setToken(cred);
-    start();
+    var msg = $('[data-msg]');
+    if (msg) { msg.classList.remove('error'); msg.textContent = 'Signing you in…'; }
+    call('session').then(function (s) {
+      delete s.clientId;
+      if (!s.signedIn) { setToken(''); throw new Error('Google did not confirm the sign-in. Try again.'); }
+      store(sessionStorage, SESSION_KEY, JSON.stringify(s));
+      location.href = url(landing(s));
+    }).catch(function (e) {
+      if (msg) { msg.textContent = niceError(e); msg.classList.add('error'); }
+    });
   }
 
   // ---------- pages ----------
@@ -168,8 +191,8 @@
       panel.appendChild(el('h2', {}, 'You are signed in'));
       panel.appendChild(el('p', {}, state.session.email + ' has the ' + roleLabel(state.session.role).toLowerCase() + ' role.'));
       var a = el('div', { 'class': 'actions' });
-      a.appendChild(el('a', { 'class': 'btn primary', href: url('dashboard') }, 'Open the dashboard'));
-      if (state.session.role === 'GUEST') a.appendChild(el('a', { 'class': 'btn', href: url('request') }, 'Request access'));
+      var land = landing(state.session);
+      a.appendChild(el('a', { 'class': 'btn primary', href: url(land) }, land === 'home' ? 'Open your front page' : land === 'request' ? 'Request access' : 'Open the dashboard'));
       panel.appendChild(a);
       return;
     }
@@ -522,6 +545,29 @@
       });
       return s;
     },
+    // a small bar chart on a plate, the tallest bar orange: the summary
+    chart: function () {
+      var s = [];
+      box(0, 0, 0, 70, 46, 3).forEach(function (f) { s.push({ pts: f }); });
+      [[8, 14], [27, 30], [46, 22]].forEach(function (b, i) {
+        box(b[0], 16, 3, 13, 13, b[1]).forEach(function (f) { s.push({ pts: f, accent: i === 1 }); });
+      });
+      s.push(line([6, 38, 3], [62, 38, 3]));
+      return s;
+    },
+    // two ID cards, the top one with an orange on/off switch: switching accounts off or on
+    team: function () {
+      var s = [];
+      box(6, 8, 0, 58, 38, 2.5).forEach(function (f) { s.push({ pts: f }); });
+      box(0, 0, 6, 58, 38, 2.5).forEach(function (f) { s.push({ pts: f }); });
+      var z = 8.5, head = [], shoulders = [];
+      for (var a = 0; a <= 24; a++) { var t = a / 24 * Math.PI * 2; head.push([13 + 3.4 * Math.cos(t), 14 + 3.4 * Math.sin(t), z]); }
+      for (var b = 0; b <= 12; b++) { var u = Math.PI + b / 12 * Math.PI; shoulders.push([13 + 5.6 * Math.cos(u), 26 + 4.6 * Math.sin(u), z]); }
+      s.push({ pts: head, open: true }); s.push({ pts: shoulders, open: true });
+      [12, 19].forEach(function (y) { s.push(line([26, y, z], [50, y, z])); });
+      box(36, 26, z, 16, 6, 2).forEach(function (f) { s.push({ pts: f, accent: true }); });
+      return s;
+    },
     // an ID card with an orange clip: someone asking for access
     people: function () {
       var s = [];
@@ -582,20 +628,86 @@
   }
   function stillMotion() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
 
-  // A dashboard card: index number, drawing, title, figure (reference style, D-069).
-  function kpiCard(n, tone, art, id, label, value, note, extra, animate) {
-    var k = el('section', { 'class': 'kpi tone-' + tone, 'aria-labelledby': id });
+  // A plain figure card for the dashboard (D-072): label, big figure, note.
+  function statCard(n, tint, id, label, value, note, extra, animate) {
+    var k = el('section', { 'class': 'stat tint-' + tint, 'aria-labelledby': id });
     k.style.setProperty('--n', String(n - 1));
-    k.appendChild(el('span', { 'class': 'brackets', 'aria-hidden': 'true' }));
-    k.appendChild(el('span', { 'class': 'kpi-no', 'aria-hidden': 'true' }, ('00' + n).slice(-3)));
-    k.appendChild(drawArt(art));
-    var foot = el('div', { 'class': 'kpi-foot' });
-    foot.appendChild(el('h2', { id: id, 'class': 'kpi-label' }, label));
-    foot.appendChild(figure('figure' + (n === 1 ? ' big' : ''), value, animate));
-    if (note) foot.appendChild(el('p', { 'class': 'note' }, note));
-    if (extra) foot.appendChild(extra);
-    k.appendChild(foot);
+    k.appendChild(el('h2', { id: id, 'class': 'stat-label' }, label));
+    k.appendChild(figure('figure' + (n === 1 ? ' big' : ''), value, animate));
+    if (note) k.appendChild(el('p', { 'class': 'note' }, note));
+    if (extra) k.appendChild(extra);
     return k;
+  }
+
+  // ---------- front page (D-072) ----------
+  // Big numbered doors to the work, drawn by role: users see their work only;
+  // admins and the owner also see role requests and people. A door appears
+  // only when the page behind it works. Live figures come from the dashboard call.
+  function homeTiles(s) {
+    var t = [{ page: 'requests', art: 'requests', title: 'Funding requests', text: 'Open a request to evaluate it and upload its documents.', fig: 'requests' }];
+    if (isAdmin(s)) {
+      t.push({ page: 'approvals', art: 'people', title: 'Role requests', text: 'Approve or deny people who ask for the user or admin role.', fig: 'waiting' });
+      t.push({ page: 'users', art: 'team', title: 'People', text: s.role === 'OWNER' ? 'Switch accounts off or back on, and manage admins.' : 'Switch user accounts off or back on.' });
+    }
+    t.push({ page: 'dashboard', art: 'chart', title: 'Dashboard', text: 'The summary of every request, the same one guests see.' });
+    return t;
+  }
+  function homeFigure(kind, d) {
+    if (!d) return '';
+    if (kind === 'requests') return fmt(d.totalRequests) + (d.totalRequests === 1 ? ' request' : ' requests') + ' · ' + fmt(d.checklistMissing) + ' documents missing';
+    if (kind === 'waiting' && typeof d.approvalsWaiting === 'number') return d.approvalsWaiting ? fmt(d.approvalsWaiting) + ' waiting for a decision' : 'Nothing waiting';
+    return '';
+  }
+  function paintHomeFigures(d) {
+    $all('#home-body [data-fig]').forEach(function (p) { p.textContent = homeFigure(p.getAttribute('data-fig'), d); });
+  }
+  function renderHome() {
+    var body = $('#home-body');
+    var s = state.session;
+    body.textContent = '';
+    if (!s.signedIn) {
+      $('#home-title').textContent = 'Front page';
+      var p = el('div', { 'class': 'panel' }); body.appendChild(p);
+      signInPanel(p, 'The front page is for signed-in users and admins. Guests can open the dashboard.');
+      return;
+    }
+    if (!isMember(s) && !isAdmin(s)) {
+      $('#home-title').textContent = 'Front page';
+      var n = el('div', { 'class': 'notice' });
+      n.appendChild(el('p', {}, s.inactive ? 'This account was removed. Ask an admin to restore it.' : 'You do not have a role yet. Ask for one, and an admin will review it.'));
+      if (!s.inactive) { var a = el('div', { 'class': 'actions' }); a.appendChild(el('a', { 'class': 'btn primary', href: url('request') }, 'Request access')); n.appendChild(a); }
+      body.appendChild(n);
+      return;
+    }
+    $('#home-title').textContent = 'Welcome, ' + (s.givenName || roleLabel(s.role));
+    $('#home-sub').textContent = isAdmin(s) ? 'Your ' + roleLabel(s.role).toLowerCase() + ' front page. Pick what you want to do.' : 'Pick what you want to do.';
+    var animate = !stillMotion();
+    var grid = el('nav', { 'class': 'tiles' + (animate ? '' : ' calm'), 'aria-label': 'What you can do' });
+    homeTiles(s).forEach(function (t, i) {
+      var tone = i % 2 ? 'cream' : 'dark';
+      var a = el('a', { 'class': 'tile tone-' + tone, href: url(t.page) });
+      a.style.setProperty('--n', String(i));
+      a.appendChild(el('span', { 'class': 'brackets', 'aria-hidden': 'true' }));
+      a.appendChild(el('span', { 'class': 'kpi-no', 'aria-hidden': 'true' }, ('00' + (i + 1)).slice(-3)));
+      a.appendChild(drawArt(t.art));
+      var foot = el('span', { 'class': 'tile-foot' });
+      foot.appendChild(el('span', { 'class': 'tile-title' }, t.title));
+      foot.appendChild(el('span', { 'class': 'tile-text' }, t.text));
+      if (t.fig) foot.appendChild(el('span', { 'class': 'tile-fig', 'data-fig': t.fig }));
+      a.appendChild(foot);
+      grid.appendChild(a);
+    });
+    body.appendChild(grid);
+    if (s.role === 'USER') {
+      var more = el('p', { 'class': 'home-more' });
+      more.appendChild(document.createTextNode('Need the admin role? '));
+      more.appendChild(el('a', { href: url('request') }, 'Ask for it'));
+      body.appendChild(more);
+    }
+    // figures: the saved ones at once, then fresh ones quietly
+    var saved = null; try { saved = JSON.parse(store(sessionStorage, DASH_KEY) || 'null'); } catch (e) {}
+    paintHomeFigures(saved);
+    call('dashboard').then(function (d) { store(sessionStorage, DASH_KEY, JSON.stringify(d)); paintHomeFigures(d); }, function () {});
   }
 
   // animate: true on the first showing in this page; later redraws (fresh
@@ -609,15 +721,16 @@
     body.setAttribute('aria-busy', 'false');
     body.textContent = '';
     body.classList.toggle('calm', !animate);
-    var grid = el('div', { 'class': 'kpis' });
-    grid.appendChild(kpiCard(1, 'dark', 'requests', 'kpi-total', 'Funding requests', data.totalRequests, null, trendLine(data), animate));
-    grid.appendChild(kpiCard(2, 'cream', 'checklist', 'kpi-missing', 'Checklist items missing', data.checklistMissing, data.checklistMissing ? 'Documents still to upload' : 'Nothing missing', null, animate));
-    if (typeof data.approvalsWaiting === 'number') grid.appendChild(kpiCard(3, 'dark', 'people', 'kpi-wait', 'Role requests waiting', data.approvalsWaiting, 'Shown to admins only', null, animate));
+    var grid = el('div', { 'class': 'stats' });
+    grid.appendChild(statCard(1, 'blue', 'kpi-total', 'Funding requests', data.totalRequests, null, trendLine(data), animate));
+    grid.appendChild(statCard(2, 'peach', 'kpi-missing', 'Checklist items missing', data.checklistMissing, data.checklistMissing ? 'Documents still to upload' : 'Nothing missing', null, animate));
+    if (typeof data.approvalsWaiting === 'number') grid.appendChild(statCard(3, 'lavender', 'kpi-wait', 'Role requests waiting', data.approvalsWaiting, 'Shown to admins only', null, animate));
     body.appendChild(grid);
 
     if (!data.totalRequests) {
       var empty = emptyBox('inbox', 'No funding requests yet', 'Counts by status appear here once the first funding request is logged on this site.');
-      if (!s || !s.signedIn || s.role === 'GUEST') empty.appendChild(el('a', { 'class': 'btn', href: url('request') }, 'Request access'));
+      if (!s || !s.signedIn) empty.appendChild(el('a', { 'class': 'btn', href: url('signin') }, 'Sign in'));
+      else if (isNewcomer(s)) empty.appendChild(el('a', { 'class': 'btn', href: url('request') }, 'Request access'));
       else if (isAdmin(s) && data.approvalsWaiting) empty.appendChild(el('a', { 'class': 'btn', href: url('approvals') }, 'Review waiting role requests'));
       body.appendChild(empty);
       return;
@@ -651,9 +764,9 @@
     var body = $('#dash-body');
     body.setAttribute('aria-busy', 'true');
     body.textContent = '';
-    var grid = el('div', { 'class': 'kpis skeleton', 'aria-hidden': 'true' });
-    ['dark', 'cream', 'dark'].forEach(function (tone) {
-      var d = el('div', { 'class': 'kpi tone-' + tone });
+    var grid = el('div', { 'class': 'stats skeleton', 'aria-hidden': 'true' });
+    ['blue', 'peach', 'lavender'].forEach(function (tint) {
+      var d = el('div', { 'class': 'stat tint-' + tint });
       d.appendChild(el('span')); d.appendChild(el('span', { 'class': 'tall' }));
       grid.appendChild(d);
     });
@@ -709,8 +822,7 @@
   function statusTone(name) {
     var n = String(name).toUpperCase();
     if (/APPROV|RELEASED|COMPLETE/.test(n)) return 'ok';
-    if (/REJECT|DENIED|CANCEL/.test(n)) return 'no';
-    if (/NOT YET/.test(n)) return '';
+    if (/REJECT|DENIED|CANCEL|INVALID|LAPSED/.test(n)) return 'no';
     return 'wait';
   }
 
@@ -1364,6 +1476,7 @@
   // header straight away, and the session and dashboard calls go out together.
   function renderPage() {
     paintAccount();
+    if (BOOT.page === 'home') renderHome();
     if (BOOT.page === 'signin') renderSignin();
     if (BOOT.page === 'request') renderRequest();
     if (BOOT.page === 'approvals') renderApprovals();
@@ -1392,12 +1505,14 @@
       splash = FWLoader.splash('Floating Equipment Division');
     }
     // Pages that load their own data wait for the fresh session, so they never act on stale rights.
-    var waits = BOOT.page === 'users' || BOOT.page === 'approvals' || BOOT.page === 'request' || BOOT.page === 'requests' || BOOT.page === 'fund';
+    var waits = BOOT.page === 'home' || BOOT.page === 'users' || BOOT.page === 'approvals' || BOOT.page === 'request' || BOOT.page === 'requests' || BOOT.page === 'fund';
     // A saved sign-in from this tab is shown at once; the server still checks rights on every call,
     // and the page redraws only if the fresh check changes what you may see (D-065).
+    // No page in the address: a known sign-in opens its own landing page straight away.
+    if (BOOT.auto && cached) showPage(landing(cached));
     if (cached) { state.session = cached; paintAccount(); renderPage(); waits = false; }
     if (waits) {
-      var wb = $('#' + ({ users: 'users', approvals: 'approvals', request: 'request', requests: 'requests', fund: 'fund' })[BOOT.page] + '-body');
+      var wb = $('#' + ({ home: 'home', users: 'users', approvals: 'approvals', request: 'request', requests: 'requests', fund: 'fund' })[BOOT.page] + '-body');
       if (wb && !wb.firstChild) state.sessLoader = loaderIn(wb, 'Checking your sign-in');
     }
     if (BOOT.clientId && BOOT.page === 'signin') loadGsi(); // fetch the Google button script early
@@ -1410,6 +1525,11 @@
       if (token() && !s.signedIn) setToken(''); // expired or refused: back to guest
       var changed = !sameRights(s, cached);
       state.session = s;
+      // No page in the address and the fresh check points somewhere else: switch there (no reload).
+      if (BOOT.auto && landing(s) !== BOOT.page) {
+        showPage(landing(s)); changed = true;
+        if (BOOT.page === 'dashboard') loadDashboard().then(function (d) { if (d) renderDashboard(d); }, function () {});
+      }
       if (s.signedIn) store(sessionStorage, SESSION_KEY, JSON.stringify(s));
       if (isMember(s) && BOOT.page !== 'requests') prefetchRequests();
       if (splash) splash.step(0.5, 'Checking your sign-in');

@@ -1,11 +1,11 @@
 /* The loading screen (D-051, redrawn in D-055).
  * Chaste's eagle in a yellow hard hat (D-063) sits in the middle of the page,
- * in front of everything, inside a round progress ring that fills as the real
+ * in front of everything, inside the DPWH gear, which fills with blue as the real
  * parts of the load finish. He blinks now and then. Under the
  * figure: a short title and the step being worked on. When everything has
  * arrived, the mascot steps back and the page opens outward from the centre.
  *
- * Honest progress: the ring only moves a full step when a real part of the
+ * Honest progress: the fill only moves a full step when a real part of the
  * load finishes; while waiting it creeps toward the next step and never
  * closes until the data has arrived. No percent figure is shown.
  * Loads under 0.4 s show nothing, so it never flickers.
@@ -13,24 +13,45 @@
  */
 (function () {
   'use strict';
-  var R = 690;                      // radius of the ring around the eagle (image units)
-  var RING = 2 * Math.PI * R;       // its circumference
+  // The DPWH gear (D-073): the 17-tooth cog from the official seal, traced
+  // from web/dpwh-seal-192.png (tooth tips at 95, roots at 81 and the inner
+  // edge at 77, of a 96 radius; first tooth centred 13 degrees right of the
+  // top). Here it is scaled so the tips sit 700 units from the centre.
+  var C = 640, TIP = 700, ROOT = 597, HOLE = 567, TEETH = 17;
+  function gearPath() {
+    var P = 360 / TEETH, d = '';
+    function pt(deg, r) { var a = (deg - 90) * Math.PI / 180; return (C + r * Math.cos(a)).toFixed(1) + ' ' + (C + r * Math.sin(a)).toFixed(1); }
+    for (var k = 0; k < TEETH; k++) {
+      var c = 13 + k * P;
+      d += (k ? 'L' : 'M') + pt(c - 8.2, ROOT) + 'L' + pt(c - 5.6, TIP) +
+        'A' + TIP + ' ' + TIP + ' 0 0 1 ' + pt(c + 5.6, TIP) + 'L' + pt(c + 8.2, ROOT) +
+        'A' + ROOT + ' ' + ROOT + ' 0 0 1 ' + pt(c + P - 8.2, ROOT);
+    }
+    // the round hole in the middle, drawn the other way so it stays open
+    return d + 'Z M' + (C + HOLE) + ' ' + C + 'A' + HOLE + ' ' + HOLE + ' 0 1 0 ' + (C - HOLE) + ' ' + C + 'A' + HOLE + ' ' + HOLE + ' 0 1 0 ' + (C + HOLE) + ' ' + C + 'Z';
+  }
+  var GEAR = gearPath();
+  var SPAN = 2 * TIP + 40; // height the blue fill rises through
 
-  // Chaste's own eagle picture, yellow hard hat included (D-063), zoomed in on
-  // his face like he is peeping through a round window. A second picture with
-  // the eyes closed flashes in now and then (a blink). The progress ring goes
-  // all the way round him, like a round loading button.
+  // Chaste's own eagle picture, yellow hard hat included (D-063), peeps out of
+  // the middle of the DPWH gear. The gear is drawn as an orange outline that
+  // fills with DPWH blue from the bottom up as the real parts of the load
+  // finish; at "Ready" it is full and turns one tooth, like a gear engaging.
   var FIGURE =
     '<svg class="mascot" viewBox="-80 -80 1440 1440" aria-hidden="true" focusable="false">' +
-    '<circle class="ml-disc" cx="640" cy="640" r="' + R + '"/>' +
-    '<circle class="ml-ring-track" cx="640" cy="640" r="' + R + '"/>' +
-    '<circle class="ml-ring" cx="640" cy="640" r="' + R + '" stroke-dasharray="' + RING.toFixed(1) + '" transform="rotate(-90 640 640)"/>' +
-    // everything of him stays inside the ring; his face sits at its centre
-    '<defs><clipPath id="ml-inside"><circle cx="640" cy="640" r="' + (R - 17) + '"/></clipPath></defs>' +
-    '<g clip-path="url(#ml-inside)"><g class="ml-figure"><g transform="translate(640 620) scale(1.5) translate(-625 -400)">' +
+    '<defs><clipPath id="ml-gear"><path class="ml-turn" clip-rule="evenodd" d="' + GEAR + '"/></clipPath>' +
+    '<clipPath id="ml-inside"><circle cx="640" cy="640" r="' + (HOLE - 22) + '"/></clipPath></defs>' +
+    '<circle class="ml-disc" cx="640" cy="640" r="' + HOLE + '"/>' +
+    '<g class="ml-cog">' +
+    '<path class="ml-gear-track ml-turn" fill-rule="evenodd" d="' + GEAR + '"/>' +
+    '<g clip-path="url(#ml-gear)"><rect class="ml-fill" x="-80" y="' + (C - TIP - 20) + '" width="1440" height="' + SPAN + '"/></g>' +
+    '<path class="ml-gear-line ml-turn" fill-rule="evenodd" d="' + GEAR + '"/>' +
+    '</g>' +
+    // everything of him stays inside the gear's hole; his face sits at its centre
+    '<g clip-path="url(#ml-inside)"><g class="ml-figure"><g transform="translate(640 640) scale(0.81) translate(-640 -640)"><g transform="translate(640 620) scale(1.5) translate(-625 -400)">' +
     '<image href="eagle.webp" x="0" y="0" width="1254" height="1254"/>' +
     '<image class="ml-blink" href="eagle-blink.webp" x="0" y="0" width="1254" height="1254"/>' +
-    '</g></g></g>' +
+    '</g></g></g></g>' +
     '</svg>';
 
   // Loaders still working, and the welcome screen (splash) if it is up.
@@ -38,6 +59,23 @@
   // splash waits for them to finish before it opens the page.
   var active = [];
   var splashUp = false;
+  var made = 0; // each loader gets its own clip ids, so two on one page never share a gear
+
+  // The gear turns slowly while it fills (D-075). The blue stays level like
+  // water in a turning wheel: only the gear's outline, its empty track and
+  // the clip that holds the blue turn; the blue itself only rises.
+  function spin(svg, isGone) {
+    var parts = svg.querySelectorAll('.ml-turn'), t0 = null;
+    if (!window.requestAnimationFrame) return;
+    function frame(t) {
+      if (isGone()) return;
+      if (t0 === null) t0 = t;
+      var a = ((t - t0) / 1000 * 24) % 360; // 24 degrees a second: one turn in 15 s
+      for (var i = 0; i < parts.length; i++) parts[i].setAttribute('transform', 'rotate(' + a.toFixed(2) + ' 640 640)');
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
 
   function create(label, opts) {
     opts = opts || {};
@@ -56,7 +94,8 @@
     bar.setAttribute('aria-valuemin', '0');
     bar.setAttribute('aria-valuemax', '100');
     bar.setAttribute('aria-valuenow', '0');
-    inner.innerHTML = FIGURE;
+    made++;
+    inner.innerHTML = FIGURE.replace(/(id="|url\(#)(ml-gear|ml-inside)/g, function (m, pre, name) { return pre + name + '-' + made; });
     var title = document.createElement('p');
     title.className = 'loading-title';
     title.textContent = label;
@@ -66,11 +105,30 @@
     inner.appendChild(title);
     inner.appendChild(step);
     box.appendChild(inner);
-    var ring = inner.querySelector('.ml-ring');
+    var fill = inner.querySelector('.ml-fill');
+    var gone = false;
+    var calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (!calm) spin(inner.querySelector('svg'), function () { return gone; });
 
     var p = 0, cap = 0.15, timer = null, finished = false;
+    function level(v) { fill.style.transform = 'translateY(' + (SPAN * (1 - v)).toFixed(1) + 'px)'; }
+    // p is where the load really is; the blue glides after it every frame
+    // (D-075), so steps and the slow creep read as one smooth rise, never a jump.
+    var shown = 0;
+    level(0); // start empty, before the first frame
+    if (!calm && window.requestAnimationFrame) {
+      var last = null;
+      var glide = function (t) {
+        if (gone) return;
+        var dt = last === null ? 16 : Math.min(64, t - last); last = t;
+        shown += (p - shown) * (1 - Math.exp(-dt / 160)); // closes most of the gap in about half a second
+        level(shown);
+        requestAnimationFrame(glide);
+      };
+      requestAnimationFrame(glide);
+    }
     function paint() {
-      ring.style.strokeDashoffset = (RING * (1 - p)).toFixed(2);
+      if (calm || !window.requestAnimationFrame) level(p);
       bar.setAttribute('aria-valuenow', String(Math.round(p * 100)));
     }
     // Creep toward the next step while waiting, slowing as it gets close.
@@ -91,7 +149,7 @@
     if (opts.delay === 0) show(); else showTimer = setTimeout(show, opts.delay === undefined ? 400 : opts.delay);
 
     function still() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
-    function remove() { if (box.parentNode) box.parentNode.removeChild(box); }
+    function remove() { gone = true; if (box.parentNode) box.parentNode.removeChild(box); }
 
     return {
       el: box,
@@ -103,7 +161,7 @@
         paint();
       },
       /**
-       * Everything arrived: close the ring, then hand over. The promise resolves
+       * Everything arrived: fill the gear, then hand over. The promise resolves
        * so the page can draw itself underneath; right after, the page opens
        * outward from the centre (reveal) while this screen fades.
        * reveal: the element that opens (default: the page's main area).
@@ -136,7 +194,7 @@
               }
               setTimeout(remove, still() ? 0 : 220);
             }, 0);
-          }, 280); // a moment to see the ring close
+          }, calm ? 280 : 560); // a moment to see the blue reach the top and the gear turn one tooth
         });
       },
       /** Stop without finishing (an error is about to be shown). */
