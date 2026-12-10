@@ -22,7 +22,7 @@
   --radius-panel: 12px; --radius-btn: 8px; --radius-chip: 6px; --rule-hair: 1px;
   --shadow-panel: 0 2px 12px rgba(25, 45, 60, 0.05);
   --shadow-raised: 0 8px 24px rgba(25, 45, 60, 0.18); --shadow-press: 0 1px 2px rgba(25, 45, 60, 0.18);
-  --eagle-brown: #7A5634; --eagle-brown-deep: #553A22; --eagle-cream: #F5EAD6; --eagle-crest: #C89A5E; --eagle-beak: #8193A8; --eagle-iris: #A9BDD0; --eagle-foot: #E6B64E; --mascot-cheek: #E9A79A; --mascot-hat: #E3964B; --mascot-hat-edge: #A8682F;
+  --eagle-brown: #7E4426; --eagle-brown-deep: #5C2F1B; --eagle-tan: #B8683A; --eagle-crest: #DB9558; --eagle-crest-light: #EBB57A; --eagle-cream: #FBE8CC; --eagle-iris: #3A2117; --eagle-beak: #5A5153; --eagle-beak-shine: #7A7173; --eagle-mouth: #8E3B3B; --eagle-tongue: #E37C78; --eagle-foot: #F2B52E; --eagle-claw: #4A4244; --mascot-hat: #EC9A45; --mascot-hat-brim: #D07E33; --mascot-hat-edge: #A8682F;
 }
 *, *::before, *::after { box-sizing: border-box; }
 html, body { overflow-x: clip; }
@@ -261,31 +261,33 @@ th.num .sorter { flex-direction: row-reverse; }
 .loading-step { font-size: var(--text-sm); color: var(--ink-muted); min-height: 1lh; }
 .loading-screen.leaving { opacity: 0; transition: opacity var(--dur-base) var(--ease-out); }
 .ml-shadow { fill: var(--border); }
-.ml-crest { fill: var(--eagle-crest); stroke: var(--eagle-brown-deep); stroke-width: 2; stroke-linejoin: round; }
-.ml-crest-line { stroke: var(--eagle-brown-deep); stroke-width: 1.6; stroke-linecap: round; opacity: 0.5; }
-.ml-foot path { fill: var(--eagle-foot); stroke: var(--eagle-brown-deep); stroke-width: 1.6; stroke-linejoin: round; }
 .ml-feather { fill: var(--eagle-brown); }
+.ml-crest-back { fill: var(--eagle-tan); }
+.ml-crest { fill: var(--eagle-crest); }
+.ml-crest-light { fill: var(--eagle-crest-light); }
 .ml-face, .ml-chest { fill: var(--eagle-cream); }
-.ml-shade { fill: var(--dpwh-navy-deep); opacity: 0.12; }
-.ml-outline { fill: none; stroke: var(--eagle-brown-deep); stroke-width: 2; }
-.ml-brow { fill: none; stroke: var(--eagle-brown); stroke-width: 3; stroke-linecap: round; }
+.ml-foot path { fill: var(--eagle-foot); }
+.ml-claw { fill: var(--eagle-claw); }
+.ml-brow { fill: none; stroke: var(--eagle-brown-deep); stroke-width: 3.4; stroke-linecap: round; }
+.ml-white { fill: var(--surface); }
 .ml-eyes { transform-box: fill-box; transform-origin: center; animation: ml-blink 4.2s ease-in-out infinite; }
-.ml-iris { fill: var(--eagle-iris); stroke: var(--dpwh-navy-deep); stroke-width: 1.5; }
-.ml-pupil { fill: var(--dpwh-navy-deep); }
+.ml-iris { fill: var(--eagle-iris); }
 .ml-glint { fill: var(--surface); }
-.ml-cheek { fill: var(--mascot-cheek); }
-.ml-beak { fill: var(--eagle-beak); stroke: var(--dpwh-navy-deep); stroke-width: 1.8; stroke-linejoin: round; }
-.ml-beak-tip { fill: var(--dpwh-navy-deep); }
-.ml-hat { fill: var(--mascot-hat); stroke: var(--mascot-hat-edge); stroke-width: 2; }
-.ml-hat-ridge { stroke: var(--mascot-hat-edge); stroke-width: 3; stroke-linecap: round; opacity: 0.55; }
-.ml-brim { fill: var(--mascot-hat); stroke: var(--mascot-hat-edge); stroke-width: 2; }
+.ml-mouth { fill: var(--eagle-mouth); }
+.ml-tongue { fill: var(--eagle-tongue); }
+.ml-beak { fill: var(--eagle-beak); }
+.ml-beak-shine { fill: none; stroke: var(--eagle-beak-shine); stroke-width: 2.4; stroke-linecap: round; }
+.ml-wing { fill: var(--eagle-brown); }
+.ml-wing-dark { fill: var(--eagle-brown-deep); }
+.ml-hat { fill: var(--mascot-hat); }
+.ml-hat-ridge { stroke: var(--mascot-hat-brim); stroke-width: 4; stroke-linecap: round; }
+.ml-brim { fill: var(--mascot-hat-brim); }
 .ml-paper { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1.5; }
 .ml-fold { fill: var(--surface-alt); stroke: var(--border-strong); stroke-width: 1.2; }
 .ml-ring-track { fill: none; stroke: var(--dpwh-blue-soft); stroke-width: 4; }
 .ml-ring { fill: none; stroke: var(--dpwh-navy); stroke-width: 4; stroke-linecap: round; transition: stroke-dashoffset 420ms var(--ease-out); }
 .ml-ring-dot { fill: var(--dpwh-navy); }
 .ml-ring-icon { stroke: var(--surface); stroke-width: 2.6; stroke-linecap: round; }
-.ml-hand { fill: var(--eagle-brown); stroke: var(--eagle-brown-deep); stroke-width: 2; stroke-linejoin: round; }
 .mascot .ml-figure, .mascot .ml-sheet, .mascot .ml-hand { transform-box: view-box; transform-origin: 100px 210px; animation: ml-bob 2.4s ease-in-out infinite; }
 .ready .ml-ring-dot { fill: var(--approved); transition: fill var(--dur-base) var(--ease-out); }
 .ready .ml-ring { stroke: var(--approved); }
