@@ -5,7 +5,7 @@
   var DASH_KEY = 'fw_dashboard';
   var LIST_KEY = 'fw_requests'; // the last few request pages seen, so going back shows them at once
   var CLIENT_KEY = 'fw_client_id';
-  var PAGES = ['dashboard', 'requests', 'signin', 'request', 'approvals', 'users'];
+  var PAGES = ['dashboard', 'requests', 'fund', 'signin', 'request', 'approvals', 'users'];
   var q = new URLSearchParams(location.search);
   var BOOT = {
     page: PAGES.indexOf(q.get('page')) >= 0 ? q.get('page') : 'dashboard',
@@ -701,7 +701,7 @@
     res.rows.forEach(function (r) {
       var tr = el('tr');
       var c;
-      c = cell('No.', 'num'); c.v.textContent = '#' + r.id; tr.appendChild(c.td);
+      c = cell('No.', 'num'); c.v.appendChild(el('a', { href: url('fund', { id: r.id }), 'aria-label': 'Open request #' + r.id }, '#' + r.id)); tr.appendChild(c.td);
       c = cell('Received', 'date'); c.v.textContent = r.received || '–'; tr.appendChild(c.td);
       c = cell('Project');
       c.v.appendChild(el('span', { 'class': 'main' }, r.project || 'Project not read yet'));
@@ -831,6 +831,157 @@
     wrap.appendChild(requestsTable(res));
     region.appendChild(wrap);
     region.appendChild(pager(res));
+  }
+
+  // ---------- one funding request (slice 3) ----------
+  function renderFund() {
+    var body = $('#fund-body');
+    var s = state.session;
+    body.textContent = '';
+    if (!s.signedIn) {
+      var p = el('div', { 'class': 'panel' }); body.appendChild(p);
+      signInPanel(p, 'Sign in with Google to open a funding request. Guests can open the dashboard.');
+      return;
+    }
+    if (!isMember(s)) {
+      var n = el('div', { 'class': 'notice' });
+      n.appendChild(el('p', {}, 'Funding requests are for users and admins. Ask for access, and an admin will review it.'));
+      var a = el('div', { 'class': 'actions' }); a.appendChild(el('a', { 'class': 'btn', href: url('request') }, 'Request access')); n.appendChild(a);
+      body.appendChild(n);
+      return;
+    }
+    if (!BOOT.focusId) {
+      var e = emptyBox('inbox', 'No request chosen', 'Open a request from the list to see its allotment.');
+      e.appendChild(el('a', { 'class': 'btn', href: url('requests') }, 'Go to the list'));
+      body.appendChild(e);
+      return;
+    }
+    loadFund(body);
+  }
+
+  function loadFund(region) {
+    region.setAttribute('aria-busy', 'true');
+    region.textContent = '';
+    var ld = loaderIn(region, 'Opening request #' + BOOT.focusId);
+    call('fund', BOOT.focusId).then(function (f) {
+      return ld.done().then(function () { return f; });
+    }).then(function (f) {
+      region.setAttribute('aria-busy', 'false');
+      region.textContent = '';
+      $('#fund-title').textContent = 'Request #' + f.id;
+      $('#fund-sub').textContent = f.project || 'Project not read yet';
+      document.title = 'Request #' + f.id + ' · Funding requests';
+      region.appendChild(fundFacts(f));
+      region.appendChild(allotmentBlock(f));
+      region.appendChild(historyBlock(f.history));
+    }).catch(function (e) {
+      ld.stop();
+      if (isAuthError(e)) { setToken(''); start(); return; }
+      if (/was not found|not a request number/.test(String(e && e.message))) {
+        region.setAttribute('aria-busy', 'false');
+        region.textContent = '';
+        var box = emptyBox('inbox', 'Request #' + BOOT.focusId + ' was not found', 'It may have a different number. Search for it in the list.');
+        box.appendChild(el('a', { 'class': 'btn', href: url('requests') }, 'Go to the list'));
+        region.appendChild(box);
+        return;
+      }
+      errorBox(region, 'request #' + BOOT.focusId, e, function () { loadFund(region); });
+    });
+  }
+
+  function fundFacts(f) {
+    var dl = el('dl', { 'class': 'facts' });
+    function fact(label, value) {
+      var d = el('div');
+      d.appendChild(el('dt', {}, label));
+      var dd = el('dd');
+      if (value && value.nodeType) dd.appendChild(value); else dd.textContent = value === '' || value === null || value === undefined ? '–' : value;
+      d.appendChild(dd);
+      dl.appendChild(d);
+    }
+    fact('Status', el('span', { 'class': 'chip dot ' + statusTone(f.status) }, f.status));
+    fact('Amount requested', peso(f.requestTotal));
+    fact('Evaluated total', peso(f.evaluated));
+    fact('Purpose', f.purpose);
+    fact('Fund source', f.source);
+    fact('Received', f.received);
+    fact('Missing documents', fmt(f.missing));
+    return dl;
+  }
+
+  function allotmentBlock(f) {
+    var a = f.allotment;
+    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'allot-title' });
+    sec.appendChild(el('h2', { id: 'allot-title' }, 'Allotment by work item'));
+    if (!a.rows.length) {
+      sec.appendChild(emptyBox('inbox', 'No allotment yet', 'The amounts per work item appear here once this request is evaluated and its program of work is read.'));
+      return sec;
+    }
+    var note;
+    if (a.check === 'ok') note = el('p', { 'class': 'notice ok' }, 'The ' + a.rows.length + ' work items add up to the evaluated total of ' + peso(f.evaluated) + '.');
+    else if (a.check === 'off') note = el('p', { 'class': 'notice warn' }, 'The work items add up to ' + peso(a.total) + ', which is ' + peso(Math.abs(a.diff)) + (a.diff > 0 ? ' more' : ' less') + ' than the evaluated total of ' + peso(f.evaluated) + '. Check the program of work.');
+    else note = el('p', { 'class': 'notice' }, 'There is no evaluated total yet to compare these amounts with.');
+    sec.appendChild(note);
+    var t = el('table', { 'class': 'ledger list allot' });
+    t.appendChild(el('caption', { 'class': 'visually-hidden' }, 'Allotment of request #' + f.id + ' by work item, largest amount first'));
+    var hr = el('tr');
+    [['Work item', ''], ['Quantity', 'num'], ['Unit', ''], ['Amount', 'num'], ['Share of total', 'share']].forEach(function (h) {
+      hr.appendChild(el('th', { scope: 'col', 'class': h[1] }, h[0]));
+    });
+    var thead = el('thead'); thead.appendChild(hr); t.appendChild(thead);
+    var tb = el('tbody');
+    a.rows.forEach(function (r) {
+      var tr = el('tr'), c;
+      c = cell('Work item'); c.v.textContent = r.item; tr.appendChild(c.td);
+      c = cell('Quantity', 'num'); c.v.textContent = r.quantity === null ? '–' : Number(r.quantity).toLocaleString('en-PH'); tr.appendChild(c.td);
+      c = cell('Unit'); c.v.textContent = r.unit || '–'; tr.appendChild(c.td);
+      c = cell('Amount', 'num'); c.v.textContent = peso(r.amount); tr.appendChild(c.td);
+      c = cell('Share of total', 'share');
+      var bar = el('span', { 'class': 'meter', 'aria-hidden': 'true' });
+      var fill = el('span'); fill.style.width = Math.max(1, Math.round(r.share)) + '%'; bar.appendChild(fill);
+      c.v.appendChild(bar); c.v.appendChild(el('span', { 'class': 'pct' }, r.share.toLocaleString('en-PH', { maximumFractionDigits: 1 }) + '%'));
+      tr.appendChild(c.td);
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    var foot = el('tfoot'), fr = el('tr');
+    fr.appendChild(el('th', { scope: 'row', colspan: '3' }, 'Total'));
+    fr.appendChild(el('td', { 'class': 'num' }, peso(a.total)));
+    fr.appendChild(el('td', { 'class': 'share' }, ''));
+    foot.appendChild(fr); t.appendChild(foot);
+    var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-label': 'Allotment table, scrolls sideways' }); wrap.appendChild(t);
+    sec.appendChild(wrap);
+    return sec;
+  }
+
+  function historyBlock(h) {
+    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'hist-title' });
+    sec.appendChild(el('h2', { id: 'hist-title' }, 'Change history'));
+    if (!h.rows.length) {
+      sec.appendChild(el('p', { 'class': 'help' }, 'No changes are logged for this request yet.'));
+      return sec;
+    }
+    var t = el('table', { 'class': 'ledger list' });
+    t.appendChild(el('caption', { 'class': 'visually-hidden' }, 'Changes to this request, newest first'));
+    var hr = el('tr');
+    ['When', 'Who', 'What', 'Before', 'After'].forEach(function (x, i) { hr.appendChild(el('th', { scope: 'col', 'class': i === 0 ? 'date' : '' }, x)); });
+    var thead = el('thead'); thead.appendChild(hr); t.appendChild(thead);
+    var tb = el('tbody');
+    h.rows.forEach(function (r) {
+      var tr = el('tr'), c;
+      c = cell('When', 'date'); c.v.textContent = r.when || '–'; tr.appendChild(c.td);
+      c = cell('Who'); c.v.textContent = r.who; tr.appendChild(c.td);
+      c = cell('What'); c.v.textContent = r.what; tr.appendChild(c.td);
+      var show = function (v) { return v === '' || v === null || v === undefined ? '–' : r.money && !isNaN(Number(v)) ? peso(v) : v; };
+      c = cell('Before'); c.v.textContent = show(r.from); tr.appendChild(c.td);
+      c = cell('After'); c.v.textContent = show(r.to); tr.appendChild(c.td);
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-label': 'Change history, scrolls sideways' }); wrap.appendChild(t);
+    sec.appendChild(wrap);
+    if (h.more) sec.appendChild(el('p', { 'class': 'help' }, h.more + ' older changes are in the sheet’s logs.'));
+    return sec;
   }
 
   // ---------- people (admins and the owner) ----------
@@ -968,6 +1119,7 @@
     if (BOOT.page === 'approvals') renderApprovals();
     if (BOOT.page === 'users') renderUsers();
     if (BOOT.page === 'requests') renderRequests();
+    if (BOOT.page === 'fund') renderFund();
   }
 
   var GUEST = { signedIn: false, role: 'GUEST', email: '', userId: null, pending: null, inactive: false };
@@ -977,12 +1129,12 @@
     if (!token()) cached = GUEST;
     else { try { cached = JSON.parse(store(sessionStorage, SESSION_KEY) || 'null'); } catch (e) {} }
     // Pages that load their own data wait for the fresh session, so they never act on stale rights.
-    var waits = BOOT.page === 'users' || BOOT.page === 'approvals' || BOOT.page === 'request' || BOOT.page === 'requests';
+    var waits = BOOT.page === 'users' || BOOT.page === 'approvals' || BOOT.page === 'request' || BOOT.page === 'requests' || BOOT.page === 'fund';
     // A saved sign-in from this tab is shown at once; the server still checks rights on every call,
     // and the page redraws if the fresh check says something changed (D-065).
     if (cached) { state.session = cached; paintAccount(); renderPage(); waits = false; }
     if (waits) {
-      var wb = $('#' + ({ users: 'users', approvals: 'approvals', request: 'request', requests: 'requests' })[BOOT.page] + '-body');
+      var wb = $('#' + ({ users: 'users', approvals: 'approvals', request: 'request', requests: 'requests', fund: 'fund' })[BOOT.page] + '-body');
       if (wb && !wb.firstChild) state.sessLoader = loaderIn(wb, 'Checking your sign-in');
     }
     if (BOOT.clientId && BOOT.page === 'signin') loadGsi(); // fetch the Google button script early
