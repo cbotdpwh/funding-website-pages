@@ -1,5 +1,5 @@
 /* The loading screen (D-051, redrawn in D-055).
- * Chaste's eagle in an orange hard hat (D-059) sits in the middle of the page,
+ * Chaste's eagle in a yellow hard hat (D-063) sits in the middle of the page,
  * in front of everything, inside a round progress ring that fills as the real
  * parts of the load finish. He blinks now and then. Under the
  * figure: a short title and the step being worked on. When everything has
@@ -16,9 +16,10 @@
   var R = 690;                      // radius of the ring around the eagle (image units)
   var RING = 2 * Math.PI * R;       // its circumference
 
-  // Chaste's own eagle drawing (D-059), turned to face the front (D-060), with a hard hat added on top and a
-  // second picture of the eyes closed that flashes in now and then (a blink).
-  // A progress ring goes all the way round him, like a round loading button.
+  // Chaste's own eagle picture, yellow hard hat included (D-063), zoomed in on
+  // his face like he is peeping through a round window. A second picture with
+  // the eyes closed flashes in now and then (a blink). The progress ring goes
+  // all the way round him, like a round loading button.
   var FIGURE =
     '<svg class="mascot" viewBox="-80 -80 1440 1440" aria-hidden="true" focusable="false">' +
     '<circle class="ml-disc" cx="640" cy="640" r="' + R + '"/>' +
@@ -26,16 +27,9 @@
     '<circle class="ml-ring" cx="640" cy="640" r="' + R + '" stroke-dasharray="' + RING.toFixed(1) + '" transform="rotate(-90 640 640)"/>' +
     // everything of him stays inside the ring; his face sits at its centre
     '<defs><clipPath id="ml-inside"><circle cx="640" cy="640" r="' + (R - 17) + '"/></clipPath></defs>' +
-    '<g clip-path="url(#ml-inside)"><g class="ml-figure"><g transform="translate(640 628) scale(1.3) translate(-640 -470)">' +
-    '<image href="eagle.webp" x="-40" y="0" width="1360" height="1254"/>' +
-    '<image class="ml-blink" href="eagle-blink.webp" x="-40" y="0" width="1360" height="1254"/>' +
-    // the hard hat, straight on top (he faces the front)
-    '<g transform="translate(10 4)">' +
-    '<path class="ml-hat" d="M392 292C392 140 500 52 630 52s238 88 238 240z"/>' +
-    '<path class="ml-hat-shine" d="M452 262c2-86 54-150 132-170-50 36-80 94-86 170z"/>' +
-    '<rect class="ml-hat-ridge" x="604" y="54" width="52" height="236" rx="22"/>' +
-    '<rect class="ml-brim" x="346" y="270" width="568" height="54" rx="27"/>' +
-    '</g>' +
+    '<g clip-path="url(#ml-inside)"><g class="ml-figure"><g transform="translate(640 620) scale(1.5) translate(-625 -400)">' +
+    '<image href="eagle.webp" x="0" y="0" width="1254" height="1254"/>' +
+    '<image class="ml-blink" href="eagle-blink.webp" x="0" y="0" width="1254" height="1254"/>' +
     '</g></g></g>' +
     '</svg>';
 
