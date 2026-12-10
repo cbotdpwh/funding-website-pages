@@ -16,7 +16,7 @@
   var R = 690;                      // radius of the ring around the eagle (image units)
   var RING = 2 * Math.PI * R;       // its circumference
 
-  // Chaste's own eagle drawing (D-059), with a hard hat added on top and a
+  // Chaste's own eagle drawing (D-059), turned to face the front (D-060), with a hard hat added on top and a
   // second picture of the eyes closed that flashes in now and then (a blink).
   // A progress ring goes all the way round him, like a round loading button.
   var FIGURE =
@@ -25,10 +25,10 @@
     '<circle class="ml-ring-track" cx="640" cy="640" r="' + R + '"/>' +
     '<circle class="ml-ring" cx="640" cy="640" r="' + R + '" stroke-dasharray="' + RING.toFixed(1) + '" transform="rotate(-90 640 640)"/>' +
     '<g class="ml-figure">' +
-    '<image href="eagle.webp" x="0" y="0" width="1254" height="1254"/>' +
-    '<image class="ml-blink" href="eagle-blink.webp" x="0" y="0" width="1254" height="1254"/>' +
-    // the hard hat, tipped a little to one side
-    '<g transform="rotate(-6 630 180)">' +
+    '<image href="eagle.webp" x="-40" y="0" width="1360" height="1254"/>' +
+    '<image class="ml-blink" href="eagle-blink.webp" x="-40" y="0" width="1360" height="1254"/>' +
+    // the hard hat, straight on top (he faces the front)
+    '<g transform="translate(10 4)">' +
     '<path class="ml-hat" d="M392 292C392 140 500 52 630 52s238 88 238 240z"/>' +
     '<path class="ml-hat-shine" d="M452 262c2-86 54-150 132-170-50 36-80 94-86 170z"/>' +
     '<rect class="ml-hat-ridge" x="604" y="54" width="52" height="236" rx="22"/>' +
