@@ -321,3 +321,15 @@ th.num .sorter { flex-direction: row-reverse; }
 .ledger tfoot td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ledger.list td.num a { color: var(--dpwh-navy); font-weight: 500; display: inline-flex; align-items: center; min-height: 32px; }
 .table-scroll:focus-visible { outline: 2px solid var(--dpwh-navy); outline-offset: 2px; }
+
+/* request page: evaluation form and uploaded files (slice 3 PR 2) */
+.fund-block form.fields { margin-top: var(--space-sm); }
+.field input[type="file"] { padding: var(--space-xs) var(--space-sm); min-height: 44px; }
+.field select[aria-invalid="true"] { border-color: var(--color-error); }
+.doc-list { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; gap: var(--space-xs); }
+.doc-list li { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-sm); align-items: baseline; padding: var(--space-xs) 0; border-bottom: var(--rule-hair) solid var(--border); }
+.doc-list a { font-weight: 600; overflow-wrap: anywhere; }
+.eval-fold > summary { list-style: none; margin-top: var(--space-2xs); }
+.eval-fold > summary::-webkit-details-marker { display: none; }
+.eval-fold > summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.eval-fold[open] > summary { margin-bottom: var(--space-sm); }
