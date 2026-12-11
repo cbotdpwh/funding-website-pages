@@ -9,7 +9,8 @@
   --dpwh-navy: #2E4C61; --dpwh-navy-deep: #233B4D; --dpwh-blue: #587C94; --dpwh-blue-soft: #E6F1FC;
   --dpwh-orange: #BD895A; --dpwh-orange-soft: #FDEEE2;
   /* the official seal's own colours (D-073 gear loader only; the seal is never recoloured) */
-  --seal-blue: #02025C; --seal-orange: #EC3405; --gear-track: rgba(255, 255, 255, 0.05);
+  --seal-blue: #02025C; --seal-orange: #EC3405; --gear-track: rgba(244, 166, 126, 0.14);
+  --gear-line: #F4A67E; --gear-line-light: #E9A176; --gear-track-light: #FBEDE3; /* pastel orange gear (D-076) */
   --canvas: #FFFFFF; --surface: #FFFFFF; --surface-alt: #F3F8FD; --border: #E1E9F1;
   --ink: #293D4B; --ink-muted: #5B6B75; --caution: #AE8256; --approved: #547D6D;
   --on-navy: #FFFFFF; --on-navy-muted: #D9E4EB;
@@ -32,7 +33,7 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1); --ease-smooth: cubic-bezier(0.22, 0.61, 0.36, 1); --dur-grow: 480ms; --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1); --dur-micro: 120ms; --dur-fast: 160ms; --dur-base: 200ms;
   --waterway: #699BB5;
   --color-error: #A3413A; --color-focus: #2E6F9E;
-  --container: 1200px; --gutter: 24px;
+  --container: 1440px; --gutter: 24px;
   --font-body: "Inter", Arial, sans-serif; --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
   --radius-panel: 18px; --radius-card: 22px; --radius-window: 28px; --radius-btn: 999px; --radius-input: 10px; --radius-chip: 999px; --rule-hair: 1px;
   --shadow-panel: 0 2px 12px rgba(25, 45, 60, 0.05);
@@ -184,6 +185,21 @@ legend { font-size: var(--text-sm); font-weight: 600; margin-bottom: var(--space
 /* the front page has its own big buttons, so the floating menu is hidden there (D-072) */
 body[data-view="home"] .dock { display: none; }
 body[data-view="home"] main { padding-bottom: var(--space-2xl); }
+/* on a computer screen the front page cards stretch to fill the window (D-077);
+ * on a phone they stack and keep their own height */
+@media (min-width: 48rem) {
+  body[data-view="home"] main { display: flex; flex-direction: column; }
+  body[data-view="home"] main > .container { flex: 1; display: flex; flex-direction: column; }
+  [data-page="home"]:not([hidden]) { flex: 1; display: flex; flex-direction: column; }
+  [data-page="home"] .page-head { margin-bottom: var(--space-lg); }
+  #home-body { flex: 1; display: flex; flex-direction: column; }
+  body[data-view="home"] main { padding-bottom: var(--space-xl); }
+  #home-body > .tiles { flex: 1; margin-bottom: 0; }
+  #home-body > .tiles + * { margin-top: var(--space-md); }
+  #home-body .tile .art { width: min(100%, clamp(13.5rem, 30vh, 22rem)); max-height: clamp(9.5rem, 30vh, 18rem); }
+  #home-body .tile-title { font-size: clamp(1.375rem, 1rem + 0.8vh, 1.5rem); }
+  #home-body .tile-text { font-size: var(--text-md); }
+}
 
 /* ---- dashboard figures (D-072): plain cards in the darker pastel tints ---- */
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-md); margin: 0 0 var(--space-2xl); }
@@ -363,43 +379,58 @@ th.num .sorter { flex-direction: row-reverse; }
  * page, in front. The page then opens outward from the centre. */
 .loading-screen { position: fixed; left: 0; right: 0; bottom: 0; top: 0; z-index: 20; display: grid; place-items: center; padding: var(--space-lg); background: var(--frame); color: var(--on-frame); animation: fade-in var(--dur-base) var(--ease-out) both; }
 .loading-screen.splash { z-index: 40; }
-.splash .mascot { width: 260px; }
-.splash .ml-blink { animation-delay: 0.5s; }
-.loading-screen.leaving .loading-inner { animation: inner-out 240ms var(--ease-out) both; }
-@keyframes inner-out { to { opacity: 0; transform: scale(0.94); } }
+.splash .mascot { width: 290px; }
+/* leaving (D-078): the dark cover clears while the gear and eagle zoom toward
+ * you and fade, and the page opens out of the eagle's window */
+.loading-screen.leaving { background-color: transparent; transition: background-color 280ms var(--ease-out); }
+.loading-screen.leaving .loading-inner { animation: inner-out 480ms var(--ease-in-out) both; }
+@keyframes inner-out { to { opacity: 0; transform: scale(1.35); } }
 .loading-screen.compact { position: absolute; inset: 0; z-index: 2; background: color-mix(in srgb, var(--canvas) 88%, transparent); color: var(--ink); align-items: start; padding-top: var(--space-2xl); }
 .loading-inner { display: grid; justify-items: center; gap: var(--space-2xs); text-align: center; max-width: 22rem; }
-.mascot { width: 230px; height: auto; overflow: visible; margin-bottom: var(--space-sm); animation: ml-pop 700ms var(--ease-spring) both; }
+.mascot { width: 256px; height: auto; overflow: visible; margin-bottom: var(--space-sm); animation: ml-pop 700ms var(--ease-spring) both; }
 .loading-title { animation: rise 420ms var(--ease-out) 180ms both; }
 .loading-step { animation: rise 420ms var(--ease-out) 280ms both; }
 .ml-gear-line { animation: ml-glow 2.4s ease-in-out infinite; }
 @keyframes ml-pop { from { opacity: 0; transform: scale(0.72) rotate(-24deg); } 60% { opacity: 1; } to { opacity: 1; transform: none; } }
 @keyframes ml-glow { 0%, 100% { stroke-width: 16; } 50% { stroke-width: 24; } }
-.compact .mascot { width: 132px; }
+.compact .mascot { width: 148px; }
+/* the full-screen loader uses the screen (D-077): the gear grows with the window */
+.loading-screen:not(.compact) .loading-inner { max-width: none; gap: var(--space-xs); }
+.loading-screen:not(.compact) .mascot { width: min(60vh, 60dvh, 82vw, 640px); margin-bottom: var(--space-md); }
+.loading-screen:not(.compact) .loading-title { font-size: clamp(1.375rem, 1rem + 1.6vh, 2.125rem); }
+.loading-screen:not(.compact) .loading-step { font-size: clamp(0.875rem, 0.7rem + 0.6vh, 1.0625rem); }
 .loading-title { font-size: var(--text-xl); font-weight: 700; color: inherit; letter-spacing: -0.015em; }
 .compact .loading-title { font-size: var(--text-lg); }
 .loading-step { font-size: var(--text-sm); color: var(--on-frame-muted); min-height: 1lh; }
 .compact .loading-step { color: var(--ink-muted); }
-.loading-screen.leaving { opacity: 0; transition: opacity var(--dur-base) var(--ease-out); }
 .ml-shadow { fill: var(--border); }
-.ml-disc { fill: var(--cream); }
+.ml-disc { fill: var(--cream); stroke: var(--gear-line); stroke-width: 8; }
+.compact .ml-disc { stroke: var(--gear-line-light); }
 .ml-gear-track { fill: var(--gear-track); }
-.compact .ml-gear-track { fill: var(--track); }
+.compact .ml-gear-track { fill: var(--gear-track-light); }
 .ml-fill { fill: var(--seal-blue); } /* moved every frame by web/loader.js, so no transition here */
-.ml-gear-line { fill: none; stroke: var(--seal-orange); stroke-width: 16; stroke-linejoin: round; }
+.ml-gear-line { fill: none; stroke: var(--gear-line); stroke-width: 16; stroke-linejoin: round; }
+.compact .ml-gear-line { stroke: var(--gear-line-light); }
 .mascot .ml-cog { transform-box: view-box; transform-origin: 640px 640px; }
 .ready .ml-cog { animation: ml-click 420ms var(--ease-in-out) both; }
 @keyframes ml-click { to { transform: rotate(21.18deg); } }
-.ml-blink { opacity: 0; animation: ml-blink 4.6s steps(1, end) infinite 1.2s; }
-.mascot .ml-figure { transform-box: view-box; transform-origin: 640px 1240px; animation: ml-bob 2.4s ease-in-out infinite; }
-@keyframes ml-bob { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-16px) rotate(-1deg); } }
-@keyframes ml-blink { 0%, 93% { opacity: 0; } 94%, 97% { opacity: 1; } 98%, 100% { opacity: 0; } }
-.open-from-centre { animation: open-centre 620ms var(--ease-in-out) both; }
-@keyframes open-centre { from { clip-path: circle(48px at var(--ox, 50%) var(--oy, 40%)); } to { clip-path: circle(var(--or, 150vmax) at var(--ox, 50%) var(--oy, 40%)); } }
+/* the eagle (D-078): peeks up into his window, sways, blinks soon and often,
+ * and hops when everything is ready */
+.ml-blink { opacity: 0; animation: ml-blink 2.8s steps(1, end) infinite 1.2s; }
+.mascot .ml-peek { transform-box: view-box; transform-origin: 640px 640px; animation: ml-peek 900ms var(--ease-spring) 200ms both; }
+@keyframes ml-peek { from { transform: translateY(560px); } to { transform: none; } }
+.mascot .ml-figure { transform-box: view-box; transform-origin: 640px 1240px; animation: ml-bob 2.2s ease-in-out 1.1s infinite; }
+@keyframes ml-bob { 0%, 100% { transform: translateY(0) rotate(0deg); } 25% { transform: translateY(-30px) rotate(-2.5deg); } 50% { transform: translateY(-40px) rotate(0deg); } 75% { transform: translateY(-30px) rotate(2.5deg); } }
+@keyframes ml-blink { 0%, 5% { opacity: 1; } 6%, 100% { opacity: 0; } }
+.mascot .ml-hop { transform-box: view-box; transform-origin: 640px 1100px; }
+.ready .ml-hop { animation: ml-hop 520ms var(--ease-out) both; }
+@keyframes ml-hop { 0% { transform: none; } 40% { transform: translateY(-80px) scale(1.04); } 70% { transform: translateY(6px) scale(0.99); } 100% { transform: none; } }
+.open-from-centre { animation: open-centre 950ms var(--ease-in-out) both; }
+@keyframes open-centre { from { clip-path: circle(var(--r0, 48px) at var(--ox, 50%) var(--oy, 40%)); } to { clip-path: circle(var(--or, 150vmax) at var(--ox, 50%) var(--oy, 40%)); } }
 .list-region { position: relative; min-height: 12rem; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .ml-blink, .mascot .ml-figure, .mascot, .ml-gear-line { animation: none !important; }
+  .ml-blink, .mascot .ml-figure, .mascot .ml-peek, .mascot .ml-hop, .mascot, .ml-gear-line, .loading-screen .loading-inner { animation: none !important; }
   .tile:hover, .tile:focus-visible, .stat:hover, .tile:hover .art, .tile:hover .tile-title::after, .btn:hover { transform: none; }
   .ready .ml-cog { animation: none !important; }
   .open-from-centre { animation: none !important; }
