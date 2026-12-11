@@ -342,19 +342,22 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
 .welcome-guest .btn { width: min(100%, 300px); background: transparent; border-color: var(--cream-ink); color: var(--cream-ink); }
 .welcome-guest .btn:hover { background: var(--surface); }
 .welcome-art { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); place-items: end center; min-height: 26rem; padding: var(--space-xl) var(--space-lg) var(--space-lg); border-radius: var(--radius-card); background: var(--frame-2); overflow: hidden; order: -1; animation: card-in 620ms var(--ease-out) 110ms backwards; }
-.welcome-art::after { content: ""; position: absolute; left: 50%; bottom: calc(var(--space-lg) - 6px); width: min(62%, 17rem); height: 22px; border-radius: 50%; background: radial-gradient(closest-side, var(--eagle-floor), transparent); transform: translateX(-50%); }
-.welcome-eagle { position: relative; z-index: 1; width: min(100%, 26rem); aspect-ratio: 960 / 1117; animation: eagle-in 760ms var(--ease-out) 260ms backwards; }
-.eagle-sway { position: absolute; inset: 0; }
+/* D-086: the box is the eagle picture (960 x 1117) plus room below for the twig he grips (to 1200) */
+.welcome-eagle { position: relative; z-index: 1; width: min(100%, 26rem); aspect-ratio: 960 / 1200; }
+.eagle-land { position: absolute; left: 0; top: 0; width: 100%; height: 93.083%; animation: eagle-land 900ms var(--ease-out) 260ms backwards; }
+.eagle-sway { position: absolute; inset: 0; transform-origin: 41.7% 94.9%; }
 .eagle-sway img { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* the twig (art/perch-branch.py) runs in from beyond the left edge of the panel, under his claws */
+.eagle-perch { position: absolute; left: -125%; top: 71.167%; width: 235.417%; max-width: none; height: auto; }
 /* the warm glow sits behind the eagle itself, so it follows him at every screen width */
-.welcome-eagle::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 48%; width: 132%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(closest-side, var(--eagle-glow), transparent); transform: translate(-50%, -50%); }
+.welcome-eagle::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 44%; width: 132%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(closest-side, var(--eagle-glow), transparent); transform: translate(-50%, -50%); }
 /* D-085: one ambient loop of 8 seconds, all three parts in step: he waves twice
- * from the shoulder, blinks twice and bobs gently, then it starts again. */
-.eagle-sway { animation: eagle-bob 8000ms var(--ease-in-out) 1000ms infinite; }
+ * from the shoulder, blinks twice and balances on the twig (D-086), then it starts again. */
+.eagle-sway { animation: eagle-balance 8000ms var(--ease-in-out) 1000ms infinite; }
 .eagle-wing { transform-origin: 66.4% 62%; animation: eagle-flap 8000ms var(--ease-in-out) 1000ms infinite; }
 .eagle-shut { opacity: 0; animation: eagle-blink 8000ms steps(1, end) 1000ms infinite; }
-@keyframes eagle-in { from { opacity: 0; transform: translateY(36px) scale(0.94); } to { opacity: 1; transform: none; } }
-@keyframes eagle-bob { 0%, 50%, 100% { transform: translateY(0); } 25%, 75% { transform: translateY(-7px); } }
+@keyframes eagle-land { from { opacity: 0; transform: translate(12%, -16%) rotate(5deg); } 70% { opacity: 1; transform: translate(0, 1.2%) rotate(-0.6deg); } to { opacity: 1; transform: none; } }
+@keyframes eagle-balance { 0%, 50%, 100% { transform: rotate(0); } 25% { transform: rotate(-1.2deg); } 75% { transform: rotate(1deg); } }
 @keyframes eagle-flap { 0%, 10%, 21%, 27%, 100% { transform: rotate(0); } 5%, 16% { transform: rotate(-7deg); } }
 @keyframes eagle-blink { 0% { opacity: 0; } 4% { opacity: 1; } 6% { opacity: 0; } 52% { opacity: 1; } 54% { opacity: 0; } 100% { opacity: 0; } }
 @keyframes eagle-hello-calm { 0%, 40%, 80%, 100% { transform: rotate(0); } 20%, 60% { transform: rotate(-3deg); } }
@@ -364,12 +367,13 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
 @media (prefers-reduced-motion: no-preference) {
   [data-eagle-loop]:not(.is-running) :is(.eagle-sway, .eagle-wing, .eagle-shut) { animation-play-state: paused; }
 }
-.splash-up .welcome-art, .splash-up .welcome-eagle, .splash-up :is(.eagle-sway, .eagle-wing, .eagle-shut) { animation-play-state: paused; } /* the eagle waits for the splash; the words never hide */
-.eagle-toggle { position: absolute; right: var(--space-sm); bottom: var(--space-sm); z-index: 2; min-height: 36px; padding-inline: var(--space-sm); border: var(--rule-hair) solid var(--frame-line); border-radius: 999px; background: var(--frame); color: var(--on-frame-muted); font: inherit; font-size: var(--text-sm); cursor: pointer; transition: color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out); }
+.splash-up .welcome-art, .splash-up :is(.eagle-land, .eagle-sway, .eagle-wing, .eagle-shut) { animation-play-state: paused; } /* the eagle waits for the splash; the words never hide */
+.eagle-toggle { position: absolute; right: var(--space-sm); top: var(--space-sm); z-index: 2; min-height: 36px; padding-inline: var(--space-sm); border: var(--rule-hair) solid var(--frame-line); border-radius: 999px; background: var(--frame); color: var(--on-frame-muted); font: inherit; font-size: var(--text-sm); cursor: pointer; transition: color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out); }
 .eagle-toggle:hover { color: var(--on-frame); border-color: var(--on-frame-muted); }
 .eagle-toggle:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
 /* less motion asked for on this device: no rising, bobbing or looping. He waves
- * once, gently, and blinks once, all inside three seconds, then rests (D-085). */
+ * once, gently, and blinks once, all inside three seconds, then rests (D-085).
+ * He is already on his twig: no landing either. */
 @media (prefers-reduced-motion: reduce) {
   .eagle-toggle { display: none; }
   .eagle-wing { animation-name: eagle-hello-calm; animation-duration: 2600ms; animation-iteration-count: 1; }
@@ -384,7 +388,6 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
 @media (max-width: 47.99rem) {
   .welcome { grid-template-columns: minmax(0, 1fr); }
   .welcome-art { min-height: 0; padding: var(--space-md) var(--space-md) var(--space-sm); }
-  .welcome-art::after { bottom: calc(var(--space-sm) - 6px); }
   .welcome-eagle { width: 9.5rem; }
   .welcome-card { gap: var(--space-sm); }
   .welcome-lead { font-size: var(--text-md); }
