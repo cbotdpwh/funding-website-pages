@@ -231,7 +231,7 @@
     var ld = create(label, { splash: true, delay: 0, step: 'Getting things ready' });
     document.body.appendChild(ld.el);
     splashUp = true;
-    // The page's own entrances (the welcome eagle) wait behind the splash and play as it opens (D-081).
+    // The page's own entrances (the welcome eagle) wait behind the splash and play as it opens (D-082).
     document.documentElement.classList.add('splash-up');
     var t0 = Date.now(), MIN = 2200, MAX = 12000, released = false, gone = false;
     function check() {

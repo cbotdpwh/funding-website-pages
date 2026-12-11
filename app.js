@@ -11,7 +11,7 @@
   var q = new URLSearchParams(location.search);
   var BOOT = {
     page: PAGES.indexOf(q.get('page')) >= 0 ? q.get('page') : 'dashboard',
-    // No page in the address: the site picks one by role (D-072, D-081): members get their front page,
+    // No page in the address: the site picks one by role (D-072, D-082): members get their front page,
     // people signed in without a role get Request access, everyone else the welcome page.
     auto: PAGES.indexOf(q.get('page')) < 0,
     status: q.get('status') === 'all' ? 'all' : 'pending',
@@ -50,7 +50,7 @@
   function isMember(s) { return !!(s && s.signedIn && s.userId && (s.role === 'OWNER' || s.role === 'ADMIN' || s.role === 'USER')); }
   function isNewcomer(s) { return !!(s && s.signedIn && !isMember(s) && !isAdmin(s)); }
   // Members open their front page, people without a role the access request, and
-  // anyone not signed in the welcome page with the sign-in button (D-081).
+  // anyone not signed in the welcome page with the sign-in button (D-082).
   function landing(s) { return isMember(s) || isAdmin(s) ? 'home' : isNewcomer(s) ? 'request' : 'signin'; }
   function isAdmin(s) { return !!(s && s.signedIn && (s.role === 'OWNER' || s.role === 'ADMIN')); }
   function roleLabel(r) { return { OWNER: 'Owner', ADMIN: 'Admin', USER: 'User', GUEST: 'Guest' }[r] || r; }
@@ -101,7 +101,7 @@
   }
 
   // ---------- shell ----------
-  // Typed values are kept in capitals (D-082): a field marked "caps" turns what
+  // Typed values are kept in capitals (D-083): a field marked "caps" turns what
   // you type into capitals as you type, and the server saves it that way too.
   function capsField(e) {
     var t = e.target;

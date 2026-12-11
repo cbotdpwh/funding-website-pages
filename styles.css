@@ -29,7 +29,7 @@
   --track: #ECEFF1; --thead: #F6F2EA;
   --frame-hover: rgba(255, 255, 255, 0.07); --skeleton-dark: rgba(255, 255, 255, 0.08); --skeleton-cream: rgba(42, 49, 54, 0.08);
   /* D-080 dashboard: meter tracks and row rules on the dark and cream cards */
-  /* D-081 welcome page: a warm glow behind the eagle and the floor he stands on */
+  /* D-082 welcome page: a warm glow behind the eagle and the floor he stands on */
   --eagle-glow: rgba(224, 138, 79, 0.30); --eagle-floor: rgba(0, 0, 0, 0.32);
   --track-dark: rgba(255, 255, 255, 0.14); --track-dark-soft: rgba(255, 255, 255, 0.12); --rule-dark: rgba(255, 255, 255, 0.08); --track-cream: rgba(42, 49, 54, 0.1);
   --shadow-lift: 0 18px 40px rgba(20, 28, 33, 0.2); --shadow-dock: 0 14px 36px rgba(15, 20, 24, 0.35);
@@ -106,7 +106,7 @@ main { padding-block: var(--space-2xl) 128px; }
 .notice .actions { margin-top: var(--space-xs); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
 .gsi-slot { min-height: 44px; margin-top: var(--space-md); }
-/* typed values are kept in capitals (D-082); the hint text stays as written */
+/* typed values are kept in capitals (D-083); the hint text stays as written */
 .caps { text-transform: uppercase; }
 .caps::placeholder { text-transform: none; }
 
@@ -316,7 +316,7 @@ body[data-view="home"] main { padding-bottom: var(--space-2xl); }
 .kpis.skeleton .kpi span.tall { height: 48px; width: 40%; margin-top: var(--space-xs); }
 /* redraws with fresh figures change the numbers only; nothing moves again */
 .calm .tile, .calm .kpi, .calm .dcard, .tiles.calm .tile, .calm .art path, .calm .meter > span, .calm .kmeter > span, .calm .hbar, .calm .fbar, .calm .hbars tbody tr, .calm .flow tbody tr, .calm .ledger tbody tr { animation: none !important; }
-/* ---------- welcome page (D-081): the first screen for anyone not signed in ----------
+/* ---------- welcome page (D-082): the first screen for anyone not signed in ----------
  * Words and the Google button on a cream card, the hard-hat eagle on the charcoal panel.
  * No floating menu here: the card's own buttons are the way in. */
 body[data-view="signin"] .dock, body[data-view="signin"] #signin-link { display: none; }
