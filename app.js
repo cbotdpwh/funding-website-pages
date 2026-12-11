@@ -192,7 +192,7 @@
     loadGsi().then(function () {
       // On the welcome page the button is a pill like the site's own buttons, so it sits in the card naturally.
       google.accounts.id.renderButton($('[data-gsi]', container), welcome
-        ? { theme: 'outline', size: 'large', text: 'signin_with', shape: 'pill', logo_alignment: 'left', width: Math.max(200, Math.min(300, Math.floor($('[data-gsi]', container).getBoundingClientRect().width) || 300)) }
+        ? { theme: 'outline', size: 'large', text: 'signin_with', shape: 'pill', logo_alignment: 'left', width: Math.max(200, Math.min(360, Math.floor($('[data-gsi]', container).getBoundingClientRect().width) || 360)) }
         : { theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular' });
     }).catch(function (e) { msg.textContent = e.message; msg.classList.add('error'); });
   }
