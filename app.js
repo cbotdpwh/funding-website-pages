@@ -11,8 +11,8 @@
   var q = new URLSearchParams(location.search);
   var BOOT = {
     page: PAGES.indexOf(q.get('page')) >= 0 ? q.get('page') : 'dashboard',
-    // No page in the address: the site picks one by role (D-072): members get their front page,
-    // people signed in without a role get Request access, guests get the dashboard.
+    // No page in the address: the site picks one by role (D-072, D-081): members get their front page,
+    // people signed in without a role get Request access, everyone else the welcome page.
     auto: PAGES.indexOf(q.get('page')) < 0,
     status: q.get('status') === 'all' ? 'all' : 'pending',
     focusId: /^\d{1,9}$/.test(q.get('id') || '') ? Number(q.get('id')) : null,
@@ -49,7 +49,9 @@
   }
   function isMember(s) { return !!(s && s.signedIn && s.userId && (s.role === 'OWNER' || s.role === 'ADMIN' || s.role === 'USER')); }
   function isNewcomer(s) { return !!(s && s.signedIn && !isMember(s) && !isAdmin(s)); }
-  function landing(s) { return isMember(s) || isAdmin(s) ? 'home' : isNewcomer(s) ? 'request' : 'dashboard'; }
+  // Members open their front page, people without a role the access request, and
+  // anyone not signed in the welcome page with the sign-in button (D-081).
+  function landing(s) { return isMember(s) || isAdmin(s) ? 'home' : isNewcomer(s) ? 'request' : 'signin'; }
   function isAdmin(s) { return !!(s && s.signedIn && (s.role === 'OWNER' || s.role === 'ADMIN')); }
   function roleLabel(r) { return { OWNER: 'Owner', ADMIN: 'Admin', USER: 'User', GUEST: 'Guest' }[r] || r; }
   function fmt(n) { return Number(n || 0).toLocaleString('en-PH'); }
@@ -99,6 +101,19 @@
   }
 
   // ---------- shell ----------
+  // Typed values are kept in capitals (D-082): a field marked "caps" turns what
+  // you type into capitals as you type, and the server saves it that way too.
+  function capsField(e) {
+    var t = e.target;
+    if (!t || !t.classList || !t.classList.contains('caps') || e.isComposing) return;
+    var up = t.value.toUpperCase();
+    if (up === t.value) return;
+    var a = t.selectionStart, b = t.selectionEnd;
+    t.value = up;
+    try { t.setSelectionRange(a, b); } catch (x) {}
+  }
+  document.addEventListener('input', capsField);
+  document.addEventListener('compositionend', capsField); // typing with an input method ends without an input event in some browsers
   function wireNav() {
     $all('[data-nav]').forEach(function (a) { a.setAttribute('href', url(a.getAttribute('data-nav'))); });
     $all('[data-home]').forEach(function (a) { a.setAttribute('href', BOOT.baseUrl); }); // the seal: your own landing page
@@ -106,7 +121,7 @@
     $('#signout').addEventListener('click', function () {
       setToken('');
       if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
-      location.href = url('dashboard');
+      location.href = url('signin');
     });
   }
 
@@ -149,7 +164,8 @@
       var s = document.createElement('script');
       s.src = 'https://accounts.google.com/gsi/client';
       s.async = true;
-      s.onload = function () {
+      if (window.google && google.accounts && google.accounts.id) { s = null; } // already here (or the preview's stand-in)
+      var ready = function () {
         if (!BOOT.clientId) { reject(new Error('Sign-in is not set up yet: OAUTH_CLIENT_ID is missing in Script Properties.')); return; }
         google.accounts.id.initialize({
           client_id: BOOT.clientId,
@@ -160,19 +176,24 @@
         });
         resolve();
       };
+      if (!s) { ready(); return; }
+      s.onload = ready;
       s.onerror = function () { reject(new Error('Could not reach Google sign-in. Check the connection and reload.')); };
       document.head.appendChild(s);
     }); });
     return gsiReady;
   }
 
-  function signInPanel(container, why) {
+  function signInPanel(container, why, welcome) {
     container.textContent = '';
-    container.appendChild(document.importNode($('#tpl-signin').content, true));
+    container.appendChild(document.importNode($(welcome ? '#tpl-signin-welcome' : '#tpl-signin').content, true));
     if (why) $('[data-why]', container).textContent = why;
     var msg = $('[data-msg]', container);
     loadGsi().then(function () {
-      google.accounts.id.renderButton($('[data-gsi]', container), { theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular' });
+      // On the welcome page the button is a pill like the site's own buttons, so it sits in the card naturally.
+      google.accounts.id.renderButton($('[data-gsi]', container), welcome
+        ? { theme: 'outline', size: 'large', text: 'signin_with', shape: 'pill', logo_alignment: 'left', width: Math.max(200, Math.min(300, Math.floor($('[data-gsi]', container).getBoundingClientRect().width) || 300)) }
+        : { theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular' });
     }).catch(function (e) { msg.textContent = e.message; msg.classList.add('error'); });
   }
 
@@ -196,15 +217,15 @@
     var panel = $('[data-signin-panel]');
     if (state.session.signedIn) {
       panel.textContent = '';
-      panel.appendChild(el('h2', {}, 'You are signed in'));
-      panel.appendChild(el('p', {}, state.session.email + ' has the ' + roleLabel(state.session.role).toLowerCase() + ' role.'));
+      var s = state.session;
+      panel.appendChild(el('p', { 'class': 'welcome-who' }, 'You are signed in as ' + s.email + (s.role && s.role !== 'GUEST' ? ', with the ' + roleLabel(s.role).toLowerCase() + ' role.' : '.')));
       var a = el('div', { 'class': 'actions' });
-      var land = landing(state.session);
+      var land = landing(s);
       a.appendChild(el('a', { 'class': 'btn primary', href: url(land) }, land === 'home' ? 'Open your front page' : land === 'request' ? 'Request access' : 'Open the dashboard'));
       panel.appendChild(a);
       return;
     }
-    signInPanel(panel);
+    signInPanel(panel, null, true);
   }
 
   function renderRequest() {
@@ -232,8 +253,8 @@
       $('[data-names]', form).hidden = true;
       form.insertBefore(el('p', {}, 'Requesting as ' + [s.givenName, s.middleName, s.familyName].filter(Boolean).join(' ') + ' (' + roleLabel(s.role).toLowerCase() + ').'), form.firstChild);
     } else {
-      $('#f-last', form).value = s.familyName || '';
-      $('#f-first', form).value = s.givenName || '';
+      $('#f-last', form).value = (s.familyName || '').toUpperCase();
+      $('#f-first', form).value = (s.givenName || '').toUpperCase();
     }
     if (s.role === 'USER') {
       $('input[value="3"]', form).closest('.choice').remove();
@@ -247,7 +268,8 @@
       if (!known) {
         [['f-last', 'h-last', true], ['f-first', 'h-first', true], ['f-middle', 'h-middle', false]].forEach(function (f) {
           var input = $('#' + f[0], form), help = $('#' + f[1], form), v = input.value.trim();
-          var ok = (!v && !f[2]) || /^[A-Za-zÀ-ÖØ-öø-ÿÑñ][A-Za-zÀ-ÖØ-öø-ÿÑñ .'-]{0,59}$/.test(v);
+          var up = v.toUpperCase();
+          var ok = (!v && !f[2]) || (/^[A-Za-zÀ-ÖØ-öø-ÿŸÑñ][A-Za-zÀ-ÖØ-öø-ÿŸÑñ .'-]{0,59}$/.test(v) && up.length <= 60);
           input.setAttribute('aria-invalid', ok ? 'false' : 'true');
           input.setAttribute('aria-describedby', f[1]);
           help.textContent = ok ? '' : (v ? 'Use letters, spaces, dots, dashes or apostrophes.' : 'Required.');
@@ -1526,7 +1548,7 @@
     form.appendChild(el('p', { 'class': 'help', id: 'e-total-h' }, 'For example 4612500.00'));
     var dd = el('div', { 'class': 'field' });
     dd.appendChild(el('label', { 'for': 'e-desc' }, 'What the file is'));
-    var desc = el('input', { id: 'e-desc', autocomplete: 'off', maxlength: '60', 'aria-describedby': 'e-desc-h' });
+    var desc = el('input', { id: 'e-desc', 'class': 'caps', autocomplete: 'off', maxlength: '60', 'aria-describedby': 'e-desc-h' });
     desc.value = 'PROGRAM OF WORK';
     dd.appendChild(desc); form.appendChild(dd);
     form.appendChild(el('p', { 'class': 'help', id: 'e-desc-h' }, 'Used in the file name, for example ' + (String(f.received || '').slice(0, 4) || '2026') + '-' + ('000' + f.id).slice(-4) + '_PROGRAM-OF-WORK_01.pdf'));
@@ -1842,7 +1864,9 @@
       if (state.sessLoader) { state.sessLoader.stop(); state.sessLoader = null; }
       var main = $('[data-page="' + BOOT.page + '"]');
       if ($('.start-error', main)) return;
-      main.appendChild(el('p', { 'class': 'notice error start-error', role: 'alert' }, 'The site could not start: ' + niceError(e)));
+      var note = el('p', { 'class': 'notice error start-error', role: 'alert' }, 'The site could not start: ' + niceError(e));
+      var slot = BOOT.page === 'signin' ? $('[data-signin-panel]') : null; // on the welcome page, where the button would be
+      if (slot) slot.appendChild(note); else main.appendChild(note);
     });
     var settled = [sess];
     if (dash) {

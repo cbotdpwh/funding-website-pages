@@ -29,6 +29,8 @@
   --track: #ECEFF1; --thead: #F6F2EA;
   --frame-hover: rgba(255, 255, 255, 0.07); --skeleton-dark: rgba(255, 255, 255, 0.08); --skeleton-cream: rgba(42, 49, 54, 0.08);
   /* D-080 dashboard: meter tracks and row rules on the dark and cream cards */
+  /* D-081 welcome page: a warm glow behind the eagle and the floor he stands on */
+  --eagle-glow: rgba(224, 138, 79, 0.30); --eagle-floor: rgba(0, 0, 0, 0.32);
   --track-dark: rgba(255, 255, 255, 0.14); --track-dark-soft: rgba(255, 255, 255, 0.12); --rule-dark: rgba(255, 255, 255, 0.08); --track-cream: rgba(42, 49, 54, 0.1);
   --shadow-lift: 0 18px 40px rgba(20, 28, 33, 0.2); --shadow-dock: 0 14px 36px rgba(15, 20, 24, 0.35);
   --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 32px; --space-2xl: 48px; --space-3xl: 64px;
@@ -104,6 +106,9 @@ main { padding-block: var(--space-2xl) 128px; }
 .notice .actions { margin-top: var(--space-xs); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
 .gsi-slot { min-height: 44px; margin-top: var(--space-md); }
+/* typed values are kept in capitals (D-082); the hint text stays as written */
+.caps { text-transform: uppercase; }
+.caps::placeholder { text-transform: none; }
 
 /* ---- controls (8 states) ---- */
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding-inline: var(--space-md); border-radius: var(--radius-btn); font-weight: 500; font-size: var(--text-sm); text-decoration: none; cursor: pointer; border: var(--rule-hair) solid var(--border); background: var(--surface); color: var(--dpwh-navy-deep); transition: background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
@@ -311,6 +316,50 @@ body[data-view="home"] main { padding-bottom: var(--space-2xl); }
 .kpis.skeleton .kpi span.tall { height: 48px; width: 40%; margin-top: var(--space-xs); }
 /* redraws with fresh figures change the numbers only; nothing moves again */
 .calm .tile, .calm .kpi, .calm .dcard, .tiles.calm .tile, .calm .art path, .calm .meter > span, .calm .kmeter > span, .calm .hbar, .calm .fbar, .calm .hbars tbody tr, .calm .flow tbody tr, .calm .ledger tbody tr { animation: none !important; }
+/* ---------- welcome page (D-081): the first screen for anyone not signed in ----------
+ * Words and the Google button on a cream card, the hard-hat eagle on the charcoal panel.
+ * No floating menu here: the card's own buttons are the way in. */
+body[data-view="signin"] .dock, body[data-view="signin"] #signin-link { display: none; }
+body[data-view="signin"] main { padding-bottom: var(--space-xl); }
+.welcome { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: var(--space-md); }
+.welcome-card { display: grid; align-content: center; gap: var(--space-md); padding: clamp(var(--space-lg), 4vw, var(--space-3xl)); border-radius: var(--radius-card); background: var(--cream); color: var(--cream-ink); animation: card-in 620ms var(--ease-out) backwards; }
+.welcome-card h1 { max-width: 15ch; font-size: clamp(2rem, 1.3rem + 2.6vw, 3.5rem); line-height: 1.04; letter-spacing: -0.035em; color: var(--cream-ink); }
+.welcome-lead { max-width: 46ch; font-size: var(--text-lg); line-height: 1.55; }
+.welcome-points { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; color: var(--cream-muted); }
+.welcome-points li { display: flex; gap: var(--space-xs); align-items: baseline; }
+.welcome-points li::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--cream-muted); transform: translateY(-1px); }
+.welcome-signin { margin-top: var(--space-sm); }
+.welcome-signin .gsi-slot { margin-top: 0; min-height: 44px; }
+.welcome-signin .fine { max-width: 44ch; margin-top: var(--space-xs); font-size: var(--text-sm); color: var(--cream-muted); }
+.welcome-signin .help:empty { margin: 0; }
+.welcome-who { margin-bottom: var(--space-sm); }
+.welcome-guest { display: grid; gap: var(--space-sm); justify-items: start; }
+.welcome-guest .or { display: flex; align-items: center; gap: var(--space-sm); width: min(100%, 300px); font-size: var(--text-sm); color: var(--cream-muted); }
+.welcome-guest .or::before, .welcome-guest .or::after { content: ""; flex: 1; height: var(--rule-hair); background: currentColor; opacity: 0.35; }
+.welcome-guest .btn { width: min(100%, 300px); background: transparent; border-color: var(--cream-ink); color: var(--cream-ink); }
+.welcome-guest .btn:hover { background: var(--surface); }
+.welcome-art { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); place-items: end center; min-height: 26rem; padding: var(--space-xl) var(--space-lg) var(--space-lg); border-radius: var(--radius-card); background: var(--frame-2); overflow: hidden; animation: card-in 620ms var(--ease-out) 110ms backwards; }
+.welcome-art::before { content: ""; position: absolute; left: 50%; top: 46%; width: min(118%, 34rem); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(closest-side, var(--eagle-glow), transparent); transform: translate(-50%, -50%); }
+.welcome-art::after { content: ""; position: absolute; left: 50%; bottom: calc(var(--space-lg) - 6px); width: min(62%, 17rem); height: 22px; border-radius: 50%; background: radial-gradient(closest-side, var(--eagle-floor), transparent); transform: translateX(-50%); }
+.welcome-eagle { position: relative; z-index: 1; width: min(100%, 26rem); height: auto; transform-origin: 50% 96%; animation: eagle-in 760ms var(--ease-out) 260ms backwards, eagle-wave 1600ms var(--ease-in-out) 1100ms 1, eagle-bob 3600ms var(--ease-in-out) 2800ms infinite; }
+.splash-up .welcome-art, .splash-up .welcome-eagle { animation-play-state: paused; } /* the eagle waits for the splash; the words never hide */
+@keyframes eagle-in { from { opacity: 0; transform: translateY(36px) scale(0.94); } to { opacity: 1; transform: none; } }
+@keyframes eagle-wave { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(-4deg); } 45% { transform: rotate(3deg); } 70% { transform: rotate(-2.5deg); } }
+@keyframes eagle-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@media (min-width: 48rem) {
+  body[data-view="signin"] main { display: flex; flex-direction: column; }
+  body[data-view="signin"] main > .container { flex: 1; display: flex; flex-direction: column; }
+  [data-page="signin"]:not([hidden]) { flex: 1; display: flex; flex-direction: column; }
+  .welcome { flex: 1; }
+}
+@media (max-width: 47.99rem) {
+  .welcome { grid-template-columns: minmax(0, 1fr); }
+  .welcome-art { order: -1; min-height: 0; padding: var(--space-md) var(--space-md) var(--space-sm); }
+  .welcome-art::after { bottom: calc(var(--space-sm) - 6px); }
+  .welcome-eagle { width: 9.5rem; }
+  .welcome-card { gap: var(--space-sm); }
+  .welcome-lead { font-size: var(--text-md); }
+}
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes card-in { from { opacity: 0; transform: translateY(18px) scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }

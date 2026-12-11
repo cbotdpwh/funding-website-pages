@@ -67,12 +67,26 @@
       <div id="fund-body"></div>
     </section>
 
+    <!-- The welcome page: the first screen for anyone not signed in (D-081). -->
     <section data-page="signin" hidden>
-      <div class="page-head">
-        <h1>Sign in</h1>
-        <p>Use your Google account. You can open the dashboard without signing in.</p>
+      <div class="welcome">
+        <div class="welcome-card">
+          <h1 id="signin-title" tabindex="-1">Welcome to the FED funding desk</h1>
+          <p class="welcome-lead">Log funding requests for the division’s floating equipment, follow each one through evaluation, and keep every checklist document in one place.</p>
+          <ul class="welcome-points">
+            <li>Staff sign in with Google to log and evaluate requests.</li>
+            <li>Visitors can open the funding dashboard as a guest.</li>
+          </ul>
+          <div class="welcome-signin" data-signin-panel></div>
+          <div class="welcome-guest" data-guest-only>
+            <p class="or"><span>or</span></p>
+            <a class="btn" data-nav="dashboard" href="#">Continue as a guest</a>
+          </div>
+        </div>
+        <div class="welcome-art">
+          <img class="welcome-eagle" src="mascot-960.webp" srcset="mascot-480.webp 480w, mascot-960.webp 960w" sizes="(min-width: 48rem) 26rem, 9.5rem" width="960" height="1117" alt="The division's eagle in a yellow hard hat, waving hello">
+        </div>
       </div>
-      <div class="panel" data-signin-panel></div>
     </section>
 
     <section data-page="request" hidden>
@@ -116,6 +130,12 @@
   </nav>
   <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 
+  <template id="tpl-signin-welcome">
+    <div class="gsi-slot" data-gsi></div>
+    <p class="help" data-msg role="status"></p>
+    <p class="fine" data-why>Signing in tells the site who you are, so it shows what your role allows. Only your name and email are kept.</p>
+  </template>
+
   <template id="tpl-signin">
     <h2>Sign in with Google</h2>
     <p data-why>Signing in tells the site who you are, so it can show what your role allows.</p>
@@ -126,11 +146,11 @@
   <template id="tpl-request-form">
     <form class="fields" novalidate>
       <div data-names>
-        <div class="field"><label for="f-last">Last name</label><input id="f-last" name="lastName" autocomplete="family-name" required maxlength="60"></div>
+        <div class="field"><label for="f-last">Last name</label><input class="caps" id="f-last" name="lastName" autocomplete="family-name" required maxlength="60"></div>
         <p class="help" id="h-last"></p>
-        <div class="field"><label for="f-first">First name</label><input id="f-first" name="firstName" autocomplete="given-name" required maxlength="60"></div>
+        <div class="field"><label for="f-first">First name</label><input class="caps" id="f-first" name="firstName" autocomplete="given-name" required maxlength="60"></div>
         <p class="help" id="h-first"></p>
-        <div class="field"><label for="f-middle">Middle name (optional)</label><input id="f-middle" name="middleName" autocomplete="additional-name" maxlength="60"></div>
+        <div class="field"><label for="f-middle">Middle name (optional)</label><input class="caps" id="f-middle" name="middleName" autocomplete="additional-name" maxlength="60"></div>
         <p class="help" id="h-middle"></p>
       </div>
       <fieldset>
