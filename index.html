@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
   <link rel="icon" type="image/png" href="dpwh-seal-96.png">
   <link rel="stylesheet" href="styles.css">
   <link rel="preload" as="image" href="eagle.webp" type="image/webp">
@@ -83,8 +83,17 @@
             <a class="btn" data-nav="dashboard" href="#">Continue as a guest</a>
           </div>
         </div>
-        <div class="welcome-art">
-          <img class="welcome-eagle" src="mascot-960.webp" srcset="mascot-480.webp 480w, mascot-960.webp 960w" sizes="(min-width: 48rem) 26rem, 9.5rem" width="960" height="1117" alt="The division's eagle in a yellow hard hat, waving hello">
+        <!-- Chaste's eagle in three layers (D-085): the body, the raised wing that waves, and closed eyes for blinking.
+             One 8-second loop, with a Pause button; it rests off-screen, on hover or focus, and when less motion is asked for. -->
+        <div class="welcome-art" data-eagle-loop>
+          <div class="welcome-eagle" role="img" aria-label="The division’s eagle in a yellow hard hat, waving hello">
+            <div class="eagle-sway">
+              <img class="eagle-body" src="eagle-body-960.webp" srcset="eagle-body-480.webp 480w, eagle-body-960.webp 960w" sizes="(min-width: 48rem) 26rem, 9.5rem" width="960" height="1117" alt="">
+              <img class="eagle-wing keep-motion" src="eagle-wing-960.webp" srcset="eagle-wing-480.webp 480w, eagle-wing-960.webp 960w" sizes="(min-width: 48rem) 26rem, 9.5rem" width="960" height="1117" alt="">
+              <img class="eagle-shut keep-motion" src="eagle-shut-960.webp" srcset="eagle-shut-480.webp 480w, eagle-shut-960.webp 960w" sizes="(min-width: 48rem) 26rem, 9.5rem" width="960" height="1117" alt="">
+            </div>
+          </div>
+          <button class="eagle-toggle" type="button" data-eagle-toggle aria-label="Pause the eagle" hidden>Pause</button>
         </div>
       </div>
     </section>

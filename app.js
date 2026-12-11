@@ -2063,6 +2063,30 @@
     if (splash) Promise.all(settled.map(function (p) { return p.then(null, function () {}); })).then(function () { splash.release(); });
   }
 
+  // The welcome eagle's 8-second loop (D-085), after Hallmark's "loop that can pause" pattern (MIT):
+  // it runs only while on screen, rests on hover or keyboard focus, and the Pause button holds it.
+  // When the device asks for less motion, CSS gives one calm wave instead and the button stays hidden.
+  function eagleLoop() {
+    var box = $('[data-eagle-loop]');
+    if (!box || stillMotion()) return;
+    var btn = $('[data-eagle-toggle]', box);
+    var s = { seen: false, hover: false, focus: false, held: false };
+    function sync() {
+      box.classList.toggle('is-running', s.seen && !s.hover && !s.focus && !s.held);
+      btn.textContent = s.held ? 'Play' : 'Pause';
+      btn.setAttribute('aria-label', s.held ? 'Play the eagle' : 'Pause the eagle');
+    }
+    btn.hidden = false;
+    btn.addEventListener('click', function () { s.held = !s.held; sync(); });
+    [['pointerenter', 'hover', true], ['pointerleave', 'hover', false], ['focusin', 'focus', true], ['focusout', 'focus', false]].forEach(function (t) {
+      box.addEventListener(t[0], function () { s[t[1]] = t[2]; sync(); });
+    });
+    if ('IntersectionObserver' in window) new IntersectionObserver(function (e) { s.seen = e[e.length - 1].isIntersecting; sync(); }).observe(box);
+    else s.seen = true;
+    sync();
+  }
+
   wireNav();
+  eagleLoop();
   start();
 })();
