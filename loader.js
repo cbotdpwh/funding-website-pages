@@ -9,7 +9,9 @@
  * load finishes; while waiting it creeps toward the next step and never
  * closes until the data has arrived. No percent figure is shown.
  * Loads under 0.4 s show nothing, so it never flickers.
- * Reduced motion: no sway and no opening circle; the screen simply goes.
+ * Reduced motion (D-079): the gear still turns (slower), the blue still rises
+ * smoothly and he still blinks; no sway, hop, zoom or opening circle, and the
+ * screen fades away.
  */
 (function () {
   'use strict';
@@ -68,13 +70,13 @@
   // The gear turns slowly while it fills (D-075). The blue stays level like
   // water in a turning wheel: only the gear's outline, its empty track and
   // the clip that holds the blue turn; the blue itself only rises.
-  function spin(svg, isGone) {
+  function spin(svg, isGone, speed) {
     var parts = svg.querySelectorAll('.ml-turn'), t0 = null;
     if (!window.requestAnimationFrame) return;
     function frame(t) {
       if (isGone()) return;
       if (t0 === null) t0 = t;
-      var a = ((t - t0) / 1000 * 24) % 360; // 24 degrees a second: one turn in 15 s
+      var a = ((t - t0) / 1000 * speed) % 360; // 24 degrees a second: one turn in 15 s
       for (var i = 0; i < parts.length; i++) parts[i].setAttribute('transform', 'rotate(' + a.toFixed(2) + ' 640 640)');
       requestAnimationFrame(frame);
     }
@@ -87,7 +89,9 @@
     if (!opts.splash) active.push(me);
     function forget() { var i = active.indexOf(me); if (i >= 0) active.splice(i, 1); }
     var box = document.createElement('div');
-    box.className = 'loading-screen' + (opts.compact ? ' compact' : '') + (opts.splash ? ' splash' : '');
+    // keep-motion (D-079): the loader keeps a calm version of its motion even
+    // when the computer asks for less (see the reduced-motion rules in styles.css)
+    box.className = 'loading-screen keep-motion' + (opts.compact ? ' compact' : '') + (opts.splash ? ' splash' : '');
     // The full-screen version sits outside <main>, so it is its own labelled region (a landmark).
     if (!opts.compact) { box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'Loading'); }
     var inner = document.createElement('div');
@@ -113,7 +117,7 @@
     var disc = inner.querySelector('.ml-disc');
     var gone = false;
     var calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-    if (!calm) spin(inner.querySelector('svg'), function () { return gone; });
+    spin(inner.querySelector('svg'), function () { return gone; }, calm ? 12 : 24); // slower when the computer asks for less motion
 
     var p = 0, cap = 0.15, timer = null, finished = false;
     function level(v) { fill.style.transform = 'translateY(' + (SPAN * (1 - v)).toFixed(1) + 'px)'; }
@@ -121,7 +125,7 @@
     // (D-075), so steps and the slow creep read as one smooth rise, never a jump.
     var shown = 0;
     level(0); // start empty, before the first frame
-    if (!calm && window.requestAnimationFrame) {
+    if (window.requestAnimationFrame) {
       var last = null;
       var glide = function (t) {
         if (gone) return;
@@ -133,7 +137,7 @@
       requestAnimationFrame(glide);
     }
     function paint() {
-      if (calm || !window.requestAnimationFrame) level(p);
+      if (!window.requestAnimationFrame) level(p);
       bar.setAttribute('aria-valuenow', String(Math.round(p * 100)));
     }
     // Creep toward the next step while waiting, slowing as it gets close.
@@ -203,9 +207,9 @@
                 target.classList.add('open-from-centre');
                 setTimeout(function () { target.classList.remove('open-from-centre'); }, 1000);
               }
-              setTimeout(remove, still() ? 0 : 520);
+              setTimeout(remove, still() ? 340 : 520); // calm: the cover simply fades (D-079)
             }, 0);
-          }, calm ? 280 : 560); // a moment to see the blue reach the top and the gear turn one tooth
+          }, 560); // a moment to see the blue reach the top and the gear turn one tooth
         });
       },
       /** Stop without finishing (an error is about to be shown). */
