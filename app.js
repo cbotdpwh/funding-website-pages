@@ -77,7 +77,7 @@
   }
   function niceError(err) {
     var m = String((err && err.message) || err || 'Something went wrong.');
-    return m.replace(/^(Exception|Error):\s*/, '').replace(/^(AUTH|DENIED|INPUT|CONFIG|DATA|SAVE):\s*/, '');
+    return m.replace(/^(Exception|Error):\s*/, '').replace(/^(AUTH|DENIED|INPUT|CONFIG|DATA|SAVE|AI):\s*/, '');
   }
   function isAuthError(err) { return /AUTH:/.test(String((err && err.message) || err)); }
   // Every call goes to the Apps Script back office as a plain POST (no
@@ -1425,7 +1425,7 @@
       document.title = 'Request #' + f.id + ' · Funding requests';
       region.appendChild(fundFacts(f));
       if (f.canEvaluate && f.choices) region.appendChild(evaluateBlock(f, region));
-      region.appendChild(allotmentBlock(f));
+      region.appendChild(allotmentBlock(f, region));
       region.appendChild(documentsBlock(f.documents || []));
       region.appendChild(historyBlock(f.history));
     }).catch(function (e) {
@@ -1463,12 +1463,16 @@
     return dl;
   }
 
-  function allotmentBlock(f) {
+  function allotmentBlock(f, region) {
     var a = f.allotment;
     var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'allot-title' });
     sec.appendChild(el('h2', { id: 'allot-title' }, 'Allotment by work item'));
     if (!a.rows.length) {
-      sec.appendChild(emptyBox('inbox', 'No allotment yet', 'The amounts per work item appear here once this request is evaluated and its program of work is read.'));
+      if (!f.evaluation || !f.workItems) {
+        sec.appendChild(emptyBox('inbox', 'No allotment yet', 'The amounts per work item appear here once this request is evaluated and its program of work is read.'));
+        return sec;
+      }
+      sec.appendChild(allotmentStart(f, region, sec));
       return sec;
     }
     var note;
@@ -1616,6 +1620,179 @@
       sec.appendChild(det);
     } else sec.appendChild(form);
     return sec;
+  }
+
+  // ---------- allotment: AI reading and review before saving (slice 3 PR 3) ----------
+  function programFile(f) {
+    return (f.documents || []).filter(function (d) { return !d.checklist && d.description !== 'REQUEST'; })[0] || null;
+  }
+  function allotmentStart(f, region, sec) {
+    var box = emptyBox('inbox', 'No allotment yet', f.aiReady
+      ? 'Let the AI read the evaluated program of work, then check its lines before saving. Or type the work items yourself.'
+      : 'Type the work items from the evaluated program of work. AI reading switches on once the AI key is added.');
+    var acts = el('div', { 'class': 'actions' });
+    var file = programFile(f);
+    var msg = el('p', { 'class': 'help', role: 'status' });
+    if (f.aiReady && file) {
+      var read = el('button', { type: 'button', 'class': 'btn primary' }, 'Read with AI');
+      read.addEventListener('click', function () {
+        read.disabled = true; read.setAttribute('aria-busy', 'true'); read.textContent = 'Reading…';
+        msg.classList.remove('error');
+        msg.textContent = 'The AI is reading ' + (file.description || 'the file').toLowerCase() + '. This can take up to a minute.';
+        call('readProgram', { fundId: f.id, documentId: file.id }).then(function (p) {
+          sec.replaceChild(allotmentEditor(f, region, p, sec), box);
+        }).catch(function (e) {
+          if (isAuthError(e)) { setToken(''); start(); return; }
+          read.disabled = false; read.removeAttribute('aria-busy'); read.textContent = 'Read with AI';
+          msg.textContent = niceError(e); msg.classList.add('error');
+          msg.setAttribute('tabindex', '-1'); msg.focus();
+        });
+      });
+      acts.appendChild(read);
+    }
+    var hand = el('button', { type: 'button', 'class': 'btn' }, 'Type the work items');
+    hand.addEventListener('click', function () {
+      sec.replaceChild(allotmentEditor(f, region, { fromAi: false, evaluatedTotal: f.evaluated, lines: [] }, sec), box);
+    });
+    acts.appendChild(hand);
+    box.appendChild(acts);
+    box.appendChild(msg);
+    return box;
+  }
+
+  function allotmentEditor(f, region, p, sec) {
+    var wrap = el('div', { 'class': 'allot-editor' });
+    var form = el('form', { novalidate: '' });
+    if (p.fromAi) {
+      var n = el('div', { 'class': 'notice warn' });
+      n.appendChild(el('p', {}, 'The AI read ' + (p.document || 'the program of work').toLowerCase() + ' and found ' + p.lines.length + ' lines. Check every line against the file before saving; nothing is saved yet.'));
+      var file = programFile(f);
+      if (file && file.link) { var a = el('a', { href: file.link, target: '_blank', rel: 'noopener' }, 'Open the file'); a.appendChild(el('span', { 'class': 'visually-hidden' }, ' (Google Drive, new tab)')); n.appendChild(a); }
+      if (p.notes) n.appendChild(el('p', {}, 'AI note: ' + p.notes));
+      wrap.appendChild(n);
+    }
+    var td = el('div', { 'class': 'field' });
+    td.appendChild(el('label', { 'for': 'a-total' }, 'Evaluated total in pesos'));
+    var total = el('input', { id: 'a-total', inputmode: 'decimal', autocomplete: 'off', maxlength: '20' });
+    total.value = p.evaluatedTotal === null || p.evaluatedTotal === undefined ? '' : String(p.evaluatedTotal);
+    td.appendChild(total); form.appendChild(td);
+
+    var head = el('div', { 'class': 'line-row line-head', 'aria-hidden': 'true' });
+    ['Work item', 'What the line says', 'Quantity', 'Unit', 'Amount', ''].forEach(function (h) { head.appendChild(el('span', {}, h)); });
+    form.appendChild(head);
+    var list = el('div', { 'class': 'line-list' });
+    form.appendChild(list);
+    var add = el('button', { type: 'button', 'class': 'btn' }, 'Add a line');
+    form.appendChild(el('div', { 'class': 'actions' })).appendChild(add);
+    var sum = el('p', { 'class': 'notice', role: 'status' });
+    form.appendChild(sum);
+    var msg = el('p', { 'class': 'help', role: 'status' });
+    form.appendChild(msg);
+    var acts = el('div', { 'class': 'actions' });
+    var save = el('button', { type: 'submit', 'class': 'btn primary' }, 'Save the allotment');
+    var cancel = el('button', { type: 'button', 'class': 'btn' }, 'Cancel');
+    acts.appendChild(save); acts.appendChild(cancel); form.appendChild(acts);
+    wrap.appendChild(form);
+
+    var count = 0;
+    function money(v) { var t = String(v || '').replace(/[₱,\s]/g, ''); return /^-?\d{1,12}(\.\d{1,2})?$/.test(t) ? Number(t) : null; }
+    function addLine(l) {
+      count++;
+      var row = el('div', { 'class': 'line-row' });
+      // The unit cost read by the AI travels with its line, so the details JSON keeps it.
+      if (l && l.unitCost !== null && l.unitCost !== undefined) row.setAttribute('data-unit-cost', String(l.unitCost));
+      var sel = el('select', { 'aria-label': 'Line ' + count + ' work item', 'data-k': 'item' });
+      sel.appendChild(el('option', { value: '' }, 'Choose…'));
+      f.workItems.forEach(function (c) { var o = el('option', { value: String(c.id) }, c.name); if (l && l.itemId === c.id) o.selected = true; sel.appendChild(o); });
+      function input(k, label, v, mode) {
+        var i = el('input', { 'aria-label': 'Line ' + count + ' ' + label, 'data-k': k, autocomplete: 'off', maxlength: k === 'description' ? '200' : '20' });
+        if (k === 'description' || k === 'unit') i.classList.add('caps'); // kept in capitals as you type (D-083)
+        if (mode) i.setAttribute('inputmode', mode);
+        if (v !== null && v !== undefined) i.value = String(v);
+        return i;
+      }
+      var rm = el('button', { type: 'button', 'class': 'btn quiet', 'aria-label': 'Remove line ' + count }, 'Remove');
+      [sel, input('description', 'what the line says', l && l.description), input('quantity', 'quantity', l && l.quantity, 'decimal'),
+        input('unit', 'unit', l && l.unit), input('amount', 'amount in pesos', l && l.amount, 'decimal'), rm].forEach(function (x) {
+        var cellEl = el('div', { 'class': 'line-cell' }); cellEl.appendChild(x); row.appendChild(cellEl);
+      });
+      rm.addEventListener('click', function () {
+        var next = row.nextElementSibling || row.previousElementSibling;
+        list.removeChild(row); refresh();
+        var focusTo = next ? $('select', next) : add; focusTo.focus();
+      });
+      row.addEventListener('input', refresh);
+      list.appendChild(row);
+      return row;
+    }
+    function read() {
+      return $all('.line-row', list).map(function (r) {
+        var v = function (k) { return $('[data-k="' + k + '"]', r).value.trim(); };
+        return { itemId: v('item') ? Number(v('item')) : null, description: v('description'), quantity: v('quantity'), unit: v('unit'), amount: v('amount'),
+          unitCost: r.getAttribute('data-unit-cost') };
+      });
+    }
+    function refresh() {
+      // Line numbers follow the screen order, so labels match the error messages after a Remove.
+      $all('.line-row', list).forEach(function (r, i) {
+        var n = i + 1;
+        $('select', r).setAttribute('aria-label', 'Line ' + n + ' work item');
+        [['description', 'what the line says'], ['quantity', 'quantity'], ['unit', 'unit'], ['amount', 'amount in pesos']].forEach(function (k) {
+          $('[data-k="' + k[0] + '"]', r).setAttribute('aria-label', 'Line ' + n + ' ' + k[1]);
+        });
+        $('button', r).setAttribute('aria-label', 'Remove line ' + n);
+      });
+      var lines = read(), s = 0, bad = 0;
+      lines.forEach(function (l) { var m = money(l.amount); if (m === null) bad++; else s += m; });
+      s = Math.round(s * 100) / 100;
+      var t = money(total.value);
+      sum.className = 'notice';
+      if (!lines.length) { sum.textContent = 'No lines yet. Add the work items of the program of work.'; return; }
+      var txt = lines.length + (lines.length === 1 ? ' line adds' : ' lines add') + ' up to ' + peso(s) + '.';
+      if (bad) txt += ' ' + bad + (bad === 1 ? ' line has' : ' lines have') + ' no amount yet.';
+      if (t === null) txt += ' Type the evaluated total to compare.';
+      else if (Math.abs(s - t) < 0.005 && !bad) { txt += ' That matches the evaluated total.'; sum.className = 'notice ok'; }
+      else { txt += ' The evaluated total is ' + peso(t) + ', a difference of ' + peso(Math.abs(Math.round((s - t) * 100) / 100)) + '.'; sum.className = 'notice warn'; }
+      sum.textContent = txt;
+    }
+    (p.lines && p.lines.length ? p.lines : [null]).forEach(function (l) { addLine(l); });
+    total.addEventListener('input', refresh);
+    add.addEventListener('click', function () { var r = addLine(null); refresh(); $('select', r).focus(); });
+    cancel.addEventListener('click', function () {
+      var start = allotmentStart(f, region, sec);
+      sec.replaceChild(start, wrap);
+      var first = $('button', start); if (first) first.focus();
+    });
+    refresh();
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      msg.textContent = ''; msg.classList.remove('error');
+      var lines = read();
+      var problem = null;
+      if (money(total.value) === null) problem = [total, 'Type the evaluated total in pesos, for example 4612500.00.'];
+      lines.forEach(function (l, i) {
+        if (problem) return;
+        var r = $all('.line-row', list)[i];
+        if (!l.itemId) problem = [$('select', r), 'Line ' + (i + 1) + ' needs a work item.'];
+        else if (money(l.amount) === null) problem = [$('[data-k="amount"]', r), 'Line ' + (i + 1) + ' needs an amount in pesos.'];
+      });
+      if (!problem && !lines.length) problem = [add, 'Add at least one line.'];
+      if (!problem && !/ok/.test(sum.className)) problem = [total, 'The lines must add up to the evaluated total before saving. Fix a line or the total.'];
+      if (problem) { msg.textContent = problem[1]; msg.classList.add('error'); problem[0].focus(); return; }
+      save.disabled = true; save.setAttribute('aria-busy', 'true'); save.textContent = 'Saving…';
+      call('saveAllotment', { fundId: f.id, documentId: p.documentId, fromAi: !!p.fromAi, evaluatedTotal: total.value, lines: lines }).then(function (r) {
+        store(sessionStorage, DASH_KEY, null); store(sessionStorage, LIST_KEY, null);
+        toast('Allotment saved: ' + r.lines + ' work ' + (r.lines === 1 ? 'item' : 'items') + '.');
+        loadFund(region);
+      }).catch(function (err) {
+        if (isAuthError(err)) { setToken(''); start(); return; }
+        save.disabled = false; save.removeAttribute('aria-busy'); save.textContent = 'Save the allotment';
+        msg.textContent = niceError(err); msg.classList.add('error');
+        msg.setAttribute('tabindex', '-1'); msg.focus();
+      });
+    });
+    return wrap;
   }
 
   function documentsBlock(docs) {
