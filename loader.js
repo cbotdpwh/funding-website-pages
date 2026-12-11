@@ -32,26 +32,30 @@
   }
   var GEAR = gearPath();
   var SPAN = 2 * TIP + 40; // height the blue fill rises through
+  // The eagle's round window sits well inside the gear's hole (D-076), so a
+  // clear ring of space separates him from the DPWH gear, as in the seal.
+  var DISC = 470;
+  var EAGLE = (0.81 * DISC / HOLE).toFixed(3); // keeps his framing as the window shrinks
 
   // Chaste's own eagle picture, yellow hard hat included (D-063), peeps out of
-  // the middle of the DPWH gear. The gear is drawn as an orange outline that
+  // the middle of the DPWH gear. The gear is drawn as a pastel orange outline that
   // fills with DPWH blue from the bottom up as the real parts of the load
   // finish; at "Ready" it is full and turns one tooth, like a gear engaging.
   var FIGURE =
     '<svg class="mascot" viewBox="-80 -80 1440 1440" aria-hidden="true" focusable="false">' +
     '<defs><clipPath id="ml-gear"><path class="ml-turn" clip-rule="evenodd" d="' + GEAR + '"/></clipPath>' +
-    '<clipPath id="ml-inside"><circle cx="640" cy="640" r="' + (HOLE - 22) + '"/></clipPath></defs>' +
-    '<circle class="ml-disc" cx="640" cy="640" r="' + HOLE + '"/>' +
+    '<clipPath id="ml-inside"><circle cx="640" cy="640" r="' + (DISC - 18) + '"/></clipPath></defs>' +
+    '<circle class="ml-disc" cx="640" cy="640" r="' + DISC + '"/>' +
     '<g class="ml-cog">' +
     '<path class="ml-gear-track ml-turn" fill-rule="evenodd" d="' + GEAR + '"/>' +
     '<g clip-path="url(#ml-gear)"><rect class="ml-fill" x="-80" y="' + (C - TIP - 20) + '" width="1440" height="' + SPAN + '"/></g>' +
     '<path class="ml-gear-line ml-turn" fill-rule="evenodd" d="' + GEAR + '"/>' +
     '</g>' +
     // everything of him stays inside the gear's hole; his face sits at its centre
-    '<g clip-path="url(#ml-inside)"><g class="ml-figure"><g transform="translate(640 640) scale(0.81) translate(-640 -640)"><g transform="translate(640 620) scale(1.5) translate(-625 -400)">' +
+    '<g clip-path="url(#ml-inside)"><g class="ml-hop"><g class="ml-peek"><g class="ml-figure"><g transform="translate(640 640) scale(' + EAGLE + ') translate(-640 -640)"><g transform="translate(640 620) scale(1.5) translate(-625 -400)">' +
     '<image href="eagle.webp" x="0" y="0" width="1254" height="1254"/>' +
     '<image class="ml-blink" href="eagle-blink.webp" x="0" y="0" width="1254" height="1254"/>' +
-    '</g></g></g></g>' +
+    '</g></g></g></g></g></g>' +
     '</svg>';
 
   // Loaders still working, and the welcome screen (splash) if it is up.
@@ -106,6 +110,7 @@
     inner.appendChild(step);
     box.appendChild(inner);
     var fill = inner.querySelector('.ml-fill');
+    var disc = inner.querySelector('.ml-disc');
     var gone = false;
     var calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
     if (!calm) spin(inner.querySelector('svg'), function () { return gone; });
@@ -180,19 +185,25 @@
             setTimeout(function () {
               box.classList.add('leaving');
               if (target && !still()) {
-                // The circle grows from the middle of the screen, wherever the page is scrolled.
+                // D-078: the eagle's round window grows into the page. The
+                // circle starts exactly where and as big as his window, then
+                // opens until it reaches the farthest visible corner.
                 var r = target.getBoundingClientRect();
-                target.style.setProperty('--ox', Math.round(innerWidth / 2 - r.left) + 'px');
-                var ox = innerWidth / 2 - r.left, oy = Math.max(0, Math.min(r.height, innerHeight / 2 - r.top));
+                var d = disc ? disc.getBoundingClientRect() : null;
+                var cx = d && d.width ? d.left + d.width / 2 : innerWidth / 2;
+                var cy = d && d.height ? d.top + d.height / 2 : innerHeight / 2;
+                var top = Math.max(0, -r.top), bottom = Math.min(r.height, innerHeight - r.top);
+                var ox = cx - r.left, oy = Math.max(top, Math.min(bottom, cy - r.top));
+                target.style.setProperty('--ox', Math.round(ox) + 'px');
                 target.style.setProperty('--oy', Math.round(oy) + 'px');
-                // Just big enough to reach the farthest corner, so the whole opening is visible.
-                target.style.setProperty('--or', Math.ceil(Math.hypot(Math.max(ox, r.width - ox), Math.max(oy, Math.min(r.height, innerHeight) - oy))) + 'px');
+                target.style.setProperty('--r0', Math.round(d && d.width ? d.width / 2 : 48) + 'px');
+                target.style.setProperty('--or', Math.ceil(Math.hypot(Math.max(ox, r.width - ox), Math.max(oy - top, bottom - oy))) + 'px');
                 target.classList.remove('open-from-centre');
                 void target.offsetWidth; // restart the animation if it ran before
                 target.classList.add('open-from-centre');
-                setTimeout(function () { target.classList.remove('open-from-centre'); }, 700);
+                setTimeout(function () { target.classList.remove('open-from-centre'); }, 1000);
               }
-              setTimeout(remove, still() ? 0 : 220);
+              setTimeout(remove, still() ? 0 : 520);
             }, 0);
           }, calm ? 280 : 560); // a moment to see the blue reach the top and the gear turn one tooth
         });
@@ -208,7 +219,7 @@
 
   /**
    * The welcome screen (D-069): the eagle in front of the whole site, once per
-   * browser tab. It stays at least a moment (so he can blink), and leaves when
+   * browser tab. It stays at least 2.2 s (so he can peek up and blink), and leaves when
    * the page says its first answers are in (release) and no other loader is
    * still working. Then the page opens from the centre.
    */
@@ -216,7 +227,7 @@
     var ld = create(label, { splash: true, delay: 0, step: 'Getting things ready' });
     document.body.appendChild(ld.el);
     splashUp = true;
-    var t0 = Date.now(), MIN = 1600, MAX = 12000, released = false, gone = false;
+    var t0 = Date.now(), MIN = 2200, MAX = 12000, released = false, gone = false;
     function check() {
       if (gone) return;
       var waited = Date.now() - t0;
