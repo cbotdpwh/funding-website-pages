@@ -700,13 +700,15 @@
   // Big numbered doors to the work, drawn by role: users see their work only;
   // admins and the owner also see role requests and people. A door appears
   // only when the page behind it works. Live figures come from the dashboard call.
+  // Order asked by Chaste (D-089): Dashboard, Upload requests, Update requests, then People and
+  // Role requests for admins. "Upload requests" joins in second place once its page exists.
   function homeTiles(s) {
-    var t = [{ page: 'requests', art: 'requests', title: 'Funding requests', text: 'Open a request to evaluate it and upload its documents.', fig: 'requests' }];
+    var t = [{ page: 'dashboard', art: 'chart', title: 'Dashboard', text: 'The summary of every request, the same one guests see.' },
+      { page: 'requests', art: 'requests', title: 'Update requests', text: 'Open a request to evaluate it and upload its documents.', fig: 'requests' }];
     if (isAdmin(s)) {
-      t.push({ page: 'approvals', art: 'people', title: 'Role requests', text: 'Approve or deny people who ask for the user or admin role.', fig: 'waiting' });
       t.push({ page: 'users', art: 'team', title: 'People', text: s.role === 'OWNER' ? 'Switch accounts off or back on, and manage admins.' : 'Switch user accounts off or back on.' });
+      t.push({ page: 'approvals', art: 'people', title: 'Role requests', text: 'Approve or deny people who ask for the user or admin role.', fig: 'waiting' });
     }
-    t.push({ page: 'dashboard', art: 'chart', title: 'Dashboard', text: 'The summary of every request, the same one guests see.' });
     return t;
   }
   function homeFigure(kind, d) {
