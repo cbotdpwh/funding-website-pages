@@ -1511,7 +1511,70 @@
     foot.appendChild(fr); t.appendChild(foot);
     var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-label': 'Allotment table, scrolls sideways' }); wrap.appendChild(t);
     sec.appendChild(wrap);
+    if (f.workItems && f.evaluation) sec.appendChild(allotmentChange(f, region, sec));
     return sec;
+  }
+
+  // A saved allotment can be changed: from a newer program of work read by the AI, or by hand (D-054).
+  function allotmentChange(f, region, sec) {
+    var box = el('div', { 'class': 'allot-change' });
+    var file = programFile(f);
+    var newer = file && f.lastReadDocId !== null && f.lastReadDocId !== undefined && file.id > f.lastReadDocId;
+    var byHand = file && (f.lastReadDocId === null || f.lastReadDocId === undefined);
+    if (newer) box.appendChild(el('p', { 'class': 'notice warn' }, 'A newer program of work (file #' + file.id + ') was uploaded after this allotment was read. Read it to see what changed; nothing is saved until you confirm.'));
+    else if (byHand && f.aiReady) box.appendChild(el('p', { 'class': 'help' }, 'This allotment was typed by hand. You can read program of work file #' + file.id + ' with AI to compare; nothing is saved until you confirm.'));
+    var again = function () { return allotmentChange(f, region, sec); };
+    var open = function (editor) { sec.replaceChild(editor, box); var t = $('#a-total', editor); if (t) t.focus(); };
+    var acts = el('div', { 'class': 'actions' });
+    var msg = el('p', { 'class': 'help', role: 'status' });
+    var current = (f.details && f.details.length ? f.details : f.allotment.rows.map(function (r) {
+      return { itemId: r.itemId, description: r.item, quantity: r.quantity, unit: r.unit, amount: r.amount };
+    }));
+    if (f.aiReady && file) {
+      var readLabel = newer ? 'Read the newer file with AI' : byHand ? 'Read the file with AI' : 'Read the file again with AI';
+      var read = el('button', { type: 'button', 'class': newer || byHand ? 'btn primary' : 'btn' }, readLabel);
+      read.addEventListener('click', function () {
+        read.disabled = true; read.setAttribute('aria-busy', 'true'); read.textContent = 'Reading…';
+        msg.classList.remove('error');
+        msg.textContent = 'The AI is reading file #' + file.id + '. This can take up to a minute.';
+        call('readProgram', { fundId: f.id, documentId: file.id }).then(function (p) {
+          p.update = true;
+          open(allotmentEditor(f, region, p, sec, again));
+        }).catch(function (e) {
+          if (isAuthError(e)) { setToken(''); start(); return; }
+          read.disabled = false; read.removeAttribute('aria-busy'); read.textContent = readLabel;
+          msg.textContent = niceError(e); msg.classList.add('error');
+          msg.setAttribute('tabindex', '-1'); msg.focus();
+        });
+      });
+      acts.appendChild(read);
+    }
+    var hand = el('button', { type: 'button', 'class': 'btn' }, 'Change the allotment');
+    hand.addEventListener('click', function () {
+      open(allotmentEditor(f, region, { fromAi: false, update: true, evaluatedTotal: f.evaluated, lines: current }, sec, again));
+    });
+    acts.appendChild(hand);
+    box.appendChild(acts);
+    box.appendChild(msg);
+    return box;
+  }
+
+  // The same grouping the server uses: lines of one work item are added up; mixed units become 1 LOT.
+  function groupLines(lines) {
+    var g = {}, order = [];
+    lines.forEach(function (l) {
+      var a = String(l.amount === null || l.amount === undefined ? '' : l.amount).replace(/[₱,\s]/g, '');
+      var amt = Math.round(Number(a) * 100) / 100;
+      if (!l.itemId || a === '' || !isFinite(amt)) return;
+      var q = String(l.quantity === null || l.quantity === undefined ? '' : l.quantity).replace(/[₱,\s]/g, '');
+      var qn = q === '' || !isFinite(Number(q)) ? null : Number(q), unit = String(l.unit || '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 20);
+      var x = g[l.itemId];
+      if (!x) { x = g[l.itemId] = { itemId: l.itemId, quantity: qn, unit: unit, amount: 0, mixed: false }; order.push(l.itemId); }
+      else if (x.unit !== unit || x.quantity === null || qn === null) x.mixed = true;
+      else x.quantity = Math.round((x.quantity + qn) * 100) / 100;
+      x.amount = Math.round((x.amount + amt) * 100) / 100;
+    });
+    return order.map(function (id) { var x = g[id]; if (x.mixed || x.quantity === null || !x.unit) { x.quantity = 1; x.unit = 'LOT'; } return x; });
   }
 
   // ---------- evaluation form (slice 3 PR 2) ----------
@@ -1662,7 +1725,7 @@
     return box;
   }
 
-  function allotmentEditor(f, region, p, sec) {
+  function allotmentEditor(f, region, p, sec, back) {
     var wrap = el('div', { 'class': 'allot-editor' });
     var form = el('form', { novalidate: '' });
     if (p.fromAi) {
@@ -1688,6 +1751,9 @@
     form.appendChild(el('div', { 'class': 'actions' })).appendChild(add);
     var sum = el('p', { 'class': 'notice', role: 'status' });
     form.appendChild(sum);
+    // On a change, what saving would do to the saved allotment, item by item.
+    var cmp = p.update ? el('div', { 'class': 'allot-diff' }) : null;
+    if (cmp) form.appendChild(cmp);
     var msg = el('p', { 'class': 'help', role: 'status' });
     form.appendChild(msg);
     var acts = el('div', { 'class': 'actions' });
@@ -1756,12 +1822,42 @@
       else if (Math.abs(s - t) < 0.005 && !bad) { txt += ' That matches the evaluated total.'; sum.className = 'notice ok'; }
       else { txt += ' The evaluated total is ' + peso(t) + ', a difference of ' + peso(Math.abs(Math.round((s - t) * 100) / 100)) + '.'; sum.className = 'notice warn'; }
       sum.textContent = txt;
+      if (cmp) drawDiff();
+    }
+    function drawDiff() {
+      var names = {}; f.workItems.forEach(function (c) { names[c.id] = c.name; });
+      var saved = {}; f.allotment.rows.forEach(function (r) { if (!saved[r.itemId]) saved[r.itemId] = r; });
+      var items = [], seen = {};
+      var t = Number(String(total.value).replace(/[₱,\s]/g, ''));
+      if (String(total.value).trim() !== '' && isFinite(t) && Math.abs(t - (f.evaluated || 0)) >= 0.005) items.push(['Changed', 'Evaluated total', peso(f.evaluated || 0) + ' to ' + peso(t)]);
+      groupLines(read()).forEach(function (g) {
+        var r = saved[g.itemId]; seen[g.itemId] = true;
+        if (!r) { items.push(['New', names[g.itemId], peso(g.amount)]); return; }
+        var parts = [];
+        if (Math.abs(r.amount - g.amount) >= 0.005) parts.push('amount ' + peso(r.amount) + ' to ' + peso(g.amount));
+        if (r.quantity !== g.quantity) parts.push('quantity ' + (r.quantity === null ? '–' : fmt(r.quantity)) + ' to ' + fmt(g.quantity));
+        if (String(r.unit || '').toUpperCase() !== g.unit) parts.push('unit ' + (r.unit || '–') + ' to ' + g.unit);
+        if (parts.length) items.push(['Changed', names[g.itemId], parts.join(', ')]);
+      });
+      f.allotment.rows.forEach(function (r) { if (!seen[r.itemId]) items.push(['INACTIVE', r.item, 'was ' + peso(r.amount) + '; the line stays in the sheet, marked INACTIVE']); });
+      cmp.textContent = '';
+      cmp.appendChild(el('h3', {}, 'Compared with the saved allotment'));
+      if (!items.length) { cmp.appendChild(el('p', { 'class': 'help' }, 'No work item changes. Line details may still differ.')); return; }
+      var ul = el('ul', { 'class': 'diff-list' });
+      items.forEach(function (it) {
+        var li = el('li');
+        li.appendChild(el('span', { 'class': 'chip ' + (it[0] === 'INACTIVE' ? 'wait' : it[0] === 'New' ? 'ok' : '') }, it[0]));
+        li.appendChild(el('b', {}, it[1]));
+        li.appendChild(el('span', {}, it[2]));
+        ul.appendChild(li);
+      });
+      cmp.appendChild(ul);
     }
     (p.lines && p.lines.length ? p.lines : [null]).forEach(function (l) { addLine(l); });
     total.addEventListener('input', refresh);
     add.addEventListener('click', function () { var r = addLine(null); refresh(); $('select', r).focus(); });
     cancel.addEventListener('click', function () {
-      var start = allotmentStart(f, region, sec);
+      var start = back ? back() : allotmentStart(f, region, sec);
       sec.replaceChild(start, wrap);
       var first = $('button', start); if (first) first.focus();
     });
@@ -1783,9 +1879,10 @@
       if (!problem && !/ok/.test(sum.className)) problem = [total, 'The lines must add up to the evaluated total before saving. Fix a line or the total.'];
       if (problem) { msg.textContent = problem[1]; msg.classList.add('error'); problem[0].focus(); return; }
       save.disabled = true; save.setAttribute('aria-busy', 'true'); save.textContent = 'Saving…';
-      call('saveAllotment', { fundId: f.id, documentId: p.documentId, fromAi: !!p.fromAi, evaluatedTotal: total.value, lines: lines }).then(function (r) {
+      call('saveAllotment', { fundId: f.id, documentId: p.documentId, fromAi: !!p.fromAi, evaluatedTotal: total.value, lines: lines, update: !!p.update, baseline: f.allotStamp || '' }).then(function (r) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, LIST_KEY, null);
-        toast('Allotment saved: ' + r.lines + ' work ' + (r.lines === 1 ? 'item' : 'items') + '.');
+        toast(r.update ? 'Allotment updated: ' + r.changed + ' changed, ' + r.added + ' new, ' + r.removed + ' set INACTIVE. Every change is in the history.'
+          : 'Allotment saved: ' + r.lines + ' work ' + (r.lines === 1 ? 'item' : 'items') + '.');
         loadFund(region);
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }

@@ -675,6 +675,13 @@ th.num .sorter { flex-direction: row-reverse; }
 .line-row select:focus-visible, .line-row input:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .line-head { display: none; }
 .btn.quiet { background: transparent; border-color: transparent; text-decoration: underline; padding-inline: var(--space-xs); }
+.allot-change { display: grid; gap: var(--space-xs); margin-top: var(--space-sm); }
+.allot-diff { display: grid; gap: var(--space-2xs); padding: var(--space-sm); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-panel); background: var(--surface-alt); }
+.allot-diff h3 { font-size: var(--text-md); margin: 0; }
+.diff-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2xs); }
+.diff-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2xs) var(--space-xs); font-size: var(--text-sm); }
+.diff-list li .chip { min-width: 5rem; justify-content: center; }
+.diff-list li b { font-weight: 600; }
 @media (min-width: 48rem) {
   .line-row { grid-template-columns: minmax(10rem, 1.3fr) minmax(10rem, 2fr) 7rem 6rem 9rem 5.5rem; border: 0; padding: 0; background: transparent; align-items: center; }
   .line-row .line-cell:first-child, .line-row .line-cell:nth-child(2) { grid-column: auto; }
