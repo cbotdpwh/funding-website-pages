@@ -115,6 +115,7 @@
       '<defs>' +
       '<clipPath id="' + id + '-c">' + channel + '</clipPath>' +
       '<clipPath id="' + id + '-w"><rect class="rv-reach" x="' + RIVER_X + '" y="20" width="' + RIVER_MIN + '" height="120"/></clipPath>' +
+      '<clipPath id="' + id + '-lo"><rect x="0" y="' + (top + h / 2) + '" width="640" height="' + h + '"/></clipPath>' +
       '<linearGradient id="' + id + '-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="rv-water-top"/><stop offset="1" class="rv-water-deep"/></linearGradient>' +
       '</defs>' +
       // the far bank: low grass and bushes on the right, a mound with rocks on the left
@@ -134,6 +135,8 @@
       '<g class="rv-glints rv-flow-fast"><path d="M40 92h26M150 104h18M250 90h30M380 102h22M470 93h28M560 106h18M660 92h26M770 104h18"/></g>' +
       '</g>' +
       '</g>' +
+      // the channel rim, drawn before the dredger so its line runs under it (Chaste, D-102)
+      '<rect class="rv-rim" x="' + RIVER_X + '" y="' + top + '" width="' + RIVER_W + '" height="' + h + '" rx="' + (h / 2) + '"/>' +
       // the dredger rides the front of the water (moved by level())
       '<g class="rv-ride"><g class="rv-boat">' +
       '<path class="rv-wake" d="M-58 2c10 3 20 3 30 0s20-3 30 0 20 3 30 0 14-2 22 0"/>' +
@@ -159,8 +162,9 @@
       '<g clip-path="url(#' + id + '-c)"><g clip-path="url(#' + id + '-w)">' +
       '<path class="rv-front rv-flow" d="' + wave(top + 17, 2.5, 60, -120, 760, bot) + '"/>' +
       '</g></g>' +
-      // the channel rim on top of everything inside it
-      '<rect class="rv-rim" x="' + RIVER_X + '" y="' + top + '" width="' + RIVER_W + '" height="' + h + '" rx="' + (h / 2) + '"/>' +
+      // D-102: the lower half of the rim again, over the front water, so the
+      // bottom edge stays crisp (the top edge stays behind the dredger)
+      '<rect class="rv-rim" clip-path="url(#' + id + '-lo)" x="' + RIVER_X + '" y="' + top + '" width="' + RIVER_W + '" height="' + h + '" rx="' + (h / 2) + '"/>' +
       // rocks on the near end of the left bank, in front of the rim
       '<g class="rv-rocks"><ellipse cx="40" cy="74" rx="15" ry="10"/><ellipse cx="62" cy="78" rx="11" ry="7.5"/><ellipse cx="24" cy="80" rx="9" ry="6"/></g>' +
       '<g class="rv-rocks-light"><ellipse cx="36" cy="70" rx="7" ry="3.5"/><ellipse cx="59" cy="75" rx="5" ry="2.5"/></g>' +
