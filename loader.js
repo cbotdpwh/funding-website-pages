@@ -87,38 +87,82 @@
       '<div class="sp-move"><img src="' + pic.src + '" alt="" width="' + pic.w + '" height="' + pic.h + '" decoding="async"></div></div>';
   }
 
-  // The water channel (D-096). The channel is 400 by 120 units; the water's
-  // surface rises from the floor (y 112) to near the brim (y 40) as the real
-  // load finishes, so the dredger riding it stays in view when full.
-  var TANK_LOW = 112, TANK_HIGH = 40, TANK_RISE = TANK_LOW - TANK_HIGH;
-  function wave(y, amp, len) { // a repeating wave from x -400 to 800, closed below
-    var d = 'M-400 ' + y;
-    for (var x = -400; x < 800; x += len) d += 'q' + (len / 4) + ' ' + (-amp) + ' ' + (len / 2) + ' 0t' + (len / 2) + ' 0';
-    return d + 'V200H-400Z';
+  // The river (Chaste, 2026-12-13, D-099; replaces the D-096 water channel).
+  // A rounded channel runs between two grassy banks. Water flows in from the
+  // left bank and fills the channel as the real load finishes, and a small
+  // dredger (a pontoon with an excavator) rides the water's leading edge,
+  // dipping its bucket. Flat shapes with soft shading and a warm outline, to
+  // sit beside Chaste's eagle pictures. Original drawing; numbers are SVG units.
+  var RIVER_X = 26, RIVER_W = 588, RIVER_MIN = 96; // channel left edge, inner width, water at the start
+  function wave(y, amp, len, x0, x1, bottom) { // a repeating wave, closed below
+    var d = 'M' + x0 + ' ' + y;
+    for (var x = x0; x < x1; x += len) d += 'q' + (len / 4) + ' ' + (-amp) + ' ' + (len / 2) + ' 0t' + (len / 2) + ' 0';
+    return d + 'V' + bottom + 'H' + x0 + 'Z';
   }
-  function tankFigure(n) {
-    var clip = 'wt-clip-' + n;
-    return '<svg class="water-tank" viewBox="0 0 400 128" aria-hidden="true" focusable="false">' +
-      '<defs><clipPath id="' + clip + '"><rect x="6" y="6" width="388" height="112" rx="16"/></clipPath>' +
-      '<clipPath id="' + clip + '-under"><rect x="-10" y="' + (TANK_LOW + 6) + '" width="420" height="100"/></clipPath></defs>' +
-      '<rect class="wt-bed" x="6" y="6" width="388" height="112" rx="16"/>' +
-      '<g clip-path="url(#' + clip + ')">' +
-      '<g class="wt-water">' +
-      '<path class="wt-wave wt-back" d="' + wave(TANK_LOW, 5, 100) + '"/>' +
-      '<path class="wt-wave wt-front" d="' + wave(TANK_LOW + 3, 3, 50) + '"/>' +
-      // bubbles stay under the surface: their clip rides up with the water
-      '<g clip-path="url(#' + clip + '-under)"><g class="wt-bubbles"><circle cx="70" cy="' + (TANK_LOW + 50) + '" r="3"/><circle cx="190" cy="' + (TANK_LOW + 62) + '" r="2.4"/><circle cx="300" cy="' + (TANK_LOW + 56) + '" r="3.4"/><circle cx="350" cy="' + (TANK_LOW + 66) + '" r="2"/></g></g>' +
+  function bush(cx, cy, k, cls) { // a soft bush from overlapping rounds: shade, body, light
+    var r = function (dx, dy, rr) { return '<circle cx="' + (cx + dx * k).toFixed(1) + '" cy="' + (cy + dy * k).toFixed(1) + '" r="' + (rr * k).toFixed(1) + '"/>'; };
+    return '<g class="rv-bush ' + (cls || '') + '" style="transform-origin:' + cx + 'px ' + (cy + 10 * k) + 'px">' +
+      '<g class="rv-leaf-dark">' + r(-14, 2, 10) + r(0, -4, 13) + r(14, 1, 10) + r(6, 6, 9) + '</g>' +
+      '<g class="rv-leaf">' + r(-12, -1, 8) + r(1, -8, 10) + r(13, -2, 7.5) + '</g>' +
+      '<g class="rv-leaf-light">' + r(-3, -12, 4.5) + r(-13, -5, 3.2) + '</g></g>';
+  }
+  function riverFigure(n) {
+    var id = 'rv' + n;
+    var top = 74, bot = 122, h = bot - top; // the channel
+    var channel = '<rect x="' + RIVER_X + '" y="' + top + '" width="' + RIVER_W + '" height="' + h + '" rx="' + (h / 2) + '"/>';
+    return '<svg class="river" viewBox="0 0 640 136" aria-hidden="true" focusable="false">' +
+      '<defs>' +
+      '<clipPath id="' + id + '-c">' + channel + '</clipPath>' +
+      '<clipPath id="' + id + '-w"><rect class="rv-reach" x="' + RIVER_X + '" y="20" width="' + RIVER_MIN + '" height="120"/></clipPath>' +
+      '<linearGradient id="' + id + '-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="rv-water-top"/><stop offset="1" class="rv-water-deep"/></linearGradient>' +
+      '</defs>' +
+      // the far bank: low grass and bushes on the right, a mound with rocks on the left
+      '<path class="rv-grass-far" d="M470 78c30-10 70-12 112-8 22 2 40 6 58 10v14H470z"/>' +
+      bush(548, 56, 1.15, 'b3') + bush(600, 60, 0.95, 'b4') + bush(505, 66, 0.7, 'b5') +
+      '<path class="rv-mound" d="M0 100V70c18-16 44-22 70-18 26 4 46 14 62 26H0z"/>' +
+      '<path class="rv-soil" d="M54 78c20-4 46-2 74 6l8 6H40z"/>' +
+      bush(30, 46, 1.2, 'b1') + bush(78, 52, 0.85, 'b2') +
+      // the empty channel bed, with a faint current
+      '<g clip-path="url(#' + id + '-c)">' +
+      '<rect class="rv-bed" x="0" y="' + top + '" width="640" height="' + h + '"/>' +
+      '<path class="rv-bed-wave rv-flow-slow" d="' + wave(top + 22, 4, 90, -180, 820, bot) + '"/>' +
+      // the water, as far as the load has reached
+      '<g clip-path="url(#' + id + '-w)">' +
+      '<rect x="0" y="' + top + '" width="640" height="' + h + '" fill="url(#' + id + '-g)"/>' +
+      '<path class="rv-swell rv-flow" d="' + wave(top + 8, 4, 120, -240, 880, bot) + '"/>' +
+      '<g class="rv-glints rv-flow-fast"><path d="M40 92h26M150 104h18M250 90h30M380 102h22M470 93h28M560 106h18M660 92h26M770 104h18"/></g>' +
+      '</g>' +
+      '</g>' +
+      // the dredger rides the front of the water (moved by level())
+      '<g class="rv-ride"><g class="rv-boat">' +
+      '<path class="rv-wake" d="M-58 2c10 3 20 3 30 0s20-3 30 0 20 3 30 0 14-2 22 0"/>' +
+      '<g class="rv-lamps"><path d="M-42 -2V-30M-30 -2V-26"/><rect x="-45" y="-35" width="6" height="6" rx="1.5"/><rect x="-33" y="-31" width="6" height="6" rx="1.5"/></g>' +
+      '<path class="rv-rail" d="M-50 -4V-13H-12M-38 -4V-13M-26 -4V-13"/>' +
+      '<path class="rv-pontoon" d="M-52 -4H40Q47 -4 47 3V6Q47 13 40 13H-52Q-59 13 -59 6V3Q-59 -4 -52 -4Z"/>' +
+      '<path class="rv-pontoon-shade" d="M-58 6H46Q45 13 40 13H-52Q-58 13 -58 6Z"/>' +
+      '<path class="rv-deck" d="M-55 -1H44"/>' +
+      '<circle class="rv-tyre" cx="-36" cy="4" r="5"/><circle class="rv-tyre" cx="20" cy="4" r="5"/>' +
+      '<path class="rv-track" d="M-16 -4h44v-6h-44z"/><path class="rv-track-dots" d="M-12 -7h36"/>' +
+      '<path class="rv-house" d="M-18 -10H30Q34 -10 34 -14V-22Q34 -26 30 -26H-14Q-18 -26 -18 -22Z"/>' +
+      '<path class="rv-house-shade" d="M-18 -16H34V-14Q34 -10 30 -10H-18Z"/>' +
+      '<path class="rv-cab" d="M-12 -26V-46Q-12 -49 -9 -49H4Q8 -49 10 -45L14 -26Z"/>' +
+      '<path class="rv-glass" d="M-8 -29V-44H3Q5 -44 6 -42L9 -29Z"/>' +
+      '<g class="rv-arm" style="transform-origin:24px -22px">' +
+      '<path class="rv-boom" d="M22 -24L50 -52"/><path class="rv-boom-line" d="M22 -24L50 -52"/>' +
+      '<g class="rv-stick-g" style="transform-origin:50px -52px"><path class="rv-boom" d="M50 -52L70 -14"/><path class="rv-boom-line" d="M50 -52L70 -14"/>' +
+      '<path class="rv-bucket" d="M63 -16H78Q80 -6 72 2L64 6Q60 -4 63 -16Z"/>' +
+      '<path class="rv-teeth" d="M64 6l-2 3M68 4l-1 3.5M72 2l0 3.5"/></g></g>' +
+      '<g class="rv-ripples"><ellipse cx="72" cy="4" rx="8" ry="2.4"/><ellipse class="r2" cx="72" cy="4" rx="8" ry="2.4"/></g>' +
       '</g></g>' +
-      // level marks on the channel wall, like a river gauge
-      '<g class="wt-marks"><path d="M18 ' + TANK_HIGH + 'h12M18 ' + (TANK_HIGH + TANK_RISE / 4) + 'h7M18 ' + (TANK_HIGH + TANK_RISE / 2) + 'h12M18 ' + (TANK_HIGH + 3 * TANK_RISE / 4) + 'h7"/></g>' +
-      // the dredger: a hull, a cabin and a crane arm whose bucket dips and lifts
-      '<g class="wt-ride"><g class="wt-boat">' +
-      '<path class="wt-hull" d="M-30 -2h62l-8 12h-46z"/>' +
-      '<rect class="wt-cabin" x="-22" y="-16" width="18" height="14" rx="2"/>' +
-      '<rect class="wt-window" x="-18" y="-13" width="10" height="5" rx="1"/>' +
-      '<g class="wt-arm"><path class="wt-crane" d="M2 -3L26 -22"/><path class="wt-rope" d="M26 -22V-8"/><path class="wt-bucket" d="M21 -8h10l-2 6h-6z"/></g>' +
+      // the water in front of the hull, so the pontoon sits in it
+      '<g clip-path="url(#' + id + '-c)"><g clip-path="url(#' + id + '-w)">' +
+      '<path class="rv-front rv-flow" d="' + wave(top + 17, 2.5, 60, -120, 760, bot) + '"/>' +
       '</g></g>' +
-      '<rect class="wt-rim" x="6" y="6" width="388" height="112" rx="16"/>' +
+      // the channel rim on top of everything inside it
+      '<rect class="rv-rim" x="' + RIVER_X + '" y="' + top + '" width="' + RIVER_W + '" height="' + h + '" rx="' + (h / 2) + '"/>' +
+      // rocks on the near end of the left bank, in front of the rim
+      '<g class="rv-rocks"><ellipse cx="40" cy="74" rx="15" ry="10"/><ellipse cx="62" cy="78" rx="11" ry="7.5"/><ellipse cx="24" cy="80" rx="9" ry="6"/></g>' +
+      '<g class="rv-rocks-light"><ellipse cx="36" cy="70" rx="7" ry="3.5"/><ellipse cx="59" cy="75" rx="5" ry="2.5"/></g>' +
       '</svg>';
   }
 
@@ -148,12 +192,13 @@
   function create(label, opts) {
     opts = opts || {};
     var me = {};
-    if (!opts.splash) active.push(me);
+    var covers = opts.splash || opts.arrival; // the welcome screen and the page-to-page cover (D-099)
+    if (!covers) active.push(me);
     function forget() { var i = active.indexOf(me); if (i >= 0) active.splice(i, 1); }
     var box = document.createElement('div');
     // keep-motion (D-079): the loader keeps a calm version of its motion even
     // when the computer asks for less (see the reduced-motion rules in styles.css)
-    box.className = 'loading-screen keep-motion' + (opts.compact ? ' compact' : '') + (opts.splash ? ' splash' : '');
+    box.className = 'loading-screen keep-motion' + (opts.compact ? ' compact' : '') + (opts.splash ? ' splash' : '') + (opts.arrival ? ' arrival' : '');
     // The full-screen version sits outside <main>, so it is its own labelled region (a landmark).
     if (!opts.compact) { box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'Loading'); }
     var inner = document.createElement('div');
@@ -187,7 +232,7 @@
       about.textContent = PICTURES[scene].about;
       side.appendChild(title);
       side.appendChild(about);
-      side.insertAdjacentHTML('beforeend', tankFigure(made));
+      side.insertAdjacentHTML('beforeend', riverFigure(made));
       side.appendChild(step);
       inner.appendChild(side);
     } else {
@@ -195,24 +240,27 @@
       inner.appendChild(step);
     }
     box.appendChild(inner);
-    var fill = scene ? [inner.querySelector('.wt-water'), inner.querySelector('.wt-ride')] : inner.querySelector('.ml-fill');
+    var fill = scene ? [inner.querySelector('.rv-reach'), inner.querySelector('.rv-ride')] : inner.querySelector('.ml-fill');
     // where the page opens from when he leaves: his round window, or the middle of the picture
     var disc = inner.querySelector(scene ? '.scene-pic' : '.ml-disc');
     var gone = false;
     var calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
     if (!scene) spin(inner.querySelector('svg'), function () { return gone; }, calm ? 12 : 24); // slower when the computer asks for less motion
 
-    var p = 0, cap = 0.15, timer = null, finished = false;
+    // a cover carried over from the page before starts where that one had got to
+    var p = Math.min(0.9, Math.max(0, opts.start || 0)), cap = Math.max(0.15, p), timer = null, finished = false;
     function level(v) {
       if (!scene) { fill.style.transform = 'translateY(' + (SPAN * (1 - v)).toFixed(1) + 'px)'; return; }
-      // the water and the dredger rise together; the boat sits on the surface
-      fill[0].setAttribute('transform', 'translate(0 ' + (-TANK_RISE * v).toFixed(2) + ')');
-      fill[1].setAttribute('transform', 'translate(200 ' + (TANK_LOW - 5 - TANK_RISE * v).toFixed(2) + ') scale(1.2)');
+      // the water flows to the right; the dredger rides just behind its front
+      var reach = RIVER_MIN + (RIVER_W - RIVER_MIN) * v;
+      fill[0].setAttribute('width', reach.toFixed(2));
+      var x = Math.max(RIVER_X + 72, RIVER_X + reach - 100);
+      fill[1].setAttribute('transform', 'translate(' + x.toFixed(2) + ' 81) scale(1.12)');
     }
     // p is where the load really is; the blue glides after it every frame
     // (D-075), so steps and the slow creep read as one smooth rise, never a jump.
-    var shown = 0;
-    level(0); // start empty, before the first frame
+    var shown = p;
+    level(p); // start where we are, before the first frame
     if (window.requestAnimationFrame) {
       var last = null;
       var glide = function (t) {
@@ -237,7 +285,7 @@
     var showTimer;
     function show() {
       if (finished) return;
-      if (splashUp && !opts.splash) { showTimer = setTimeout(show, 150); return; }
+      if (splashUp && !covers) { showTimer = setTimeout(show, 150); return; }
       // Sit just under the site header, so the seal and menu stay in view.
       var head = document.querySelector('body > header');
       if (!opts.compact && !opts.splash && head) box.style.top = Math.max(0, head.getBoundingClientRect().bottom) + 'px';
@@ -250,6 +298,7 @@
 
     return {
       el: box,
+      shown: function () { return shown; },
       /** A real part of the load finished: share = how far along (0 to 1). */
       step: function (share, words) {
         p = Math.max(p, Math.min(share, 0.95));
@@ -316,12 +365,17 @@
    * still working. Then the page opens from the centre.
    */
   function splash(label) {
-    var ld = create(label, { splash: true, delay: 0, step: 'Getting things ready' });
-    document.body.appendChild(ld.el);
+    if (arriving) { arriving.stop(); arriving = null; } // the welcome screen takes its place
+    return cover(create(label, { splash: true, delay: 0, step: 'Getting things ready' }), 2200);
+  }
+  // A cover stays up at least min ms, keeps other loaders hidden behind it, and
+  // opens the page once the page has released it and nothing else is loading.
+  function cover(ld, MIN) {
+    if (ld.el.parentNode !== document.body) document.body.appendChild(ld.el);
     splashUp = true;
     // The page's own entrances (the welcome eagle) wait behind the splash and play as it opens (D-082).
     document.documentElement.classList.add('splash-up');
-    var t0 = Date.now(), MIN = 2200, MAX = 12000, released = false, gone = false;
+    var t0 = Date.now(), MAX = 12000, released = false, gone = false;
     function check() {
       if (gone) return;
       var waited = Date.now() - t0;
@@ -339,5 +393,65 @@
     };
   }
 
-  window.FWLoader = { create: create, splash: splash };
+  // ---------- the loading screen comes first (Chaste, 2026-12-13, D-099) ----------
+  // A click on a panel, a menu item or a request link puts that page's loading
+  // screen up straight away, before the browser even leaves this page. The next
+  // page puts the same screen up before it draws anything (a line in <head> hides
+  // the page until then), carries on from the same water level, and opens once
+  // its data is in. So the page itself is never seen before its loading screen.
+  var GO_KEY = 'fw_go';
+  var PAGE_SCENE = { dashboard: 'dashboard', 'new': 'upload', requests: 'update', fund: 'update', users: 'people', approvals: 'roles', choices: 'choices' };
+  function pageOf(href) {
+    try {
+      var u = new URL(href, location.href);
+      if (u.origin !== location.origin || u.pathname.replace(/index\.html$/, '') !== location.pathname.replace(/index\.html$/, '')) return '';
+      return u.searchParams.get('page') || '';
+    } catch (e) { return ''; }
+  }
+  function goStore(v) { try { if (v) sessionStorage.setItem(GO_KEY, JSON.stringify(v)); else sessionStorage.removeItem(GO_KEY); } catch (e) {} }
+  function goRead() { try { return JSON.parse(sessionStorage.getItem(GO_KEY) || 'null'); } catch (e) { return null; } }
+  function label(scene) { return 'Opening ' + PICTURES[scene].page.toLowerCase(); }
+
+  var leaving = null, leavingGo = null;
+  document.addEventListener('click', function (e) {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download') || a.getAttribute('aria-current') === 'page') return;
+    var page = pageOf(a.href), scene = PAGE_SCENE[page];
+    if (!scene || leaving || page === pageOf(location.href)) return; // the same page (filters, next page) has its own small loader
+    // wait one turn, so a page that handles the click itself (and cancels it) is left alone
+    setTimeout(function () {
+      if (e.defaultPrevented || leaving) return;
+      leavingGo = { scene: scene, page: page, at: Date.now(), p: 0 };
+      goStore(leavingGo);
+      leaving = create(label(scene), { scene: scene, arrival: true, delay: 0 });
+      document.body.appendChild(leaving.el);
+    }, 0);
+  });
+  // hand the water level over to the next page
+  window.addEventListener('pagehide', function () { if (leaving && leavingGo) { leavingGo.p = leaving.shown(); goStore(leavingGo); } });
+  // coming Back to this page from the browser's memory: take the cover away again
+  window.addEventListener('pageshow', function (e) { if (e.persisted && leaving) { leaving.stop(); leaving = null; goStore(null); } });
+
+  // On arrival: put the page's loading screen up at once, before the site draws the page.
+  var arriving = null;
+  (function () {
+    var g = goRead();
+    goStore(null);
+    var here = pageOf(location.href);
+    if (g && Date.now() - g.at < 15000 && g.page === here && PICTURES[g.scene]) {
+      arriving = create(label(g.scene), { scene: g.scene, arrival: true, delay: 0, start: g.p });
+      arriving.el.classList.add('carried'); // the same screen as a moment ago: no entrance again
+      document.body.appendChild(arriving.el);
+    }
+    document.documentElement.classList.remove('arriving');
+  })();
+  /** The site takes over the arrival cover (it releases it when its first answers are in). */
+  function arrival() {
+    if (!arriving) return null;
+    var ld = arriving; arriving = null;
+    return cover(ld, 900); // long enough to see the picture and the water rise
+  }
+
+  window.FWLoader = { create: create, splash: splash, arrival: arrival };
 })();

@@ -12,8 +12,13 @@
   --chart-req: #D08A52; --chart-eval: #2F6CA8; /* dashboard bars (D-080), validated */
   --seal-blue: #02025C; --seal-orange: #EC3405; --gear-track: rgba(244, 166, 126, 0.14);
   /* the water channel and its dredger (D-096) */
-  --water-bed: rgba(169, 199, 227, 0.08); --water-back: #3E7BB0; --water-front: #5B9BD5; --water-bubble: rgba(255, 255, 255, 0.55);
+  --water-back: #3E7BB0; --water-front: #5B9BD5;
   --boat-hull: #F2B233; --boat-line: #8A5A12; --boat-crane: #E9E2D4;
+  --boat-hull-dark: #D99A2B; --river-ink: #2B2620; --river-bed: #2C353B; --river-bed-wave: #323C43;
+  --river-swell: #6FAADC; --river-front: rgba(120, 178, 226, 0.55); --river-glint: #DCEBF7;
+  --river-grass: #6F9A4C; --river-grass-far: #557D3F; --river-soil: #B88A5B; --river-rock: #8B9398; --river-rock-light: #B4BBBF;
+  --river-leaf-dark: #4C7536; --river-leaf: #66934A; --river-leaf-light: #8DB765;
+  --river-pontoon: #56616A; --river-deck: #7D8A93; --river-pontoon-dark: #363E43; --river-tyre: #22282C; --river-cab: #F3EFE6; --river-glass: #34495A; --river-bucket: #5A6268;
   --shadow-picture: rgba(0, 0, 0, 0.55); --picture-glint: rgba(255, 255, 255, 0.38); --shadow-knob: rgba(0, 0, 0, 0.3);
   --gear-line: #F4A67E; --gear-line-light: #E9A176; --gear-track-light: #FBEDE3; /* pastel orange gear (D-076) */
   --canvas: #FFFFFF; --surface: #FFFFFF; --surface-alt: #F3F8FD; --border: #E1E9F1;
@@ -30,6 +35,7 @@
   /* D-069 frame: a charcoal outer frame (not pure black, DESIGN.md 1.3), cream and dark cards, one orange line accent */
   --frame: #1E2428; --frame-2: #262E33; --frame-line: #3A444B; --on-frame: #F3EFE7; --on-frame-muted: #B9C1C6;
   --cream: #F1E9D8; --cream-ink: #2A3136; --cream-muted: #5A5446;
+  --tile-sand: #F4ECDD; --tile-sand-ink: #2A2620; --tile-sand-muted: #5C5346; --tile-sage: #DDE5D3; --tile-sage-ink: #24291F; --tile-sage-muted: #4A5642; --tile-line: #3A2E24; --tile-accent: #F2B233;
   --people-tile: #A9C7E3; --people-ink: #1C2A36; --people-muted: #2F4659; --accent: #E08A4F; --art-line-dark: #E9E2D4;
   --track: #ECEFF1; --thead: #F6F2EA;
   --frame-hover: rgba(255, 255, 255, 0.07); --skeleton-dark: rgba(255, 255, 255, 0.08); --skeleton-cream: rgba(42, 49, 54, 0.08);
@@ -173,6 +179,12 @@ legend { font-size: var(--text-sm); font-weight: 600; margin-bottom: var(--space
 .tile.tone-dark { background: var(--frame-2); color: var(--on-frame); --art-fill: var(--frame-2); --art-line: var(--art-line-dark); }
 .tile.tone-cream { background: var(--cream); color: var(--cream-ink); --art-fill: var(--cream); --art-line: var(--cream-ink); }
 /* People and Role requests share one shade, apart from the request work above them */
+.tile.tone-sand { background: var(--tile-sand); color: var(--tile-sand-ink); --art-fill: var(--tile-sand); --art-line: var(--tile-line); --accent: var(--tile-accent); }
+.tile.tone-sage { background: var(--tile-sage); color: var(--tile-sage-ink); --art-fill: var(--tile-sage); --art-line: var(--tile-line); --accent: var(--tile-accent); }
+.tone-sand .tile-text { color: var(--tile-sand-muted); }
+.tone-sage .tile-text { color: var(--tile-sage-muted); }
+.tone-sand .tile-fig { color: var(--wait-ink); }
+.tone-sage .tile-fig { color: var(--tile-sage-ink); }
 .tile.tone-people { background: var(--people-tile); color: var(--people-ink); --art-fill: var(--people-tile); --art-line: var(--people-ink); }
 .tile .brackets { position: absolute; inset: 12px; z-index: -1; pointer-events: none; opacity: 0.5; --bl: 18px; --bw: 1.5px;
   background:
@@ -229,6 +241,22 @@ body[data-view="home"] main { padding-bottom: var(--space-2xl); }
  * its value as text and the figures sit in a real table). */
 .dash-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-sm); margin: 0 0 var(--space-lg); }
 .dash-filters select { width: 100%; min-width: 0; }
+/* tick-box filters (D-101): a short button that opens a list of tick boxes */
+.pick { position: relative; min-width: 0; }
+.pick summary { display: grid; gap: var(--space-3xs); list-style: none; cursor: pointer; min-width: 0; }
+.pick summary::-webkit-details-marker { display: none; }
+.pick-label { font-size: var(--text-sm); font-weight: 600; color: var(--ink); }
+.pick-value { position: relative; display: block; min-height: 44px; padding: 0 calc(var(--space-sm) + 22px) 0 var(--space-sm); border: var(--rule-hair) solid var(--ink-muted); border-radius: var(--radius-input); background: var(--surface); color: var(--ink); font-size: var(--text-md); line-height: 42px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
+.pick-value::after { content: ""; position: absolute; right: var(--space-sm); top: 50%; width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-70%) rotate(45deg); transition: transform var(--dur-base) var(--ease-out); }
+.pick[open] .pick-value::after { transform: translateY(-30%) rotate(-135deg); }
+.pick summary:hover .pick-value { border-color: var(--ink); }
+.pick summary { border-radius: var(--radius-input); }
+.pick summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+.pick-list { position: absolute; z-index: 12; left: 0; right: 0; top: calc(100% + var(--space-2xs)); display: grid; gap: 0; max-height: min(20rem, 60vh); overflow: auto; margin: 0; padding: var(--space-2xs); border-radius: var(--radius-input); background: var(--surface); box-shadow: var(--shadow-lift); animation: rise 220ms var(--ease-out) both; }
+.pick-row { display: flex; align-items: center; gap: var(--space-xs); min-height: 44px; padding: 0 var(--space-xs); border-radius: calc(var(--radius-input) - 4px); cursor: pointer; font-size: var(--text-sm); color: var(--ink); }
+.pick-row:hover { background: var(--tint-blue); }
+.pick-row input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--dpwh-navy); }
+.pick-all { border-bottom: var(--rule-hair) solid var(--border); border-radius: 0; margin-bottom: var(--space-3xs); font-weight: 600; }
 .dash-hint { color: var(--ink-muted); font-size: var(--text-sm); margin: 0 0 var(--space-md); }
 #dash-figures { transition: opacity var(--dur-base) var(--ease-out); }
 #dash-figures.updating { opacity: 0.5; }
@@ -566,6 +594,10 @@ th.num .sorter { flex-direction: row-reverse; }
  * page, in front. The page then opens outward from the centre. */
 .loading-screen { position: fixed; left: 0; right: 0; bottom: 0; top: 0; z-index: 20; display: grid; place-items: center; padding: var(--space-lg); background: var(--frame); color: var(--on-frame); animation: fade-in var(--dur-base) var(--ease-out) both; }
 .loading-screen.splash { z-index: 40; }
+/* the page-to-page cover (D-099): up at once, with no fade, above the page's own loaders */
+.loading-screen.arrival { z-index: 30; animation: none; }
+.arriving main, .arriving .dock { visibility: hidden; }
+.loading-screen.carried :is(.scene-pic, .river, .loading-title, .loading-about, .loading-step) { animation: none !important; }
 .splash .mascot { width: 290px; }
 /* leaving (D-078): the dark cover clears while the gear and eagle zoom toward
  * you and fade, and the page opens out of the eagle's window */
@@ -632,38 +664,66 @@ th.num .sorter { flex-direction: row-reverse; }
   .scene-side { justify-self: center; }
 }
 @media (max-height: 520px) and (min-width: 721px) { .loading-screen.with-picture .loading-about { display: none; } }
-/* the water channel (D-096): the water and a small dredger rise together with
- * the real load; the waves roll, bubbles rise and the bucket dips */
-.water-tank { display: block; width: 100%; max-width: 26rem; height: auto; margin-block: var(--space-xs) var(--space-2xs); overflow: visible; animation: rise 420ms var(--ease-out) 340ms both; }
-.wt-bed { fill: var(--water-bed); }
-.compact .wt-bed { fill: var(--dpwh-blue-soft); }
-.wt-rim { fill: none; stroke: var(--on-frame-muted); stroke-width: 3; }
-.compact .wt-rim { stroke: var(--dpwh-blue); }
-.wt-marks path { fill: none; stroke: var(--on-frame-muted); stroke-width: 2.5; stroke-linecap: round; opacity: 0.7; }
-.compact .wt-marks path { stroke: var(--dpwh-blue); }
-.wt-back { fill: var(--water-back); }
-.wt-front { fill: var(--water-front); }
-.wt-wave { animation: wt-roll 3.2s linear infinite; }
-.wt-front { animation-duration: 2.2s; animation-direction: reverse; }
-@keyframes wt-roll { from { transform: translateX(0); } to { transform: translateX(-200px); } }
-.wt-bubbles circle { fill: var(--water-bubble); animation: wt-bubble 2.6s ease-in infinite; }
-.wt-bubbles circle:nth-child(2) { animation-delay: 0.7s; }
-.wt-bubbles circle:nth-child(3) { animation-delay: 1.4s; }
-.wt-bubbles circle:nth-child(4) { animation-delay: 2s; }
-@keyframes wt-bubble { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-60px); opacity: 0; } }
-.wt-boat { transform-box: fill-box; transform-origin: 50% 85%; animation: wt-rock 2.4s ease-in-out infinite; }
-@keyframes wt-rock { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-2px) rotate(3deg); } }
-.wt-hull { fill: var(--boat-hull); stroke: var(--boat-line); stroke-width: 1.5; stroke-linejoin: round; }
-.wt-cabin { fill: var(--cream); stroke: var(--boat-line); stroke-width: 1.5; }
-.wt-window { fill: var(--dpwh-navy); }
-.wt-crane, .wt-rope { fill: none; stroke: var(--boat-crane); stroke-width: 2.5; stroke-linecap: round; }
-.compact .wt-crane, .compact .wt-rope { stroke: var(--dpwh-navy); }
-.wt-rope { stroke-width: 1.2; }
-.wt-bucket { fill: var(--boat-line); }
-.wt-arm { transform-box: fill-box; transform-origin: 0% 95%; animation: wt-dig 3s ease-in-out infinite; }
-@keyframes wt-dig { 0%, 100% { transform: rotate(0deg); } 40% { transform: rotate(26deg); } 60% { transform: rotate(26deg); } }
-.ready .wt-boat { animation: wt-bob-done 520ms var(--ease-out) both; }
-@keyframes wt-bob-done { 40% { transform: translateY(-8px); } 70% { transform: translateY(1px); } to { transform: none; } }
+/* the river (D-099, replaces the D-096 water channel): water flows in from the
+ * left bank and fills the channel with the real load; a dredger rides its front.
+ * Flat fills, soft shading and a warm outline, to sit beside Chaste's eagle. */
+.river { display: block; width: 100%; max-width: 34rem; height: auto; margin-block: var(--space-xs) var(--space-2xs); overflow: visible; animation: rise 420ms var(--ease-out) 340ms both; }
+.river :is(.rv-mound, .rv-grass-far, .rv-soil, .rv-rocks ellipse, .rv-pontoon, .rv-house, .rv-cab, .rv-bucket, .rv-lamps rect, .rv-track) { stroke: var(--river-ink); stroke-width: 1.6; stroke-linejoin: round; }
+.rv-mound { fill: var(--river-grass); }
+.rv-grass-far { fill: var(--river-grass-far); }
+.rv-soil { fill: var(--river-soil); }
+.rv-rocks ellipse { fill: var(--river-rock); }
+.rv-rocks-light ellipse { fill: var(--river-rock-light); }
+.rv-leaf-dark circle { fill: var(--river-leaf-dark); stroke: var(--river-ink); stroke-width: 1.4; }
+.rv-leaf circle { fill: var(--river-leaf); }
+.rv-leaf-light circle { fill: var(--river-leaf-light); }
+.rv-bush { transform-box: view-box; animation: rv-sway 5.2s var(--ease-in-out) infinite; }
+.rv-bush.b2, .rv-bush.b4 { animation-duration: 6.4s; animation-delay: -1.8s; }
+.rv-bush.b3, .rv-bush.b5 { animation-delay: -3.1s; }
+@keyframes rv-sway { 0%, 100% { transform: rotate(-1.4deg); } 50% { transform: rotate(1.4deg); } }
+.rv-bed { fill: var(--river-bed); }
+.rv-bed-wave { fill: var(--river-bed-wave); }
+.rv-water-top { stop-color: var(--water-front); }
+.rv-water-deep { stop-color: var(--water-back); }
+.rv-swell { fill: var(--river-swell); }
+.rv-front { fill: var(--river-front); }
+.rv-glints path { fill: none; stroke: var(--river-glint); stroke-width: 2.2; stroke-linecap: round; }
+.rv-flow { animation: rv-flow 6s linear infinite; }
+.rv-flow-fast { animation: rv-flow 4s linear infinite; }
+.rv-flow-slow { animation: rv-flow 11s linear infinite; }
+@keyframes rv-flow { from { transform: translateX(-120px); } to { transform: translateX(0); } }
+.rv-rim { fill: none; stroke: var(--boat-crane); stroke-width: 3; }
+.rv-pontoon { fill: var(--river-pontoon); }
+.rv-pontoon-shade { fill: var(--river-pontoon-dark); }
+.rv-tyre { fill: var(--river-tyre); stroke: var(--river-ink); stroke-width: 1.2; }
+.rv-track { fill: var(--river-tyre); }
+.rv-track-dots { fill: none; stroke: var(--river-rock); stroke-width: 2; stroke-dasharray: 2 4; stroke-linecap: round; }
+.rv-deck { fill: none; stroke: var(--river-deck); stroke-width: 2.4; stroke-linecap: round; }
+.rv-house { fill: var(--boat-hull); }
+.rv-house-shade { fill: var(--boat-hull-dark); }
+.rv-cab { fill: var(--river-cab); }
+.rv-glass { fill: var(--river-glass); }
+.rv-lamps path { fill: none; stroke: var(--river-ink); stroke-width: 2; stroke-linecap: round; }
+.rv-lamps rect { fill: var(--boat-hull); }
+.rv-rail { fill: none; stroke: var(--boat-hull); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rv-boom { fill: none; stroke: var(--river-ink); stroke-width: 9; stroke-linecap: round; }
+.rv-boom-line { fill: none; stroke: var(--boat-hull); stroke-width: 6; stroke-linecap: round; }
+.rv-bucket { fill: var(--river-bucket); }
+.rv-teeth { fill: none; stroke: var(--river-ink); stroke-width: 2; stroke-linecap: round; }
+.rv-wake { fill: none; stroke: var(--river-glint); stroke-width: 2.4; stroke-linecap: round; animation: rv-wake 1.6s var(--ease-in-out) infinite alternate; }
+@keyframes rv-wake { from { transform: translateX(-3px); opacity: 0.55; } to { transform: translateX(3px); opacity: 1; } }
+/* the boat bobs and rocks gently; the arm digs and lifts; rings spread from the bucket */
+.rv-boat { transform-box: view-box; animation: rv-bob 3.4s var(--ease-in-out) infinite; }
+@keyframes rv-bob { 0%, 100% { transform: translateY(0) rotate(-1.2deg); } 50% { transform: translateY(-2.5px) rotate(1.2deg); } }
+.rv-arm { transform-box: view-box; animation: rv-dig 4.2s var(--ease-in-out) infinite; }
+.rv-stick-g { transform-box: view-box; animation: rv-curl 4.2s var(--ease-in-out) infinite; }
+@keyframes rv-dig { 0%, 100% { transform: rotate(-6deg); } 45%, 60% { transform: rotate(5deg); } }
+@keyframes rv-curl { 0%, 100% { transform: rotate(-8deg); } 45%, 60% { transform: rotate(6deg); } }
+.rv-ripples ellipse { fill: none; stroke: var(--river-glint); stroke-width: 1.4; transform-box: fill-box; transform-origin: center; animation: rv-ring 2.1s var(--ease-out) infinite; }
+.rv-ripples .r2 { animation-delay: 1.05s; }
+@keyframes rv-ring { from { transform: scale(0.4); opacity: 0.9; } to { transform: scale(2.4); opacity: 0; } }
+.ready .rv-boat { animation: rv-hop 620ms var(--ease-out) both; }
+@keyframes rv-hop { 40% { transform: translateY(-9px) rotate(-2deg); } 75% { transform: translateY(1px); } to { transform: none; } }
 .scene-pic img { display: block; width: 100%; height: auto; }
 .scene-pic.framed img { border-radius: var(--radius-window, 24px); box-shadow: 0 18px 40px -22px var(--shadow-picture); }
 .sp-move { transform-origin: 50% 100%; }
@@ -701,9 +761,9 @@ th.num .sorter { flex-direction: row-reverse; }
   /* the pictures (D-095) stay still and only fade in; the water still rises
    * smoothly (D-096), but the waves, bubbles, boat and bucket stay still */
   .scene-pic .sp-move, .ready .scene-pic .sp-move { animation: none !important; }
-  .wt-wave, .wt-boat, .ready .wt-boat, .wt-arm { animation: none !important; }
-  .wt-bubbles { display: none; }
-  .loading-about, .water-tank { animation: fade-in 400ms var(--ease-out) both !important; }
+  .river :is(.rv-bush, .rv-flow, .rv-flow-fast, .rv-flow-slow, .rv-wake, .rv-boat, .rv-arm, .rv-stick-g), .ready .rv-boat { animation: none !important; }
+  .rv-ripples { display: none; }
+  .loading-about, .river { animation: fade-in 400ms var(--ease-out) both !important; }
   .scene-pic::after { animation: none !important; opacity: 0; }
   .scene-pic { animation: fade-in 400ms var(--ease-out) both !important; }
   .mascot, .loading-title, .loading-step { animation: fade-in 400ms var(--ease-out) both !important; }
@@ -875,4 +935,18 @@ form.fields.wide .notice { max-width: none; }
    * word under the icon, so all seven fit; the words stay for screen readers */
   .dock .nav:has(> li[data-admin-only]:not([hidden])) a:not([aria-current="page"]) span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .dock .nav:has(> li[data-admin-only]:not([hidden])) a:not([aria-current="page"]) { min-width: 44px; }
+}
+/* The whole front page fits on one screen on a computer (Chaste, 2026-12-13, D-099):
+ * the window is exactly the screen's height, the two rows of tiles share what is
+ * left, and the drawings and spacing shrink with the screen's height. */
+@media (min-width: 48rem) and (min-height: 30rem) {
+  body[data-view="home"] main.window { height: calc(100dvh - 88px); min-height: 0; overflow-y: auto; padding-block: clamp(var(--space-md), 3vh, var(--space-xl)); }
+  [data-page="home"] .page-head { margin-bottom: clamp(var(--space-sm), 2vh, var(--space-lg)); }
+  #home-title { font-size: clamp(1.5rem, 1rem + 1.6vh, 2.125rem); }
+  body[data-view="home"] main > .container, [data-page="home"]:not([hidden]), #home-body { min-height: 0; }
+  #home-body > .tiles { min-height: 0; grid-auto-rows: minmax(0, 1fr); gap: clamp(var(--space-sm), 1.6vh, var(--space-md)); }
+  #home-body .tile { min-height: 0; grid-template-rows: auto minmax(0, 1fr) auto; padding: clamp(var(--space-md), 2.4vh, var(--space-lg)); gap: clamp(var(--space-2xs), 1vh, var(--space-sm)); }
+  /* the drawing takes whatever height the tile has left */
+  #home-body .tile .art { width: 100%; height: 100%; max-height: 16rem; min-height: 0; }
+  #home-body .tile-text { font-size: clamp(0.875rem, 0.7rem + 0.5vh, 1rem); }
 }
