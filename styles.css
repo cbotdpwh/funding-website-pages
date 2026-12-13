@@ -25,7 +25,10 @@
   --tint-blue: #DCE9F5; --tint-mint: #D9ECDF; --tint-peach: #F7E0CD; --tint-lavender: #E5E0F5; --tint-rose: #F4DADA;
   /* D-069 frame: a charcoal outer frame (not pure black, DESIGN.md 1.3), cream and dark cards, one orange line accent */
   --frame: #1E2428; --frame-2: #262E33; --frame-line: #3A444B; --on-frame: #F3EFE7; --on-frame-muted: #B9C1C6;
-  --cream: #F1E9D8; --cream-ink: #2A3136; --cream-muted: #5A5446; --accent: #E08A4F; --art-line-dark: #E9E2D4;
+  --cream: #F1E9D8; --cream-ink: #2A3136; --cream-muted: #5A5446;
+  /* the eagle's loading scenes (mascot art only, like his hat) */
+  --mp-paper: #FBF7EF; --mp-soft: #BDB4A3; --mp-white: #FFFFFF; --mp-board: #9A6B43; --mp-metal: #8A979F; --mp-good: #3F8F63; --mp-bad: #C25450; --mp-row: #D3E3F2; --mp-glass: rgba(255, 255, 255, 0.45);
+  --people-tile: #A9C7E3; --people-ink: #1C2A36; --people-muted: #2F4659; --accent: #E08A4F; --art-line-dark: #E9E2D4;
   --track: #ECEFF1; --thead: #F6F2EA;
   --frame-hover: rgba(255, 255, 255, 0.07); --skeleton-dark: rgba(255, 255, 255, 0.08); --skeleton-cream: rgba(42, 49, 54, 0.08);
   /* D-080 dashboard: meter tracks and row rules on the dark and cream cards */
@@ -167,6 +170,8 @@ legend { font-size: var(--text-sm); font-weight: 600; margin-bottom: var(--space
 .tile:hover { box-shadow: var(--shadow-lift); }
 .tile.tone-dark { background: var(--frame-2); color: var(--on-frame); --art-fill: var(--frame-2); --art-line: var(--art-line-dark); }
 .tile.tone-cream { background: var(--cream); color: var(--cream-ink); --art-fill: var(--cream); --art-line: var(--cream-ink); }
+/* People and Role requests share one shade, apart from the request work above them */
+.tile.tone-people { background: var(--people-tile); color: var(--people-ink); --art-fill: var(--people-tile); --art-line: var(--people-ink); }
 .tile .brackets { position: absolute; inset: 12px; z-index: -1; pointer-events: none; opacity: 0.5; --bl: 18px; --bw: 1.5px;
   background:
     linear-gradient(currentColor, currentColor) top left / var(--bl) var(--bw), linear-gradient(currentColor, currentColor) top left / var(--bw) var(--bl),
@@ -191,6 +196,8 @@ legend { font-size: var(--text-sm); font-weight: 600; margin-bottom: var(--space
 .tone-cream .tile-text { color: var(--cream-muted); }
 .tone-dark .tile-fig { color: var(--pastel-peach); }
 .tone-cream .tile-fig { color: var(--wait-ink); }
+.tone-people .tile-text { color: var(--people-muted); }
+.tone-people .tile-fig { color: var(--people-ink); }
 .home-more { color: var(--ink-muted); font-size: var(--text-sm); }
 /* the front page has its own big buttons, so the floating menu is hidden there (D-072) */
 body[data-view="home"] .dock { display: none; }
@@ -603,17 +610,83 @@ th.num .sorter { flex-direction: row-reverse; }
 .mascot .ml-hop { transform-box: view-box; transform-origin: 640px 1100px; }
 .ready .ml-hop { animation: ml-hop 520ms var(--ease-out) both; }
 @keyframes ml-hop { 0% { transform: none; } 40% { transform: translateY(-80px) scale(1.04); } 70% { transform: translateY(6px) scale(0.99); } 100% { transform: none; } }
+/* His scene for each front-page panel (Chaste, 2026-12-13): drawn in front of him at
+ * his window sill, in the mascot's flat style. It rises in once he has peeked up. */
+.mascot .ml-prop { transform-box: view-box; transform-origin: 640px 980px; animation: mp-in 520ms var(--ease-out) 650ms both; }
+@keyframes mp-in { from { opacity: 0; transform: translateY(70px) scale(0.92); } to { opacity: 1; transform: none; } }
+/* only the moving parts turn and scale around themselves; the wrapper keeps its drawing coordinates */
+.mp-bar, .mp-lens, .mp-give, .mp-show, .mp-think, .mp-yes, .mp-no, .mp-scan { transform-box: fill-box; }
+.mp-paper, .mp-sheet { fill: var(--mp-paper); stroke: var(--cream-ink); stroke-width: 10; stroke-linejoin: round; }
+.mp-fold { fill: none; stroke: var(--cream-ink); stroke-width: 10; stroke-linejoin: round; }
+.mp-soft { stroke: var(--mp-soft); stroke-width: 14; stroke-linecap: round; }
+.mp-ink-line { stroke: var(--cream-ink); stroke-width: 8; stroke-linecap: round; }
+.mp-bar { fill: var(--pastel-blue); stroke: var(--cream-ink); stroke-width: 8; transform-origin: 50% 100%; }
+.mp-bar.mp-hot { fill: var(--accent); }
+.mp-bar1 { animation: mp-bar1 4.4s var(--ease-in-out) 1.2s infinite both; }
+.mp-bar2 { animation: mp-bar2 4.4s var(--ease-in-out) 1.2s infinite both; }
+.mp-bar3 { animation: mp-bar3 4.4s var(--ease-in-out) 1.2s infinite both; }
+.mp-bar4 { animation: mp-bar4 4.4s var(--ease-in-out) 1.2s infinite both; }
+@keyframes mp-bar1 { 0%, 30% { transform: scaleY(0.75); } 45%, 85% { transform: scaleY(0.3); } 100% { transform: scaleY(0.75); } }
+@keyframes mp-bar2 { 0%, 30% { transform: scaleY(0.3); } 45%, 85% { transform: scaleY(0.5); } 100% { transform: scaleY(0.3); } }
+@keyframes mp-bar3 { 0%, 30% { transform: scaleY(1); } 45%, 85% { transform: scaleY(0.75); } 100% { transform: scaleY(1); } }
+@keyframes mp-bar4 { 0%, 30% { transform: scaleY(0.5); } 45%, 85% { transform: scaleY(1); } 100% { transform: scaleY(0.5); } }
+.mp-glass { fill: var(--mp-glass); stroke: var(--cream-ink); stroke-width: 14; }
+.mp-handle { stroke: var(--cream-ink); stroke-width: 22; stroke-linecap: round; }
+.mp-lens { animation: mp-lens 4.4s var(--ease-in-out) 1.2s infinite both; }
+@keyframes mp-lens { 0% { transform: translate(0, 0); } 30% { transform: translate(170px, -10px); } 50% { transform: translate(80px, 30px); } 85% { transform: translate(-10px, 0); } 100% { transform: translate(0, 0); } }
+.scene-dashboard .ml-figure, .scene-roles .ml-figure { animation: ml-ponder 4.4s ease-in-out 1.2s infinite; }
+@keyframes ml-ponder { 0%, 100% { transform: rotate(0deg); } 25% { transform: rotate(-3.5deg); } 50% { transform: rotate(0deg); } 75% { transform: rotate(3.5deg); } }
+.mp-give { transform-origin: 50% 100%; animation: mp-give 2.6s var(--ease-in-out) 1.2s infinite alternate both; }
+@keyframes mp-give { from { transform: translateY(24px) rotate(-4deg) scale(0.95); } to { transform: translateY(-36px) rotate(2deg) scale(1.06); } }
+.mp-tab { fill: var(--accent); }
+.mp-badge { fill: var(--accent); stroke: var(--cream-ink); stroke-width: 10; }
+.mp-arrow { fill: none; stroke: var(--mp-white); stroke-width: 16; stroke-linecap: round; stroke-linejoin: round; }
+.mp-show { transform-origin: 50% 100%; animation: mp-show 3s ease-in-out 1.2s infinite alternate both; }
+@keyframes mp-show { from { transform: rotate(-3deg); } to { transform: rotate(3deg) translateY(-14px); } }
+.mp-board { fill: var(--mp-board); stroke: var(--cream-ink); stroke-width: 10; }
+.mp-clip { fill: var(--mp-metal); stroke: var(--cream-ink); stroke-width: 10; }
+.mp-box { fill: var(--mp-white); stroke: var(--cream-ink); stroke-width: 8; }
+.mp-tick { fill: none; stroke: var(--mp-good); stroke-width: 14; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 1; stroke-dashoffset: 1; }
+.mp-tick1 { animation: mp-tick1 4.5s ease-out 1.2s infinite both; }
+.mp-tick2 { animation: mp-tick2 4.5s ease-out 1.2s infinite both; }
+.mp-tick3 { animation: mp-tick3 4.5s ease-out 1.2s infinite both; }
+@keyframes mp-tick1 { 0% { stroke-dashoffset: 1; opacity: 1; } 12%, 88% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes mp-tick2 { 0%, 25% { stroke-dashoffset: 1; opacity: 1; } 37%, 88% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes mp-tick3 { 0%, 50% { stroke-dashoffset: 1; opacity: 1; } 62%, 88% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+.mp-row-hi { fill: var(--mp-row); }
+.mp-point { fill: var(--accent); }
+.mp-scan { animation: mp-scan 4.8s var(--ease-in-out) 1.2s infinite both; }
+@keyframes mp-scan { 0%, 16% { transform: translateY(0); } 25%, 41% { transform: translateY(60px); } 50%, 66% { transform: translateY(120px); } 75%, 91% { transform: translateY(180px); } 100% { transform: translateY(0); } }
+.mp-face0 { fill: var(--pastel-peach); stroke: var(--cream-ink); stroke-width: 6; }
+.mp-face1 { fill: var(--pastel-blue); stroke: var(--cream-ink); stroke-width: 6; }
+.mp-cloud { fill: var(--mp-white); stroke: var(--cream-ink); stroke-width: 10; }
+.mp-q { font: 700 132px/1 var(--font-body, Inter, system-ui, sans-serif); fill: var(--cream-ink); }
+.mp-think { transform-origin: 50% 100%; animation: mp-float 2.2s ease-in-out 1.2s infinite alternate both; }
+@keyframes mp-float { from { transform: translateY(0); } to { transform: translateY(-18px); } }
+.mp-good { fill: var(--mp-good); stroke: var(--cream-ink); stroke-width: 10; }
+.mp-bad { fill: var(--mp-bad); stroke: var(--cream-ink); stroke-width: 10; }
+.mp-mark { fill: none; stroke: var(--mp-white); stroke-width: 20; stroke-linecap: round; stroke-linejoin: round; }
+.mp-yes, .mp-no { transform-origin: 50% 50%; }
+.mp-yes { animation: mp-weigh 4.4s ease-in-out 1.2s infinite both; }
+.mp-no { animation: mp-weigh 4.4s ease-in-out 3.4s infinite both; }
+@keyframes mp-weigh { 0%, 45% { transform: scale(1.14); opacity: 1; } 55%, 100% { transform: scale(0.9); opacity: 0.55; } }
 .open-from-centre { animation: open-centre 950ms var(--ease-in-out) both; }
 @keyframes open-centre { from { clip-path: circle(var(--r0, 48px) at var(--ox, 50%) var(--oy, 40%)); } to { clip-path: circle(var(--or, 150vmax) at var(--ox, 50%) var(--oy, 40%)); } }
 .list-region { position: relative; min-height: 12rem; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ml-fade-away { from { opacity: 1; } to { opacity: 0; } }
+@keyframes mp-weigh-still { 0% { opacity: 1; } 50%, 100% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) {
   /* D-079: when a computer asks for less motion, the loader (marked keep-motion)
    * keeps a calm version, as Hallmark allows for a loader: the gear turns, the
    * blue rises smoothly, the outline breathes and the eagle blinks. Nothing
    * slides, hops or zooms, and the loader simply fades away into the page. */
   .mascot .ml-figure, .mascot .ml-peek, .mascot .ml-hop, .ready .ml-cog { animation: none !important; }
+  /* his scene stays still; only fades remain: the ticks are drawn and the check or X take turns */
+  .mascot .ml-prop, .mp-bar, .mp-lens, .mp-give, .mp-show, .mp-think, .mp-scan { animation: none !important; }
+  .mp-bar1 { transform: scaleY(0.3); } .mp-bar2 { transform: scaleY(0.5); } .mp-bar3 { transform: scaleY(0.75); }
+  .mp-yes { animation: mp-weigh-still 4.4s steps(1, end) 1.2s infinite both !important; }
+  .mp-no { animation: mp-weigh-still 4.4s steps(1, end) 3.4s infinite both !important; }
   .mascot, .loading-title, .loading-step { animation: fade-in 400ms var(--ease-out) both !important; }
   .loading-screen.leaving { animation: ml-fade-away 320ms var(--ease-out) both !important; }
   .loading-screen.leaving .loading-inner { animation: none !important; }
@@ -712,9 +785,38 @@ form.fields > *, .sub-fields > *, .place-grid > * { min-width: 0; }
 .eq-add input { width: auto; }
 form.fields.wide .notice { max-width: none; }
 .fund-block > .notice { max-width: 40rem; }
-/* five doors for admins and the owner (D-089 order): three then two, one row only on very wide screens */
-@media (min-width: 48rem) { .tiles.n5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (min-width: 100rem) { .tiles.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+/* five doors for admins and the owner (D-089 order): three on top, then People and Role requests (D-094) */
+/* Front page rows (Chaste, 2026-12-13): the three request tiles across the top; for admins,
+ * People and Role requests share the bottom row half and half. Phones held sideways get the
+ * same rows; phones held upright stack the tiles. */
+@media (min-width: 48rem), (orientation: landscape) and (min-width: 34rem) {
+  .tiles.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tiles.n5 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .tiles.n5 > .tile { grid-column: span 2; }
+  .tiles.n5 > .tile:nth-child(n+4) { grid-column: span 3; }
+}
+
+/* A phone held sideways (Chaste, 2026-12-13): the front page keeps its 3 + 2 rows,
+ * so the tiles get shorter, with smaller drawings and text, and the page scrolls. */
+@media (orientation: landscape) and (max-height: 32rem) {
+  .tile { min-height: 0; padding: var(--space-lg) var(--space-lg) var(--space-md); gap: var(--space-xs); grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; }
+  .tile .kpi-no, .tile .art, .tile .tile-foot { grid-column: auto; grid-row: auto; }
+  .tile .art, #home-body .tile .art { width: min(100%, 7rem); max-height: 3.75rem; margin-top: 0; }
+  #home-body .tile-title { font-size: var(--text-lg); }
+  #home-body .tile-text { font-size: var(--text-sm); }
+  [data-page="home"] .page-head { margin-bottom: var(--space-md); }
+}
+@media (orientation: landscape) and (max-height: 32rem) and (max-width: 47.99rem) {
+  #home-body .tile-title { font-size: var(--text-md); }
+  .tile-title::after { margin-left: var(--space-2xs); }
+}
+
+/* Held upright, a phone stacks the tiles; a small tip offers the sideways view (Chaste, 2026-12-13). */
+.rotate-tip { display: none; align-items: center; gap: var(--space-sm); margin: 0 0 var(--space-md); padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md); border-radius: var(--radius-card); background: var(--surface-alt); color: var(--ink-muted); font-size: var(--text-sm); }
+.rotate-tip .icon { flex: none; width: 20px; height: 20px; color: var(--ink); }
+.rotate-tip span { flex: 1; }
+.rotate-tip .btn { flex: none; }
+@media (orientation: portrait) and (max-width: 47.99rem) and (pointer: coarse) { .rotate-tip:not([hidden]) { display: flex; } }
 /* lines the AI was not sure of (handwritten figures, D-093) */
 .line-row.check { border-color: var(--pastel-peach-line); background: var(--tint-peach); border-radius: var(--radius-panel); }
 .line-row .line-note { grid-column: 1 / -1; margin: 0; font-size: var(--text-sm); color: var(--wait-ink); }

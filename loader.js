@@ -60,6 +60,56 @@
     '</g></g></g></g></g></g>' +
     '</svg>';
 
+  // What he is doing while a page loads (Chaste, 2026-12-13): each front-page
+  // panel has its own little scene, drawn in front of him at his window sill.
+  // Flat shapes in the mascot's own style; the motion lives in styles.css
+  // (classes mp-*), with a still version when the computer asks for less motion.
+  var SCENES = {
+    // Dashboard: sorting the bars of a chart, a magnifying glass going over the figures
+    dashboard:
+      '<rect class="mp-paper" x="420" y="840" width="440" height="270" rx="30"/>' +
+      '<line class="mp-ink-line" x1="470" y1="1062" x2="810" y2="1062"/>' +
+      [491, 571, 651, 731].map(function (x, i) {
+        return '<rect class="mp-bar mp-bar' + (i + 1) + (i === 3 ? ' mp-hot' : '') + '" x="' + x + '" y="902" width="58" height="160" rx="10"/>';
+      }).join('') +
+      '<g class="mp-lens"><circle class="mp-glass" cx="560" cy="905" r="56"/><line class="mp-handle" x1="600" y1="945" x2="652" y2="997"/></g>',
+    // Upload requests: handing over a request letter
+    upload:
+      '<g class="mp-give">' +
+      '<path class="mp-paper" d="M500 820 H730 L790 880 V1140 H500 Z"/>' +
+      '<path class="mp-fold" d="M730 820 V880 H790"/>' +
+      '<rect class="mp-tab" x="530" y="860" width="150" height="40" rx="12"/>' +
+      [940, 990, 1040, 1090].map(function (y, i) { return '<line class="mp-soft" x1="532" y1="' + y + '" x2="' + (i === 3 ? 660 : 758) + '" y2="' + y + '"/>'; }).join('') +
+      '<circle class="mp-badge" cx="780" cy="1120" r="62"/><path class="mp-arrow" d="M780 1150 V1086 M752 1112 L780 1084 L808 1112"/>' +
+      '</g>',
+    // Update requests: showing a checklist, ticking it item by item
+    update:
+      '<g class="mp-show">' +
+      '<rect class="mp-board" x="465" y="815" width="350" height="340" rx="28"/>' +
+      '<rect class="mp-sheet" x="492" y="858" width="296" height="272" rx="12"/>' +
+      '<rect class="mp-clip" x="580" y="792" width="120" height="58" rx="18"/>' +
+      [925, 995, 1065].map(function (y, i) {
+        return '<rect class="mp-box" x="522" y="' + (y - 24) + '" width="48" height="48" rx="10"/>' +
+          '<line class="mp-soft" x1="598" y1="' + y + '" x2="' + (i === 2 ? 700 : 756) + '" y2="' + y + '"/>' +
+          '<path class="mp-tick mp-tick' + (i + 1) + '" pathLength="1" d="M532 ' + y + ' L545 ' + (y + 13) + ' L566 ' + (y - 15) + '"/>';
+      }).join('') +
+      '</g>',
+    // People: going down a list of names, one row at a time
+    people:
+      '<rect class="mp-paper" x="450" y="828" width="380" height="304" rx="26"/>' +
+      '<g class="mp-scan"><rect class="mp-row-hi" x="468" y="852" width="344" height="56" rx="14"/><path class="mp-point" d="M440 862 L470 880 L440 898 Z"/></g>' +
+      [880, 940, 1000, 1060].map(function (y, i) {
+        return '<circle class="mp-face mp-face' + (i % 2) + '" cx="508" cy="' + y + '" r="20"/>' +
+          '<line class="mp-soft" x1="546" y1="' + y + '" x2="' + [770, 720, 750, 690][i] + '" y2="' + y + '"/>';
+      }).join(''),
+    // Role requests: a check and an X, and he is thinking about which one to pick
+    roles:
+      '<g class="mp-think"><circle class="mp-cloud" cx="852" cy="430" r="18"/><circle class="mp-cloud" cx="905" cy="365" r="28"/>' +
+      '<circle class="mp-cloud" cx="1015" cy="240" r="100"/><text class="mp-q" x="1015" y="285" text-anchor="middle">?</text></g>' +
+      '<g class="mp-yes"><circle class="mp-good" cx="420" cy="985" r="82"/><path class="mp-mark" d="M378 987 L408 1017 L462 957"/></g>' +
+      '<g class="mp-no"><circle class="mp-bad" cx="860" cy="985" r="82"/><path class="mp-mark" d="M824 949 L896 1021 M896 949 L824 1021"/></g>'
+  };
+
   // Loaders still working, and the welcome screen (splash) if it is up.
   // While the splash is up, other loaders stay hidden behind it, and the
   // splash waits for them to finish before it opens the page.
@@ -103,7 +153,11 @@
     bar.setAttribute('aria-valuemax', '100');
     bar.setAttribute('aria-valuenow', '0');
     made++;
-    inner.innerHTML = FIGURE.replace(/(id="|url\(#)(ml-gear|ml-inside)/g, function (m, pre, name) { return pre + name + '-' + made; });
+    var scene = opts.scene && SCENES[opts.scene] ? opts.scene : '';
+    var figure = scene ? FIGURE.replace('<svg class="mascot"', '<svg class="mascot scene-' + scene + '"')
+      .replace(/<\/svg>$/, '<g class="ml-prop">' + (scene === 'roles' ? SCENES[scene] :
+        '<g transform="translate(640 980) scale(1.12) translate(-640 -980)">' + SCENES[scene] + '</g>') + '</g></svg>') : FIGURE;
+    inner.innerHTML = figure.replace(/(id="|url\(#)(ml-gear|ml-inside)/g, function (m, pre, name) { return pre + name + '-' + made; });
     var title = document.createElement('p');
     title.className = 'loading-title';
     title.textContent = label;
