@@ -30,10 +30,11 @@
     },
     // Dashboard filters (D-080), also in the web address: fund source, region, purpose, equipment.
     dash: {
-      fs: /^(\d{1,3}|all)$/.test(q.get('fs') || '') ? q.get('fs') : '',
-      rg: /^[A-Za-z0-9 -]{1,20}$/.test(q.get('rg') || '') ? q.get('rg') : '',
-      pu: /^\d{1,3}$/.test(q.get('dpu') || '') ? q.get('dpu') : '',
-      eq: /^\d{1,6}$/.test(q.get('eq') || '') ? q.get('eq') : ''
+      // each may hold several ticked values joined by commas (D-101)
+      fs: /^(all|\d{1,3}(,\d{1,3}){0,29})$/.test(q.get('fs') || '') ? q.get('fs') : '',
+      rg: /^[A-Za-z0-9 -]{1,20}(,[A-Za-z0-9 -]{1,20}){0,29}$/.test(q.get('rg') || '') ? q.get('rg') : '',
+      pu: /^\d{1,3}(,\d{1,3}){0,29}$/.test(q.get('dpu') || '') ? q.get('dpu') : '',
+      eq: /^\d{1,6}(,\d{1,6}){0,99}$/.test(q.get('eq') || '') ? q.get('eq') : ''
     },
     clientId: ''
   };
@@ -783,7 +784,8 @@
     var tiles = homeTiles(s);
     var grid = el('nav', { 'class': 'tiles n' + tiles.length + (animate ? '' : ' calm'), 'aria-label': 'What you can do' });
     tiles.forEach(function (t, i) {
-      var tone = t.people ? 'people' : i % 2 ? 'cream' : 'dark';
+      // two warm shades taken from Chaste's eagle pictures (D-099): sand for the request work, sage for the account work
+      var tone = t.people ? 'sage' : 'sand';
       var a = el('a', { 'class': 'tile tone-' + tone, href: url(t.page) });
       a.style.setProperty('--n', String(i));
       a.appendChild(el('span', { 'class': 'brackets', 'aria-hidden': 'true' }));
@@ -863,48 +865,99 @@
   // its default there; drop it from the address too so the page and link agree.
   function syncDash(f) {
     if (!f) return;
-    var drop = {};
-    if (BOOT.dash.fs && String(BOOT.dash.fs) !== String(f.fs)) drop.fs = '';
-    if (BOOT.dash.rg && String(BOOT.dash.rg) !== String(f.rg || '')) drop.rg = '';
-    if (BOOT.dash.pu && String(BOOT.dash.pu) !== String(f.pu)) drop.pu = '';
-    if (BOOT.dash.eq && String(BOOT.dash.eq) !== String(f.eq)) drop.eq = '';
+    var drop = {}, val = function (v) { return v === null || v === undefined ? '' : String(v); };
+    // keep what the server really used (unknown or repeated ticks fall away)
+    if (BOOT.dash.fs && String(BOOT.dash.fs) !== val(f.fs)) drop.fs = val(f.fs);
+    if (BOOT.dash.rg && String(BOOT.dash.rg) !== val(f.rg)) drop.rg = val(f.rg);
+    if (BOOT.dash.pu && String(BOOT.dash.pu) !== val(f.pu)) drop.pu = val(f.pu);
+    if (BOOT.dash.eq && String(BOOT.dash.eq) !== val(f.eq)) drop.eq = val(f.eq);
     if (!Object.keys(drop).length) return;
-    Object.keys(drop).forEach(function (k) { BOOT.dash[k] = ''; });
+    Object.keys(drop).forEach(function (k) { BOOT.dash[k] = drop[k]; });
     try { history.replaceState(null, '', dashUrl()); } catch (e) {}
   }
   function dashCall() { return isDefaultDash() ? call('dashboard') : call('dashboard', dashArgs()); }
 
-  // The filter menus are drawn once and kept, so picking one never loses your place.
+  // The filters are drawn once and kept, so picking one never loses your place.
+  // Each is a short button that opens a list of tick boxes (D-101: a year can have
+  // several fund sources, so any filter can take more than one). A tick applies at
+  // once; quick ticks in a row are sent together.
+  var DASH_FILTERS = [
+    { key: 'fs', label: 'Fund source', all: 'All fund sources' },
+    { key: 'rg', label: 'Region', all: 'All regions' },
+    { key: 'pu', label: 'Purpose', all: 'All purposes' },
+    { key: 'eq', label: 'Equipment', all: 'All equipment' }];
   function dashFilters(data) {
     var body = $('#dash-body');
     var form = $('form.dash-filters', body);
+    var o = data.options || { sources: [], regions: [], purposes: [], equipment: [] }, fl = data.filters || {};
+    var lists = {
+      fs: o.sources.map(function (x) { return [String(x.id), x.name]; }),
+      rg: o.regions.map(function (x) { return [x, regionLabel(x)]; }),
+      pu: o.purposes.map(function (x) { return [String(x.id), x.name]; }),
+      eq: o.equipment.map(function (x) { return [String(x.id), x.name]; })
+    };
     if (!form) {
       form = el('form', { 'class': 'dash-filters', 'aria-label': 'Filter the dashboard' });
-      [['d-fs', 'Fund source', 'fs'], ['d-rg', 'Region', 'rg'], ['d-pu', 'Purpose', 'pu'], ['d-eq', 'Equipment', 'eq']].forEach(function (f) {
-        var w = el('div', { 'class': 'field' });
-        w.appendChild(el('label', { 'for': f[0] }, f[1]));
-        var sel = el('select', { id: f[0], name: f[2] });
-        w.appendChild(sel);
-        form.appendChild(w);
-        sel.addEventListener('change', function () { var over = {}; over[f[2]] = sel.value; setDash(over); });
+      DASH_FILTERS.forEach(function (f) {
+        var d = el('details', { 'class': 'pick', 'data-key': f.key });
+        var sum = el('summary', {});
+        sum.appendChild(el('span', { 'class': 'pick-label' }, f.label));
+        sum.appendChild(el('span', { 'class': 'pick-value' }));
+        d.appendChild(sum);
+        var box = el('fieldset', { 'class': 'pick-list' });
+        box.appendChild(el('legend', { 'class': 'visually-hidden' }, f.label));
+        d.appendChild(box);
+        form.appendChild(d);
+        // only one list open at a time; Escape or a click elsewhere closes it
+        d.addEventListener('toggle', function () { if (d.open) $all('details.pick[open]', form).forEach(function (x) { if (x !== d) x.open = false; }); });
+        d.addEventListener('keydown', function (e) { if (e.key === 'Escape' && d.open) { d.open = false; sum.focus(); } });
       });
+      document.addEventListener('click', function (e) { if (!form.contains(e.target)) $all('details.pick[open]', form).forEach(function (x) { x.open = false; }); });
       form.addEventListener('submit', function (e) { e.preventDefault(); });
+      var wait = null;
+      form.addEventListener('change', function (e) {
+        var t = e.target, d = t.closest('details.pick'); if (!d) return;
+        var key = d.getAttribute('data-key');
+        var boxes = $all('input[data-v]', d), allBox = $('input[data-all]', d);
+        if (t === allBox) boxes.forEach(function (b) { b.checked = false; });
+        var on = boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.getAttribute('data-v'); });
+        allBox.checked = !on.length;
+        paintPick(d, lists[key], on, DASH_FILTERS.filter(function (f) { return f.key === key; })[0]);
+        var over = {}; over[key] = on.length ? on.join(',') : (key === 'fs' ? 'all' : '');
+        clearTimeout(wait);
+        wait = setTimeout(function () { setDash(over); }, 450);
+      });
       body.insertBefore(form, body.firstChild);
     }
-    var o = data.options || { sources: [], regions: [], purposes: [], equipment: [] }, fl = data.filters || {};
-    function fill(id, list, value) {
-      var sel = $('#' + id, form), sig = list.map(function (x) { return x[0] + '=' + x[1]; }).join('|');
-      if (sel.getAttribute('data-sig') !== sig) {
-        sel.textContent = '';
-        list.forEach(function (x) { sel.appendChild(el('option', { value: x[0] }, x[1])); });
-        sel.setAttribute('data-sig', sig);
+    DASH_FILTERS.forEach(function (f) {
+      var d = $('details.pick[data-key="' + f.key + '"]', form), box = $('fieldset', d);
+      var v = fl[f.key], on = v === null || v === undefined || v === '' || v === 'all' ? [] : String(v).split(',');
+      var sig = lists[f.key].map(function (x) { return x[0] + '=' + x[1]; }).join('|');
+      if (box.getAttribute('data-sig') !== sig) {
+        $all('label', box).forEach(function (l) { box.removeChild(l); });
+        var allRow = el('label', { 'class': 'pick-row pick-all' });
+        allRow.appendChild(el('input', { type: 'checkbox', 'data-all': '1' }));
+        allRow.appendChild(el('span', {}, f.all));
+        box.appendChild(allRow);
+        lists[f.key].forEach(function (x) {
+          var row = el('label', { 'class': 'pick-row' });
+          row.appendChild(el('input', { type: 'checkbox', 'data-v': x[0] }));
+          row.appendChild(el('span', {}, x[1]));
+          box.appendChild(row);
+        });
+        box.setAttribute('data-sig', sig);
       }
-      sel.value = value;
-    }
-    fill('d-fs', [['all', 'All fund sources']].concat(o.sources.map(function (x) { return [String(x.id), x.name]; })), String(fl.fs === undefined ? 'all' : fl.fs));
-    fill('d-rg', [['', 'All regions']].concat(o.regions.map(function (x) { return [x, regionLabel(x)]; })), fl.rg || '');
-    fill('d-pu', [['', 'All purposes']].concat(o.purposes.map(function (x) { return [String(x.id), x.name]; })), fl.pu === null || fl.pu === undefined ? '' : String(fl.pu));
-    fill('d-eq', [['', 'All equipment']].concat(o.equipment.map(function (x) { return [String(x.id), x.name]; })), fl.eq === null || fl.eq === undefined ? '' : String(fl.eq));
+      $all('input[data-v]', box).forEach(function (b) { b.checked = on.indexOf(b.getAttribute('data-v')) >= 0; });
+      $('input[data-all]', box).checked = !on.length;
+      paintPick(d, lists[f.key], on, f);
+    });
+  }
+  // the button shows what is ticked: one name, or the first name and how many more
+  function paintPick(d, list, on, f) {
+    var names = list.filter(function (x) { return on.indexOf(x[0]) >= 0; }).map(function (x) { return x[1]; });
+    var text = !names.length ? f.all : names.length === 1 ? names[0] : names[0] + ' and ' + (names.length - 1) + ' more';
+    $('.pick-value', d).textContent = text;
+    $('summary', d).setAttribute('aria-label', f.label + ': ' + (names.length ? names.join(', ') : f.all));
   }
 
   function setDash(over) {
@@ -1021,7 +1074,8 @@
     }
     var kpis = el('div', { 'class': 'kpis' + (staff ? '' : ' two') });
     var fsName = '';
-    (data.options.sources || []).forEach(function (x) { if (String(x.id) === String(data.filters.fs)) fsName = x.name; });
+    var fsOn = String(data.filters.fs === undefined ? 'all' : data.filters.fs).split(',');
+    fsName = (data.options.sources || []).filter(function (x) { return fsOn.indexOf(String(x.id)) >= 0; }).map(function (x) { return x.name; }).join(', ');
     var trend = trendLine(data);
     var reqNote = el('div', { 'class': 'note-group' });
     if (trend) reqNote.appendChild(trend);
@@ -1031,7 +1085,8 @@
       kpis.appendChild(kpiCard(1, 'dark', 'kpi-allot', 'Total allotment',
         hasAllot ? figure('figure', data.allotment, animate, pesoShort, peso(data.allotment)) : el('p', { 'class': 'figure' }, 'No allotment'),
         fsName ? (hasAllot ? fsName : fsName + ' has no allotment in the sheet') : 'All fund sources added up',
-        hasAllot ? pct(data.evaluated, data.allotment) : null, pesoShort(data.evaluated) + ' evaluated so far (' + pct(data.evaluated, data.allotment) + '%)', 'coins'));
+        // the meter counts approved requests only (D-100): one evaluated as rejected does not use the allotment
+        hasAllot ? pct(data.approved || 0, data.allotment) : null, pesoShort(data.approved || 0) + ' approved so far (' + pct(data.approved || 0, data.allotment) + '%)', 'coins'));
       kpis.appendChild(kpiCard(2, 'cream', 'kpi-req', 'Requested funding', figure('figure', data.requested, animate, pesoShort, peso(data.requested)),
         data.totalRequests ? 'Asked in ' + fmt(data.totalRequests) + (data.totalRequests === 1 ? ' request' : ' requests') : 'No requests here yet'));
       kpis.appendChild(kpiCard(3, 'cream', 'kpi-eval', 'Evaluated funding', figure('figure', data.evaluated, animate, pesoShort, peso(data.evaluated)),
@@ -2907,6 +2962,9 @@
       store(sessionStorage, HELLO_KEY, '1');
       splash = FWLoader.splash('Floating Equipment Division');
     }
+    // Came here from a panel, menu item or link: that page's loading screen is already
+    // up (D-099); it is handled like the welcome screen and opens when the page is ready.
+    if (!splash && window.FWLoader && FWLoader.arrival) splash = FWLoader.arrival();
     // Pages that load their own data wait for the fresh session, so they never act on stale rights.
     var waits = ['home', 'users', 'approvals', 'request', 'requests', 'fund', 'new', 'choices'].indexOf(BOOT.page) >= 0;
     // A saved sign-in from this tab is shown at once; the server still checks rights on every call,
