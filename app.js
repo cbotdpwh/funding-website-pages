@@ -8,6 +8,7 @@
   var CLIENT_KEY = 'fw_client_id';
   var HELLO_KEY = 'fw_hello'; // set once the eagle has welcomed this tab
   var FLASH_KEY = 'fw_flash'; // a confirmation to show on the next page (after a save that opens another page)
+  var ROTATE_KEY = 'fw_tip_rotate'; // set once the "turn your phone sideways" tip was dismissed
   var PAGES = ['home', 'dashboard', 'new', 'requests', 'fund', 'signin', 'request', 'approvals', 'users'];
   var q = new URLSearchParams(location.search);
   var BOOT = {
@@ -355,7 +356,7 @@
       COLS.forEach(function (c) { var x = cell(c); x.v.appendChild(el('span')); x.v.style.width = '100%'; tr.appendChild(x.td); });
       $('tbody', table).appendChild(tr);
     }
-    var ld = loaderIn(region, 'Loading role requests');
+    var ld = loaderIn(region, 'Loading role requests', { scene: 'roles' });
     region.appendChild(table);
 
     call('listApprovals', BOOT.status).then(function (res) {
@@ -490,6 +491,7 @@
 
   // The loading screen (web/loader.js): in front of the whole page for a
   // first load, or over one area (compact) when only that area refreshes.
+  // opts.scene picks what the eagle is doing for that page (dashboard, upload, update, people, roles).
   function loaderIn(region, label, opts) {
     var ld = window.FWLoader ? FWLoader.create(label, opts) : { el: el('p', { 'class': 'visually-hidden' }, label), step: function () {}, done: function () { return Promise.resolve(); }, stop: function () {} };
     if (opts && opts.compact) region.insertBefore(ld.el, region.firstChild);
@@ -502,6 +504,7 @@
     inbox: 'M4 13h4l2 3h4l2-3h4M5.5 5h13L21 13v6H3v-6z',
     people: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c.6-3.6 3.3-6 6.5-6s5.9 2.4 6.5 6M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.5c2 .8 3.2 2.8 3.5 5.5',
     check: 'M4 12.5l5 5L20 6.5',
+    rotate: 'M8 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM10 18h2M19 8a5 5 0 0 1 2 4M21 12l-2-1.5M21 12l1-2.3',
     up: 'M12 19V5M6 11l6-6 6 6',
     down: 'M12 5v14M6 13l6 6 6-6',
     flat: 'M5 12h14'
@@ -568,14 +571,20 @@
       s.push({ pts: flat(48, 26, z + 0.5, 10, 6), accent: true });
       return s;
     },
-    // a request letter on a tray with an orange arrow rising from it: uploading a new request (D-091)
+    // a request letter on a tray with an orange arrow rising straight up out of it:
+    // uploading a new request (D-091). The arrow is one solid piece, like a cut-out
+    // with thickness: its front face is the whole arrow outline, with the right
+    // side of the shaft and the right slope of the point showing its depth.
     upload: function () {
       var s = [];
       box(0, 0, 0, 60, 44, 3).forEach(function (f) { s.push({ pts: f }); });
       s.push({ pts: flat(7, 6, 3, 46, 32) });
       [12, 18, 24, 30].forEach(function (y, i) { s.push(line([13, y, 3], [i === 3 ? 30 : 46, y, 3])); });
-      box(28, 18, 3, 6, 6, 20).forEach(function (f) { s.push({ pts: f, accent: true }); });
-      s.push({ pts: [[22, 24, 23], [40, 24, 23], [31, 24, 35]], accent: true });
+      var cx = 30, y0 = 20, y1 = 24.5, sw = 3.5, hw = 10.5, foot = 3, base = 24, tip = 39;
+      s.push({ pts: [[cx + sw, y0, foot], [cx + sw, y1, foot], [cx + sw, y1, base], [cx + sw, y0, base]], accent: true });
+      s.push({ pts: [[cx + hw, y0, base], [cx + hw, y1, base], [cx, y1, tip], [cx, y0, tip]], accent: true });
+      s.push({ pts: [[cx - sw, y1, foot], [cx + sw, y1, foot], [cx + sw, y1, base], [cx + hw, y1, base], [cx, y1, tip],
+        [cx - hw, y1, base], [cx - sw, y1, base]], accent: true });
       return s;
     },
     // a clipboard: three rows ticked, one still missing (orange)
@@ -723,8 +732,9 @@
       { page: 'new', art: 'upload', title: 'Upload requests', text: 'Log a new funding request from its letter or file.' },
       { page: 'requests', art: 'requests', title: 'Update requests', text: 'Open a request to evaluate it and upload its documents.', fig: 'requests' }];
     if (isAdmin(s)) {
-      t.push({ page: 'users', art: 'team', title: 'People', text: s.role === 'OWNER' ? 'Switch accounts off or back on, and manage admins.' : 'Switch user accounts off or back on.' });
-      t.push({ page: 'approvals', art: 'people', title: 'Role requests', text: 'Approve or deny people who ask for the user or admin role.', fig: 'waiting' });
+      // the account work sits on its own row in its own shade (Chaste, 2026-12-13)
+      t.push({ page: 'users', art: 'team', people: true, title: 'People', text: s.role === 'OWNER' ? 'Switch accounts off or back on, and manage admins.' : 'Switch user accounts off or back on.' });
+      t.push({ page: 'approvals', art: 'people', people: true, title: 'Role requests', text: 'Approve or deny people who ask for the user or admin role.', fig: 'waiting' });
     }
     return t;
   }
@@ -761,7 +771,7 @@
     var tiles = homeTiles(s);
     var grid = el('nav', { 'class': 'tiles n' + tiles.length + (animate ? '' : ' calm'), 'aria-label': 'What you can do' });
     tiles.forEach(function (t, i) {
-      var tone = i % 2 ? 'cream' : 'dark';
+      var tone = t.people ? 'people' : i % 2 ? 'cream' : 'dark';
       var a = el('a', { 'class': 'tile tone-' + tone, href: url(t.page) });
       a.style.setProperty('--n', String(i));
       a.appendChild(el('span', { 'class': 'brackets', 'aria-hidden': 'true' }));
@@ -774,6 +784,19 @@
       a.appendChild(foot);
       grid.appendChild(a);
     });
+    // Held upright, a phone stacks the tiles: offer the sideways view once (CSS shows it only then).
+    if (!store(localStorage, ROTATE_KEY)) {
+      var tip = el('p', { 'class': 'rotate-tip' });
+      tip.appendChild(icon('rotate'));
+      tip.appendChild(el('span', {}, 'Turn your phone sideways to see the panels side by side.'));
+      var ok = el('button', { type: 'button', 'class': 'btn' }, 'Got it');
+      ok.addEventListener('click', function () {
+        store(localStorage, ROTATE_KEY, '1'); tip.hidden = true;
+        var first = $('.tile', grid); if (first) first.focus(); // keep keyboard users in place
+      });
+      tip.appendChild(ok);
+      body.appendChild(tip);
+    }
     body.appendChild(grid);
     if (s.role === 'USER') {
       var more = el('p', { 'class': 'home-more' });
@@ -1109,7 +1132,7 @@
       grid.appendChild(d);
     });
     figs.appendChild(grid);
-    state.dashLoader = loaderIn(body, 'Preparing the dashboard');
+    state.dashLoader = loaderIn(body, 'Preparing the dashboard', { scene: 'dashboard' });
   }
 
   // Shows the last saved figures at once (if any, default view only), then
@@ -1359,7 +1382,7 @@
       region.appendChild(t);
     }
     var prev = $('.loading-screen', region); if (prev) prev.parentNode.removeChild(prev);
-    var ld = listLoader = loaderIn(region, old ? 'Loading the next page' : 'Gathering funding requests', old ? { compact: true } : null);
+    var ld = listLoader = loaderIn(region, old ? 'Loading the next page' : 'Gathering funding requests', old ? { compact: true } : { scene: 'update' });
     call('listRequests', args).then(function (res) {
       if (seq !== listSeq) return null;
       return ld.done().then(function () { return res; });
@@ -1434,7 +1457,7 @@
   function loadFund(region, after) {
     region.setAttribute('aria-busy', 'true');
     region.textContent = '';
-    var ld = loaderIn(region, 'Opening request #' + BOOT.focusId);
+    var ld = loaderIn(region, 'Opening request #' + BOOT.focusId, { scene: 'update' });
     call('fund', BOOT.focusId).then(function (f) {
       return ld.done().then(function () { return f; });
     }).then(function (f) {
@@ -2043,7 +2066,7 @@
       UCOLS.forEach(function (c) { var x = cell(c); x.v.appendChild(el('span')); tr.appendChild(x.td); });
       $('tbody', table).appendChild(tr);
     }
-    var ld = loaderIn(region, 'Loading people');
+    var ld = loaderIn(region, 'Loading people', { scene: 'people' });
     region.appendChild(table);
     call('listUsers').then(function (res) {
       return ld.done().then(function () { return res; });
@@ -2167,7 +2190,7 @@
   function loadNew(region) {
     region.setAttribute('aria-busy', 'true');
     region.textContent = '';
-    var ld = loaderIn(region, 'Opening the upload form');
+    var ld = loaderIn(region, 'Opening the upload form', { scene: 'upload' });
     call('newRequestForm').then(function (L) {
       return ld.done().then(function () { return L; });
     }).then(function (L) {
