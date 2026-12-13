@@ -688,6 +688,7 @@ th.num .sorter { flex-direction: row-reverse; }
   .line-head { display: grid; font-size: var(--text-sm); color: var(--ink-muted); font-weight: 600; }
   .line-head span:nth-child(3), .line-head span:nth-child(5) { text-align: right; }
 }
+.ai-ready:focus { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
 /* ---------- upload a new request (slice 4, D-091) ---------- */
 form.fields.wide { max-width: 40rem; }
