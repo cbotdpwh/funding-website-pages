@@ -651,16 +651,25 @@ th.num .sorter { flex-direction: row-reverse; }
 /* D-096: the picture on the left and, on the right, which page this is, what
  * it is for, and a water channel that fills as the page loads. On a phone the
  * picture sits on top. */
-.loading-screen.with-picture:not(.compact) .loading-inner { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; justify-items: stretch; column-gap: var(--space-2xl); row-gap: var(--space-md); width: min(64rem, 100%); text-align: left; }
+.loading-screen.with-picture:not(.compact) .loading-inner { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: center; justify-items: stretch; column-gap: var(--space-2xl); row-gap: var(--space-md); width: min(64rem, 100%); text-align: left; }
 .scene-side { display: grid; gap: var(--space-xs); justify-items: start; min-width: 0; max-width: 28rem; }
 .loading-about { margin: 0; color: var(--on-frame-muted); font-size: var(--text-md); line-height: 1.55; text-wrap: pretty; animation: rise 420ms var(--ease-out) 240ms both; }
 .compact .loading-about { color: var(--ink-muted); }
 .scene-side .loading-title, .scene-side .loading-step { margin: 0; }
-.scene-pic { position: relative; width: min(100%, 560px, 62vh, 62dvh); justify-self: center; animation: sp-pop 620ms var(--ease-spring) both; }
+/* D-102: every eagle as big as the upload one. --sp-grow scales each picture so
+ * its eagle (measured by the hard hat) matches the upload picture's; the
+ * pictures with desks and screens grow a little, the close-up update one
+ * shrinks. The base leaves room for the biggest grow inside the column. */
+.scene-pic { --sp-grow: 1; position: relative; width: calc(var(--sp-grow) * min(100% / 1.12, 560px, 62vh, 62dvh)); justify-self: center; animation: sp-pop 620ms var(--ease-spring) both; }
+.sp-dashboard { --sp-grow: 1.1; }
+.sp-people { --sp-grow: 1.09; }
+.sp-roles { --sp-grow: 1.11; }
+.sp-update { --sp-grow: 0.7; }
 .compact .scene-pic { width: min(240px, 70vw); }
 @media (max-width: 720px) {
   .loading-screen.with-picture:not(.compact) .loading-inner { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-sm); }
-  .loading-screen.with-picture:not(.compact) .scene-pic { width: min(100%, 38vh, 38dvh, 340px); }
+  .loading-screen.with-picture:not(.compact) .scene-pic { width: calc(var(--sp-grow) * min(100% / 1.12, 38vh, 38dvh, 340px)); }
+  .loading-screen.with-picture:not(.compact) { padding-bottom: calc(var(--space-3xl) + var(--space-md)); } /* D-102: keep the step line clear of the phone menu */
   .scene-side { justify-self: center; }
 }
 @media (max-height: 520px) and (min-width: 721px) { .loading-screen.with-picture .loading-about { display: none; } }
@@ -714,7 +723,8 @@ th.num .sorter { flex-direction: row-reverse; }
 @keyframes rv-wake { from { transform: translateX(-3px); opacity: 0.55; } to { transform: translateX(3px); opacity: 1; } }
 /* the boat bobs and rocks gently; the arm digs and lifts; rings spread from the bucket */
 .rv-boat { transform-box: view-box; animation: rv-bob 3.4s var(--ease-in-out) infinite; }
-@keyframes rv-bob { 0%, 100% { transform: translateY(0) rotate(-1.2deg); } 50% { transform: translateY(-2.5px) rotate(1.2deg); } }
+/* D-102: no hop at the end; the dredger only rocks gently on the water */
+@keyframes rv-bob { 0%, 100% { transform: rotate(-0.8deg); } 50% { transform: rotate(0.8deg); } }
 .rv-arm { transform-box: view-box; animation: rv-dig 4.2s var(--ease-in-out) infinite; }
 .rv-stick-g { transform-box: view-box; animation: rv-curl 4.2s var(--ease-in-out) infinite; }
 @keyframes rv-dig { 0%, 100% { transform: rotate(-6deg); } 45%, 60% { transform: rotate(5deg); } }
@@ -722,8 +732,6 @@ th.num .sorter { flex-direction: row-reverse; }
 .rv-ripples ellipse { fill: none; stroke: var(--river-glint); stroke-width: 1.4; transform-box: fill-box; transform-origin: center; animation: rv-ring 2.1s var(--ease-out) infinite; }
 .rv-ripples .r2 { animation-delay: 1.05s; }
 @keyframes rv-ring { from { transform: scale(0.4); opacity: 0.9; } to { transform: scale(2.4); opacity: 0; } }
-.ready .rv-boat { animation: rv-hop 620ms var(--ease-out) both; }
-@keyframes rv-hop { 40% { transform: translateY(-9px) rotate(-2deg); } 75% { transform: translateY(1px); } to { transform: none; } }
 .scene-pic img { display: block; width: 100%; height: auto; }
 .scene-pic.framed img { border-radius: var(--radius-window, 24px); box-shadow: 0 18px 40px -22px var(--shadow-picture); }
 .sp-move { transform-origin: 50% 100%; }
