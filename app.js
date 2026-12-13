@@ -2189,12 +2189,14 @@
   function loadChoices(region, keep) {
     keep = keep || {};
     region.setAttribute('aria-busy', 'true');
+    if (!keep.again) region.classList.remove('choice-grid'); // the first loader and an error box use the full width
     var ld = loaderIn(region, keep.again ? 'Refreshing the choices' : 'Loading the choices', keep.again ? { compact: true, delay: 250 } : { scene: 'choices' });
     call('listChoices').then(function (res) {
       return ld.done().then(function () { return res; });
     }).then(function (res) {
       region.setAttribute('aria-busy', 'false');
       region.textContent = '';
+      region.classList.add('choice-grid'); // two lists side by side on wide screens (D-077: use the whole window)
       var calm = stillMotion();
       res.lists.forEach(function (list, i) {
         var sec = choicePanel(list, res.purposes, region, keep);
@@ -2205,6 +2207,7 @@
     }).catch(function (e) {
       ld.stop();
       if (isAuthError(e)) { setToken(''); start(); return; }
+      region.classList.remove('choice-grid');
       errorBox(region, 'the choices', e, function () { loadChoices(region); });
     });
   }
