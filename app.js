@@ -2164,7 +2164,7 @@
     sources: 'Where the money comes from. The allotment feeds the dashboard meters.',
     purposes: 'What a request is for. Each purpose has its own checklist below.',
     statuses: 'Where a request stands. FOR EVALUATION is where every new request starts, so it stays on.',
-    checklist: 'The documents each fund purpose needs. A new item gets the next number for its purpose.'
+    checklist: 'The documents each fund purpose needs. A new item gets the next number for its purpose. Adding or switching off an item changes only requests logged after it; older requests keep their own list.'
   };
 
   function renderChoices() {
