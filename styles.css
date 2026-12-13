@@ -872,7 +872,7 @@ form.fields > *, .sub-fields > *, .place-grid > * { min-width: 0; }
 .eq-add input { width: auto; }
 form.fields.wide .notice { max-width: none; }
 .fund-block > .notice { max-width: 40rem; }
-/* five doors for admins and the owner (D-089 order): three on top, then People and Role requests (D-094) */
+/* five doors for admins and the owner (D-089 order): three on top, then People and Role requests (D-103) */
 /* Front page rows (Chaste, 2026-12-13): the three request tiles across the top; for admins,
  * People and Role requests share the bottom row half and half. Phones held sideways get the
  * same rows; phones held upright stack the tiles. */
