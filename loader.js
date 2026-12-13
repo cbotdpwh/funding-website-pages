@@ -94,6 +94,7 @@
   // dipping its bucket. Flat shapes with soft shading and a warm outline, to
   // sit beside Chaste's eagle pictures. Original drawing; numbers are SVG units.
   var RIVER_X = 26, RIVER_W = 588, RIVER_MIN = 96; // channel left edge, inner width, water at the start
+  var START = 0.18; // D-102: how full the channel already is when a picture loader opens
   function wave(y, amp, len, x0, x1, bottom) { // a repeating wave, closed below
     var d = 'M' + x0 + ' ' + y;
     for (var x = x0; x < x1; x += len) d += 'q' + (len / 4) + ' ' + (-amp) + ' ' + (len / 2) + ' 0t' + (len / 2) + ' 0';
@@ -248,13 +249,16 @@
     if (!scene) spin(inner.querySelector('svg'), function () { return gone; }, calm ? 12 : 24); // slower when the computer asks for less motion
 
     // a cover carried over from the page before starts where that one had got to
-    var p = Math.min(0.9, Math.max(0, opts.start || 0)), cap = Math.max(0.15, p), timer = null, finished = false;
+    // D-102: a picture loader starts with some water already in (never an
+    // empty channel) and creeps on at once, so the dredger is never idle.
+    var p = Math.min(0.9, Math.max(scene ? START : 0, opts.start || 0));
+    var cap = scene ? p + (1 - p) * 0.35 : Math.max(0.15, p), timer = null, finished = false;
     function level(v) {
       if (!scene) { fill.style.transform = 'translateY(' + (SPAN * (1 - v)).toFixed(1) + 'px)'; return; }
       // the water flows to the right; the dredger rides just behind its front
       var reach = RIVER_MIN + (RIVER_W - RIVER_MIN) * v;
       fill[0].setAttribute('width', reach.toFixed(2));
-      var x = Math.max(RIVER_X + 72, RIVER_X + reach - 100);
+      var x = Math.max(RIVER_X + 72, RIVER_X + reach - 100); // from START on, always the front
       fill[1].setAttribute('transform', 'translate(' + x.toFixed(2) + ' 81) scale(1.12)');
     }
     // p is where the load really is; the blue glides after it every frame
