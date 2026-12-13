@@ -1536,6 +1536,7 @@
       region.appendChild(fundFacts(f));
       if (f.canEvaluate && f.choices) region.appendChild(evaluateBlock(f, region));
       region.appendChild(allotmentBlock(f, region));
+      if (f.saaStatus || f.saa) region.appendChild(saaBlock(f, region));
       region.appendChild(documentsBlock(f.documents || []));
       region.appendChild(historyBlock(f.history));
       if (after) { try { after(f); } catch (ignore) { /* the page itself loaded fine */ } }
@@ -1571,6 +1572,7 @@
     fact('Fund source', f.source);
     fact('Received', f.received);
     fact('Missing documents', fmt(f.missing));
+    if (f.saa) fact('SAA control number', f.saa);
     return dl;
   }
 
@@ -1684,6 +1686,54 @@
       x.amount = Math.round((x.amount + amt) * 100) / 100;
     });
     return order.map(function (id) { var x = g[id]; if (x.mixed || x.quantity === null || !x.unit) { x.quantity = 1; x.unit = 'LOT'; } return x; });
+  }
+
+  // ---------- SAA control number (D-103): typed once the status is APPROVED FOR SAA ----------
+  function saaBlock(f, region) {
+    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'saa-title' });
+    sec.appendChild(el('h2', { id: 'saa-title' }, 'SAA control number'));
+    if (!f.canEvaluate) { sec.appendChild(el('p', {}, f.saa || 'Not typed yet.')); return sec; }
+    if (!f.hasDetails) {
+      sec.appendChild(el('p', { 'class': 'notice warn' }, 'Save the allotment by work item first. The SAA control number is kept with it.'));
+      return sec;
+    }
+    var form = el('form', { 'class': 'fields', novalidate: '' });
+    var d = el('div', { 'class': 'field' });
+    d.appendChild(el('label', { 'for': 's-no' }, 'SAA control number'));
+    var input = el('input', { id: 's-no', 'class': 'caps', autocomplete: 'off', maxlength: '60', required: '', 'aria-describedby': 's-no-h' });
+    input.value = f.saa || '';
+    d.appendChild(input); form.appendChild(d);
+    var help = f.saa ? 'Saved. Change it only to correct a mistake; the old number stays in the history.' : 'Type it as written on the SAA. Letters, numbers, spaces and - / . # ( ) only.';
+    var h = el('p', { 'class': 'help', id: 's-no-h' }, help);
+    form.appendChild(h);
+    var msg = el('p', { 'class': 'help', role: 'status', id: 's-no-msg' });
+    form.appendChild(msg);
+    var btn = el('button', { type: 'submit', 'class': 'btn primary' }, f.saa ? 'Save the correction' : 'Save SAA control number');
+    form.appendChild(el('div', { 'class': 'actions' })).appendChild(btn);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      msg.textContent = ''; msg.classList.remove('error'); input.removeAttribute('aria-invalid'); input.setAttribute('aria-describedby', 's-no-h');
+      var v = input.value.replace(/\s+/g, ' ').trim().toUpperCase();
+      if (!/^[A-Z0-9]([A-Z0-9 .\/#()-]{0,58}[A-Z0-9)])?$/.test(v)) {
+        input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', 's-no-h s-no-msg');
+        msg.textContent = 'Type the SAA control number with letters, numbers, spaces and - / . # ( ) only, up to 60 characters.'; msg.classList.add('error');
+        input.focus(); return;
+      }
+      if (v === (f.saa || '')) { msg.textContent = 'Nothing changed. That number is already saved.'; msg.classList.add('error'); input.focus(); return; }
+      btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'Saving…';
+      call('saveSaa', { fundId: f.id, saaCtrlNumber: v }).then(function (r) {
+        store(sessionStorage, LIST_KEY, null);
+        toast('SAA control number saved: ' + r.saaCtrlNumber + '.');
+        loadFund(region);
+      }).catch(function (err) {
+        if (isAuthError(err)) { setToken(''); start(); return; }
+        btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = f.saa ? 'Save the correction' : 'Save SAA control number';
+        msg.textContent = niceError(err); msg.classList.add('error');
+        msg.setAttribute('tabindex', '-1'); msg.focus();
+      });
+    });
+    sec.appendChild(form);
+    return sec;
   }
 
   // ---------- evaluation form (slice 3 PR 2) ----------
