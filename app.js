@@ -7,7 +7,8 @@
   var LIST_KEY = 'fw_requests'; // the last few request pages seen, so going back shows them at once
   var CLIENT_KEY = 'fw_client_id';
   var HELLO_KEY = 'fw_hello'; // set once the eagle has welcomed this tab
-  var PAGES = ['home', 'dashboard', 'requests', 'fund', 'signin', 'request', 'approvals', 'users'];
+  var FLASH_KEY = 'fw_flash'; // a confirmation to show on the next page (after a save that opens another page)
+  var PAGES = ['home', 'dashboard', 'new', 'requests', 'fund', 'signin', 'request', 'approvals', 'users'];
   var q = new URLSearchParams(location.search);
   var BOOT = {
     page: PAGES.indexOf(q.get('page')) >= 0 ? q.get('page') : 'dashboard',
@@ -78,6 +79,11 @@
   function niceError(err) {
     var m = String((err && err.message) || err || 'Something went wrong.');
     return m.replace(/^(Exception|Error):\s*/, '').replace(/^(AUTH|DENIED|INPUT|CONFIG|DATA|SAVE|AI):\s*/, '');
+  }
+  // A server message shown on its own line reads as a sentence.
+  function sentence(err) {
+    var m = niceError(err);
+    return m.charAt(0).toUpperCase() + m.slice(1);
   }
   function isAuthError(err) { return /AUTH:/.test(String((err && err.message) || err)); }
   // Every call goes to the Apps Script back office as a plain POST (no
@@ -562,6 +568,16 @@
       s.push({ pts: flat(48, 26, z + 0.5, 10, 6), accent: true });
       return s;
     },
+    // a request letter on a tray with an orange arrow rising from it: uploading a new request (D-091)
+    upload: function () {
+      var s = [];
+      box(0, 0, 0, 60, 44, 3).forEach(function (f) { s.push({ pts: f }); });
+      s.push({ pts: flat(7, 6, 3, 46, 32) });
+      [12, 18, 24, 30].forEach(function (y, i) { s.push(line([13, y, 3], [i === 3 ? 30 : 46, y, 3])); });
+      box(28, 18, 3, 6, 6, 20).forEach(function (f) { s.push({ pts: f, accent: true }); });
+      s.push({ pts: [[22, 24, 23], [40, 24, 23], [31, 24, 35]], accent: true });
+      return s;
+    },
     // a clipboard: three rows ticked, one still missing (orange)
     checklist: function () {
       var s = [];
@@ -701,9 +717,10 @@
   // admins and the owner also see role requests and people. A door appears
   // only when the page behind it works. Live figures come from the dashboard call.
   // Order asked by Chaste (D-089): Dashboard, Upload requests, Update requests, then People and
-  // Role requests for admins. "Upload requests" joins in second place once its page exists.
+  // Role requests for admins.
   function homeTiles(s) {
     var t = [{ page: 'dashboard', art: 'chart', title: 'Dashboard', text: 'The summary of every request, the same one guests see.' },
+      { page: 'new', art: 'upload', title: 'Upload requests', text: 'Log a new funding request from its letter or file.' },
       { page: 'requests', art: 'requests', title: 'Update requests', text: 'Open a request to evaluate it and upload its documents.', fig: 'requests' }];
     if (isAdmin(s)) {
       t.push({ page: 'users', art: 'team', title: 'People', text: s.role === 'OWNER' ? 'Switch accounts off or back on, and manage admins.' : 'Switch user accounts off or back on.' });
@@ -741,8 +758,9 @@
     $('#home-title').textContent = 'Welcome, ' + (s.givenName || roleLabel(s.role));
     $('#home-sub').textContent = isAdmin(s) ? 'Your ' + roleLabel(s.role).toLowerCase() + ' front page. Pick what you want to do.' : 'Pick what you want to do.';
     var animate = !stillMotion();
-    var grid = el('nav', { 'class': 'tiles' + (animate ? '' : ' calm'), 'aria-label': 'What you can do' });
-    homeTiles(s).forEach(function (t, i) {
+    var tiles = homeTiles(s);
+    var grid = el('nav', { 'class': 'tiles n' + tiles.length + (animate ? '' : ' calm'), 'aria-label': 'What you can do' });
+    tiles.forEach(function (t, i) {
       var tone = i % 2 ? 'cream' : 'dark';
       var a = el('a', { 'class': 'tile tone-' + tone, href: url(t.page) });
       a.style.setProperty('--n', String(i));
@@ -2072,6 +2090,507 @@
   // ---------- start ----------
   // Speed: the page frame shows at once, the last known session paints the
   // header straight away, and the session and dashboard calls go out together.
+  // ---------- upload a new request (slice 4, D-091) ----------
+  // Step 1 takes the purpose, the date it came in and the file. The AI reads the file when it
+  // is switched on; step 2 shows every detail, filled in or blank, to check before saving (Q-055).
+  var TITLE_RE = /^[A-Z0-9À-ÖØ-Þ][A-Z0-9À-ÖØ-Þ ,.()'&\/#:;-]{2,198}[A-Z0-9À-ÖØ-Þ).]$/;
+  var PLACE_LEVELS = ['Region', 'Province', 'City or municipality', 'Barangay'];
+  // Letters often use “ ” ‘ ’ and long dashes: they become plain ' and - (the server does the same).
+  function titleText(v) {
+    return String(v || '').trim().replace(/\s+/g, ' ').toUpperCase()
+      .replace(/[\u201C\u201D\u201E\u2018\u2019\u201A"`\u00B4]/g, "'").replace(/[\u2010-\u2015\u2212]/g, '-');
+  }
+  function titleProblem(t) {
+    if (TITLE_RE.test(t)) return '';
+    var odd = t.replace(/[A-Z0-9\u00C0-\u00D6\u00D8-\u00DE ,.()'&\/#:;-]/g, '');
+    return odd ? 'The title cannot use ' + odd.charAt(0) + ". Use letters, numbers, spaces and , . ( ) ' & / # : ; -"
+      : 'Write the title in 4 to 200 letters or numbers, for example DREDGING OF ANGAT RIVER, CALUMPIT.';
+  }
+  function fileKind(f) {
+    return f ? (f.type || ({ pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' })[String(f.name).split('.').pop().toLowerCase()] || '') : '';
+  }
+  function dpcnKey(v) { return String(v || '').toUpperCase().replace(/[‐-―]/g, '-').replace(/\s+/g, ''); }
+
+  function renderNew() {
+    var body = $('#new-body');
+    var s = state.session;
+    body.textContent = '';
+    if (!s.signedIn) {
+      var p = el('div', { 'class': 'panel' }); body.appendChild(p);
+      signInPanel(p, 'Sign in with Google to upload a funding request. Guests can open the dashboard.');
+      return;
+    }
+    if (!isMember(s)) {
+      var n = el('div', { 'class': 'notice' });
+      n.appendChild(el('p', {}, 'Uploading requests is for users and admins. Ask for access, and an admin will review it.'));
+      var a = el('div', { 'class': 'actions' }); a.appendChild(el('a', { 'class': 'btn', href: url('request') }, 'Request access')); n.appendChild(a);
+      body.appendChild(n);
+      return;
+    }
+    loadNew(body);
+  }
+
+  function loadNew(region) {
+    region.setAttribute('aria-busy', 'true');
+    region.textContent = '';
+    var ld = loaderIn(region, 'Opening the upload form');
+    call('newRequestForm').then(function (L) {
+      return ld.done().then(function () { return L; });
+    }).then(function (L) {
+      region.setAttribute('aria-busy', 'false');
+      region.textContent = '';
+      if (!L.purposes.length) {
+        region.appendChild(emptyBox('inbox', 'No fund purposes to choose from', 'An admin needs to set at least one fund purpose to ACTIVE in CHOICES_FUND_PURPOSE.'));
+        return;
+      }
+      newRequestForm(region, L);
+    }).catch(function (e) {
+      ld.stop();
+      if (isAuthError(e)) { setToken(''); start(); return; }
+      errorBox(region, 'the upload form', e, function () { loadNew(region); });
+    });
+  }
+
+  // One labelled field with its help line; flag() shows a problem in that help line.
+  function formField(form, id, label, control, help) {
+    var d = el('div', { 'class': 'field' });
+    d.appendChild(el('label', { 'for': id }, label));
+    control.id = id;
+    control.setAttribute('aria-describedby', id + '-h');
+    d.appendChild(control);
+    form.appendChild(d);
+    var h = el('p', { 'class': 'help', id: id + '-h' }, help || '');
+    form.appendChild(h);
+    control._help = help || ''; control._h = h;
+    return control;
+  }
+  function flag(input, text) {
+    input.setAttribute('aria-invalid', text ? 'true' : 'false');
+    input._h.classList.toggle('error', !!text);
+    input._h.textContent = text || input._help;
+    return text ? input : null;
+  }
+  function choicesSelect(list, first, chosen, label) {
+    var sel = el('select');
+    sel.appendChild(el('option', { value: '' }, first));
+    list.forEach(function (c) {
+      var o = el('option', { value: String(c.id) }, label ? label(c) : c.name);
+      if (c.id === chosen) o.selected = true;
+      sel.appendChild(o);
+    });
+    return sel;
+  }
+
+  function newRequestForm(region, L) {
+    var reading = null; // { file, data, sug } once the AI has read the chosen file
+    var details = null; // the "Check the details" section, once shown
+
+    var sec1 = el('section', { 'class': 'fund-block', 'aria-labelledby': 'new-file-title' });
+    sec1.appendChild(el('h2', { id: 'new-file-title' }, 'The request file'));
+    sec1.appendChild(el('p', { 'class': 'help' }, L.aiReady
+      ? 'Choose the purpose and the date the request came in, attach the file, then let the AI read it. You check every detail before saving.'
+      : 'Choose the purpose and the date the request came in, and attach the file. Then fill in the details from the letter.'));
+    var f1 = el('form', { 'class': 'fields wide', novalidate: '' });
+    var purposeHelp = function (id) {
+      var p = L.purposes.filter(function (x) { return x.id === id; })[0];
+      if (!p) return 'Sets which documents the checklist asks for.';
+      return p.checklist ? 'Its checklist asks for ' + p.checklist + (p.checklist === 1 ? ' document' : ' documents') + '; each starts as MISSING.' : 'This purpose has no checklist.';
+    };
+    var purpose = formField(f1, 'n-purpose', 'Fund purpose', choicesSelect(L.purposes, 'Choose…', null), purposeHelp(null));
+    purpose.setAttribute('required', '');
+    purpose.addEventListener('change', function () { purpose._help = purposeHelp(Number(purpose.value)); flag(purpose, ''); });
+    var date = formField(f1, 'n-date', 'Date received', el('input', { type: 'date', required: '', max: L.today }), 'Today, unless the request came in earlier.');
+    date.value = L.today;
+    var file = formField(f1, 'n-file', 'Request file', el('input', { type: 'file', required: '', accept: '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg' }),
+      'PDF, PNG or JPG, up to 10 MB. It is stored with the request’s number, for example ' + L.today.slice(0, 4) + '-0012_REQUEST_01.pdf.');
+    var msg1 = el('p', { 'class': 'help', role: 'status' });
+    var acts1 = el('div', { 'class': 'actions' });
+    var readBtn = null;
+    if (L.aiReady) {
+      readBtn = el('button', { type: 'submit', 'class': 'btn primary' }, 'Read with AI');
+      acts1.appendChild(readBtn);
+    }
+    var hand = el('button', { type: 'button', 'class': 'btn' + (L.aiReady ? '' : ' primary') }, L.aiReady ? 'Fill in by hand' : 'Fill in the details');
+    acts1.appendChild(hand);
+    f1.appendChild(acts1);
+    f1.appendChild(msg1);
+    if (!L.aiReady) f1.appendChild(el('p', { 'class': 'help' }, 'AI reading switches on once the AI key is added. Until then, the details are typed from the letter.'));
+    sec1.appendChild(f1);
+    region.appendChild(sec1);
+
+    function checkFile() {
+      var picked = file.files && file.files[0], kind = fileKind(picked);
+      return (!picked && flag(file, 'Attach the request file.')) ||
+        (!UPLOAD_TYPES[kind] && flag(file, 'Attach a PDF, PNG or JPG file.')) ||
+        (picked.size > UPLOAD_MAX && flag(file, 'This file is larger than 10 MB. Save a smaller copy.')) ||
+        (!picked.size && flag(file, 'This file is empty.')) || null;
+    }
+    function show(sug) {
+      var next = detailsBlock(L, sug, { purpose: purpose, date: date, file: file, checkFile: checkFile, reading: function () { return reading; } });
+      if (details) region.replaceChild(next, details); else region.appendChild(next);
+      details = next;
+      hand.hidden = true; // the details are open now; reading again (or a new file) refills them
+      acts1.hidden = !readBtn;
+      var h = $('h2', details); h.setAttribute('tabindex', '-1'); h.focus();
+    }
+    // A different file after a reading: the reading no longer belongs to it.
+    file.addEventListener('change', function () {
+      flag(file, '');
+      if (reading && details) {
+        reading = null;
+        var note = $('[data-ai-note]', details);
+        if (note) { note.className = 'notice warn'; note.textContent = 'You picked another file, so the AI’s reading no longer matches it. Read it again, or check the details yourself.'; }
+        if (details._dropReading) details._dropReading();
+      }
+    });
+    f1.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!readBtn) return;
+      msg1.textContent = ''; msg1.classList.remove('error');
+      var bad = checkFile();
+      if (bad) { bad.focus(); return; }
+      var picked = file.files[0];
+      readBtn.disabled = true; readBtn.setAttribute('aria-busy', 'true'); readBtn.textContent = 'Reading…';
+      msg1.textContent = 'The AI is reading the file. This can take up to a minute.';
+      readBase64(picked).then(function (data) {
+        return call('readRequest', { file: { mime: fileKind(picked), data: data } }).then(function (sug) {
+          if (file.files[0] !== picked) return; // the file was changed while it was being read
+          reading = { file: picked, data: data, sug: sug };
+          msg1.textContent = '';
+          show(sug);
+        });
+      }).catch(function (err) {
+        if (isAuthError(err)) { setToken(''); start(); return; }
+        msg1.textContent = sentence(err); msg1.classList.add('error');
+        msg1.setAttribute('tabindex', '-1'); msg1.focus();
+      }).then(function () {
+        readBtn.disabled = false; readBtn.removeAttribute('aria-busy'); readBtn.textContent = 'Read with AI';
+      });
+    });
+    hand.addEventListener('click', function () {
+      reading = null;
+      show({ fromAi: false, project: { id: null, title: '' }, officeId: null, place: { path: [], id: null, said: '' }, levels: [L.regions],
+        equipment: [], unknownDpcn: [], requestTotal: null, fundSourceId: null, notes: '' });
+    });
+  }
+
+  function detailsBlock(L, sug, step1) {
+    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'new-check-title' });
+    sec.appendChild(el('h2', { id: 'new-check-title' }, 'Check the details'));
+    if (sug.fromAi) {
+      var note = el('div', { 'class': 'notice', 'data-ai-note': '' });
+      note.appendChild(el('p', {}, 'The AI filled these in from the file. Check each one against the letter before saving.'));
+      if (sug.notes) note.appendChild(el('p', {}, 'The AI noted: ' + sug.notes));
+      sec.appendChild(note);
+    } else sec.appendChild(el('p', { 'class': 'help' }, 'Fill these in from the letter. Everything you type is kept in capitals.'));
+    var form = el('form', { 'class': 'fields wide', novalidate: '' });
+
+    // --- project: one already in the list, or a new one ---
+    var fsP = el('fieldset');
+    fsP.appendChild(el('legend', {}, 'Project'));
+    function radio(value, title, text, disabled) {
+      var lab = el('label', { 'class': 'choice' });
+      var r = el('input', { type: 'radio', name: 'n-project', value: value });
+      if (disabled) r.disabled = true;
+      lab.appendChild(r); lab.appendChild(el('b', {}, title)); lab.appendChild(el('span', {}, text));
+      fsP.appendChild(lab);
+      return r;
+    }
+    var n = L.projects.length;
+    var rOld = radio('old', 'A project already in the list', n ? fmt(n) + (n === 1 ? ' project so far.' : ' projects so far.') : 'There are no projects yet.', !n);
+    var rNew = radio('new', 'A new project', 'Saved together with this request.');
+    form.appendChild(fsP);
+
+    var oldBox = el('div', { 'class': 'sub-fields' });
+    var offName = {};
+    L.offices.forEach(function (o) { offName[o.id] = o.name; });
+    var projSel = formField(oldBox, 'n-project-id', 'Project', choicesSelect(L.projects, 'Choose…', sug.project.id, function (p) { return '#' + p.id + ' ' + p.title; }), '');
+    function projHelp() {
+      var p = L.projects.filter(function (x) { return String(x.id) === projSel.value; })[0];
+      projSel._help = (p && [offName[p.officeId], p.place].filter(Boolean).join(' · ')) || 'The office and the place come with the project.';
+      flag(projSel, '');
+    }
+    projSel.addEventListener('change', projHelp);
+    form.appendChild(oldBox);
+
+    var newBox = el('div', { 'class': 'sub-fields' });
+    var title = formField(newBox, 'n-title', 'Project title', el('input', { 'class': 'caps', autocomplete: 'off', maxlength: '200' }), 'The work and the site, for example DREDGING OF ANGAT RIVER, CALUMPIT.');
+    title.value = sug.project.id ? '' : String(sug.project.title || '');
+    var office = el('select');
+    office.appendChild(el('option', { value: '' }, 'Choose…'));
+    var groups = {}, order = [];
+    L.offices.forEach(function (o) {
+      if (!groups[o.region]) { groups[o.region] = el('optgroup', { label: regionLabel(o.region) || 'Other offices' }); order.push(o.region); }
+      var opt = el('option', { value: String(o.id) }, o.name);
+      if (o.id === sug.officeId) opt.selected = true;
+      groups[o.region].appendChild(opt);
+    });
+    order.forEach(function (r) { office.appendChild(groups[r]); });
+    formField(newBox, 'n-office', 'Office that sent it', office, 'From the letterhead or the signatory’s office.');
+
+    // the work site, one level at a time (LOCATION_REF is far too long to load at once)
+    var fsW = el('fieldset', { 'class': 'place-pick', 'aria-describedby': 'n-place-h' });
+    fsW.appendChild(el('legend', {}, 'Work site'));
+    var grid = el('div', { 'class': 'place-grid' });
+    var sels = [], items = [[], [], [], []], cache = {};
+    PLACE_LEVELS.forEach(function (name, d) {
+      var f = el('div', { 'class': 'field' });
+      f.appendChild(el('label', { 'for': 'n-place-' + d }, name));
+      var sel = el('select', { id: 'n-place-' + d, 'aria-describedby': 'n-place-h' });
+      sel.appendChild(el('option', { value: '' }, d ? 'Leave as N/A' : 'Choose…'));
+      sel.disabled = d > 0;
+      f.appendChild(sel); grid.appendChild(f); sels.push(sel);
+      sel.addEventListener('change', function () { onLevel(d); });
+    });
+    fsW.appendChild(grid);
+    var placeHelp = el('p', { 'class': 'help', id: 'n-place-h' });
+    fsW.appendChild(placeHelp);
+    newBox.appendChild(fsW);
+    form.appendChild(newBox);
+
+    function pathNow() {
+      var p = [];
+      for (var d = 0; d < 4 && sels[d].value; d++) p.push(sels[d].value);
+      return p;
+    }
+    // The same rule as the server: stopping at a level uses its own row; N/A borrows the level above.
+    function placeIdNow(p) {
+      var id = null;
+      for (var d = 0; d < p.length; d++) {
+        var it = items[d].filter(function (x) { return x.name === p[d]; })[0];
+        if (!it) return null;
+        if (it.id !== null) id = it.id; else if (d === 0 || it.name !== 'N/A') id = null;
+      }
+      return id;
+    }
+    function placeText(p) {
+      var parts = p.slice(1).filter(function (x) { return x !== 'N/A'; }).reverse();
+      if (p.length) parts.push(regionLabel(p[0]));
+      return parts.join(', ');
+    }
+    function fill(d, list, chosen) {
+      var sel = sels[d];
+      sel.textContent = '';
+      sel.appendChild(el('option', { value: '' }, d ? 'Leave as N/A' : 'Choose…'));
+      list.forEach(function (it) {
+        var o = el('option', { value: it.name }, d ? it.name : regionLabel(it.name));
+        if (it.name === chosen) o.selected = true;
+        sel.appendChild(o);
+      });
+      items[d] = list;
+      // NCR has no provinces: its only choice is N/A, so it is picked for you and the next level opens.
+      var onlyNA = d > 0 && list.length === 1 && list[0].name === 'N/A';
+      if (onlyNA) sel.value = 'N/A';
+      sel.disabled = !list.length || onlyNA;
+      clearBelow(d);
+      return onlyNA;
+    }
+    function clearBelow(d) {
+      for (var k = d + 1; k < 4; k++) {
+        sels[k].textContent = ''; sels[k].appendChild(el('option', { value: '' }, 'Leave as N/A'));
+        sels[k].disabled = true; items[k] = [];
+      }
+    }
+    function load(d, p, chosen) {
+      var key = p.join('|');
+      var sel = sels[d];
+      sel.disabled = true; sel.textContent = ''; sel.appendChild(el('option', { value: '' }, 'Loading…'));
+      var got = cache[key] ? Promise.resolve(cache[key]) : call('places', p).then(function (r) { cache[key] = r.items; return r.items; });
+      return got.then(function (list) {
+        if (pathNow().slice(0, d).join('|') !== key) return; // the person picked something else meanwhile
+        if (fill(d, list, chosen) && d < 3) { var it = list[0]; if (it.more) return load(d + 1, p.concat(['N/A'])); }
+        showPlace();
+      }, function (err) {
+        if (isAuthError(err)) { setToken(''); start(); return; }
+        fill(d, [], '');
+        placeHelp.className = 'help error';
+        placeHelp.textContent = 'Could not load the ' + PLACE_LEVELS[d].toLowerCase() + ' list: ' + niceError(err) + ' Pick the level above again to retry.';
+      });
+    }
+    function onLevel(d) {
+      sels.forEach(function (s) { s.removeAttribute('aria-invalid'); });
+      var p = pathNow();
+      var picked = sels[d].value ? items[d].filter(function (x) { return x.name === sels[d].value; })[0] : null;
+      clearBelow(d);
+      if (picked && picked.more && d < 3 && p.length === d + 1) load(d + 1, p);
+      showPlace();
+    }
+    function showPlace() {
+      var p = pathNow();
+      placeHelp.className = 'help';
+      var said = sug.fromAi && sug.place.said ? 'The file names: ' + sug.place.said + '. ' : '';
+      if (!p.length) { placeHelp.textContent = said + 'Pick the region, then go as deep as the letter says.'; return; }
+      var id = placeIdNow(p);
+      if (id === null && p.length < 4) {
+        placeHelp.textContent = said + 'Pick a ' + PLACE_LEVELS[p.length].toLowerCase() + ': ' + p[p.length - 1] + ' has no entry of its own.';
+        placeHelp.classList.add('error');
+      } else placeHelp.textContent = said + 'Saved as ' + placeText(p) + '.';
+    }
+    // Start from the AI's reading (each level already filled), or from the regions alone.
+    var levels = sug.levels || [L.regions];
+    levels.forEach(function (list, d) {
+      cache[sug.place.path.slice(0, d).join('|')] = list;
+      var onlyNA = fill(d, list, sug.place.path[d]);
+      // The reading stopped on a level whose only choice is N/A (NCR): open the level below it.
+      if (onlyNA && d === levels.length - 1 && d < 3 && list[0].more) load(d + 1, sug.place.path.slice(0, d).concat(['N/A']));
+    });
+    showPlace();
+
+    // --- equipment ---
+    var eqField = el('div', { 'class': 'field' });
+    eqField.appendChild(el('label', { 'for': 'n-dpcn' }, 'Equipment (DPCN)'));
+    var addRow = el('div', { 'class': 'eq-add' });
+    var dpcn = el('input', { id: 'n-dpcn', 'class': 'caps', autocomplete: 'off', maxlength: '30', list: 'n-dpcn-list', 'aria-describedby': 'n-dpcn-h' });
+    var dl = el('datalist', { id: 'n-dpcn-list' });
+    L.equipment.forEach(function (e) { dl.appendChild(el('option', { value: e.dpcn })); });
+    var addBtn = el('button', { type: 'button', 'class': 'btn' }, 'Add');
+    addRow.appendChild(dpcn); addRow.appendChild(addBtn); addRow.appendChild(dl);
+    eqField.appendChild(addRow);
+    form.appendChild(eqField);
+    var eqHelp = el('p', { 'class': 'help', id: 'n-dpcn-h' }, 'Type a unit’s DPCN, such as F16-60, and press Add. Add every unit the request names.');
+    dpcn._help = eqHelp.textContent; dpcn._h = eqHelp;
+    form.appendChild(eqHelp);
+    var chosen = [];
+    var eqList = el('ul', { 'class': 'chip-list', 'aria-label': 'Equipment added' });
+    form.appendChild(eqList);
+    var byKey = {};
+    L.equipment.forEach(function (e) { byKey[dpcnKey(e.dpcn)] = e; });
+    function drawEquipment() {
+      eqList.textContent = '';
+      chosen.forEach(function (e, i) {
+        var li = el('li', { 'class': 'chip' }, e.dpcn);
+        var x = el('button', { type: 'button', 'class': 'chip-x', 'aria-label': 'Remove ' + e.dpcn }, '×');
+        x.addEventListener('click', function () { chosen.splice(i, 1); drawEquipment(); dpcn.focus(); });
+        li.appendChild(x); eqList.appendChild(li);
+      });
+      eqList.hidden = !chosen.length;
+    }
+    function addEquipment() {
+      var k = dpcnKey(dpcn.value);
+      if (!k) return flag(dpcn, 'Type a DPCN first, such as F16-60.');
+      var e = byKey[k];
+      if (!e) return flag(dpcn, k + ' is not in the equipment list. Check the number, or ask an admin to add it.');
+      if (chosen.some(function (c) { return c.id === e.id; })) return flag(dpcn, e.dpcn + ' is already added.');
+      chosen.push(e); drawEquipment(); dpcn.value = ''; flag(dpcn, ''); dpcn.focus();
+      return null;
+    }
+    addBtn.addEventListener('click', addEquipment);
+    dpcn.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addEquipment(); } });
+    (sug.equipment || []).forEach(function (e) { if (byKey[dpcnKey(e.dpcn)]) chosen.push(byKey[dpcnKey(e.dpcn)]); });
+    drawEquipment();
+    var unknown = (sug.unknownDpcn || []).slice();
+    var unk = el('div', { 'class': 'notice warn' });
+    function drawUnknown() {
+      unk.textContent = '';
+      unk.hidden = !unknown.length;
+      if (!unknown.length) return;
+      unk.appendChild(el('p', {}, 'The file also names ' + (unknown.length === 1 ? 'a unit that is' : 'units that are') + ' not in the equipment list, so ' + (unknown.length === 1 ? 'it is' : 'they are') +
+        ' not saved with the request. When you save, the admins get an email so they can add ' + (unknown.length === 1 ? 'it' : 'them') + '. Remove any the AI misread.'));
+      var ul = el('ul', { 'class': 'chip-list', 'aria-label': 'Units not in the equipment list' });
+      unknown.forEach(function (d, i) {
+        var li = el('li', { 'class': 'chip wait' }, d);
+        var x = el('button', { type: 'button', 'class': 'chip-x', 'aria-label': 'Do not report ' + d }, '×');
+        x.addEventListener('click', function () { unknown.splice(i, 1); drawUnknown(); dpcn.focus(); });
+        li.appendChild(x); ul.appendChild(li);
+      });
+      unk.appendChild(ul);
+    }
+    drawUnknown();
+    form.appendChild(unk);
+    sec._dropReading = function () { unknown.length = 0; drawUnknown(); };
+
+    // --- amount and fund source ---
+    var total = formField(form, 'n-total', 'Amount requested in pesos', el('input', { inputmode: 'decimal', autocomplete: 'off', maxlength: '20' }), 'For example 4612500.00');
+    if (sug.requestTotal !== null && sug.requestTotal !== undefined) total.value = String(sug.requestTotal);
+    formField(form, 'n-source', 'Fund source (optional)', choicesSelect(L.sources, 'Leave blank', sug.fundSourceId), 'Only if the letter names one. The evaluator sets the final source.');
+
+    var msg = el('p', { 'class': 'help', role: 'status' });
+    var acts = el('div', { 'class': 'actions' });
+    var save = el('button', { type: 'submit', 'class': 'btn primary' }, 'Save the request');
+    acts.appendChild(save);
+    form.appendChild(acts);
+    form.appendChild(msg);
+    sec.appendChild(form);
+
+    function pickProject() {
+      oldBox.hidden = !rOld.checked; newBox.hidden = !rNew.checked;
+    }
+    if (sug.project.id && n) rOld.checked = true; else rNew.checked = true;
+    rOld.addEventListener('change', pickProject); rNew.addEventListener('change', pickProject);
+    pickProject(); projHelp();
+
+    // Saving found a project with the same title (perhaps made after this page opened): choose it instead.
+    function useProject(id, t) {
+      if (!L.projects.some(function (p) { return p.id === id; })) {
+        L.projects.unshift({ id: id, title: t, officeId: null, place: '' });
+        projSel.insertBefore(el('option', { value: String(id) }, '#' + id + ' ' + t), projSel.options[1] || null);
+      }
+      rOld.disabled = false; rOld.checked = true; pickProject();
+      projSel.value = String(id); projHelp();
+      flag(projSel, 'Project #' + id + ' already has this title, so it is chosen here. Check it, then save again.');
+      projSel.focus();
+    }
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      msg.textContent = ''; msg.classList.remove('error');
+      [step1.purpose, step1.date, step1.file, projSel, title, office, total, dpcn].forEach(function (i) { flag(i, ''); });
+      var raw = total.value.replace(/[₱,\s]/g, '');
+      var t = titleText(title.value);
+      sels.forEach(function (s) { s.removeAttribute('aria-invalid'); });
+      var p = pathNow();
+      var bad = (!step1.purpose.value && flag(step1.purpose, 'Choose a fund purpose.')) ||
+        (!/^\d{4}-\d\d-\d\d$/.test(step1.date.value) && flag(step1.date, 'Choose the date the request came in.')) ||
+        (step1.date.value > L.today && flag(step1.date, 'The date received cannot be in the future.')) ||
+        step1.checkFile() ||
+        (rOld.checked && !projSel.value && flag(projSel, 'Choose the project.')) ||
+        (rNew.checked && titleProblem(t) && flag(title, titleProblem(t))) ||
+        (rNew.checked && !office.value && flag(office, 'Choose the office that sent the request.')) ||
+        null;
+      if (!bad && rNew.checked && (!p.length || placeIdNow(p) === null)) {
+        placeHelp.className = 'help error';
+        placeHelp.textContent = p.length ? placeHelp.textContent : 'Pick the region of the work site.';
+        var at = Math.min(p.length, 3);
+        while (at > 0 && sels[at].disabled) at--;
+        bad = sels[at]; bad.setAttribute('aria-invalid', 'true');
+      }
+      // A unit typed in the box but not added yet is added now (or its problem is shown).
+      if (!bad && dpcn.value.trim()) bad = addEquipment();
+      bad = bad || ((!/^\d{1,12}(\.\d{1,2})?$/.test(raw) || !(Number(raw) > 0)) && flag(total, 'Type the amount in pesos, for example 4612500.00')) || null;
+      if (bad) { bad.focus(); return; }
+      var picked = step1.file.files[0], rd = step1.reading();
+      save.disabled = true; save.setAttribute('aria-busy', 'true'); save.textContent = 'Saving…';
+      (rd && rd.file === picked ? Promise.resolve(rd.data) : readBase64(picked)).then(function (data) {
+        return call('saveRequest', {
+          purposeId: Number(step1.purpose.value), received: step1.date.value, requestTotal: raw,
+          fundSourceId: $('#n-source', form).value ? Number($('#n-source', form).value) : null,
+          project: rOld.checked ? { id: Number(projSel.value) } : { title: t, officeId: Number(office.value), place: p },
+          equipmentIds: chosen.map(function (c) { return c.id; }), unknownDpcn: unknown,
+          fromAi: !!(rd && rd.file === picked), file: { mime: fileKind(picked), data: data }
+        });
+      }).then(function (r) {
+        store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
+        store(sessionStorage, FLASH_KEY, 'Request #' + r.fundId + ' saved. The file is stored as ' + r.file + '.' +
+          (r.flagged && r.flagged.length ? ' The admins were told about ' + r.flagged.join(', ') + '.' : ''));
+        location.href = url('fund', { id: r.fundId });
+      }).catch(function (err) {
+        if (isAuthError(err)) { setToken(''); start(); return; }
+        var m = String((err && err.message) || err);
+        save.removeAttribute('aria-busy');
+        if (/only partly saved/.test(m)) {
+          save.textContent = 'Not saved';
+        } else {
+          save.disabled = false; save.textContent = 'Save the request';
+          var same = /project #(\d+) already has this title/.exec(m);
+          if (same) { useProject(Number(same[1]), t); return; }
+        }
+        msg.textContent = sentence(err); msg.classList.add('error');
+        msg.setAttribute('tabindex', '-1'); msg.focus();
+      });
+    });
+    return sec;
+  }
+
   function renderPage() {
     paintAccount();
     if (BOOT.page === 'home') renderHome();
@@ -2081,6 +2600,7 @@
     if (BOOT.page === 'users') renderUsers();
     if (BOOT.page === 'requests') renderRequests();
     if (BOOT.page === 'fund') renderFund();
+    if (BOOT.page === 'new') renderNew();
   }
 
   var GUEST = { signedIn: false, role: 'GUEST', email: '', userId: null, pending: null, inactive: false };
@@ -2103,14 +2623,14 @@
       splash = FWLoader.splash('Floating Equipment Division');
     }
     // Pages that load their own data wait for the fresh session, so they never act on stale rights.
-    var waits = BOOT.page === 'home' || BOOT.page === 'users' || BOOT.page === 'approvals' || BOOT.page === 'request' || BOOT.page === 'requests' || BOOT.page === 'fund';
+    var waits = ['home', 'users', 'approvals', 'request', 'requests', 'fund', 'new'].indexOf(BOOT.page) >= 0;
     // A saved sign-in from this tab is shown at once; the server still checks rights on every call,
     // and the page redraws only if the fresh check changes what you may see (D-065).
     // No page in the address: a known sign-in opens its own landing page straight away.
     if (BOOT.auto && cached) showPage(landing(cached));
     if (cached) { state.session = cached; paintAccount(); renderPage(); waits = false; }
     if (waits) {
-      var wb = $('#' + ({ home: 'home', users: 'users', approvals: 'approvals', request: 'request', requests: 'requests', fund: 'fund' })[BOOT.page] + '-body');
+      var wb = $('#' + BOOT.page + '-body');
       if (wb && !wb.firstChild) state.sessLoader = loaderIn(wb, 'Checking your sign-in');
     }
     if (BOOT.clientId && BOOT.page === 'signin') loadGsi(); // fetch the Google button script early
@@ -2158,6 +2678,9 @@
       });
       settled.push(drawn);
     }
+    // A save that opened this page left a confirmation to show here.
+    var flash = store(sessionStorage, FLASH_KEY);
+    if (flash) { store(sessionStorage, FLASH_KEY, null); setTimeout(function () { toast(flash); }, 600); }
     // The welcome screen leaves once the first answers are in (and any page loader has finished).
     if (splash) Promise.all(settled.map(function (p) { return p.then(null, function () {}); })).then(function () { splash.release(); });
   }

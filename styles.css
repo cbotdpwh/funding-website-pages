@@ -48,7 +48,7 @@
 }
 *, *::before, *::after { box-sizing: border-box; }
 html, body { overflow-x: clip; }
-html { scrollbar-color: var(--ink-muted) var(--frame); scroll-padding-top: var(--space-3xl); }
+html { scrollbar-color: var(--ink-muted) var(--frame); scroll-padding-top: var(--space-3xl); scroll-padding-bottom: calc(var(--space-3xl) + var(--space-xl)); }
 body { margin: 0; background: var(--frame); color: var(--on-frame); font-family: var(--font-body); font-size: var(--text-md); line-height: 1.5; -webkit-font-smoothing: antialiased; caret-color: var(--dpwh-navy); }
 ::selection { background: var(--dpwh-blue-soft); color: var(--ink); }
 :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
@@ -464,7 +464,7 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
   .window { margin-inline: var(--space-xs); border-radius: 20px; }
   main { padding-block: var(--space-xl) 112px; }
   .dock { bottom: max(var(--space-sm), env(safe-area-inset-bottom)); }
-  .dock .nav a { flex-direction: column; justify-content: center; gap: var(--space-3xs); min-height: 52px; min-width: 64px; padding-inline: var(--space-xs); font-size: var(--text-xs); }
+  .dock .nav a { flex-direction: column; justify-content: center; gap: var(--space-3xs); min-height: 52px; min-width: 48px; padding-inline: var(--space-3xs); font-size: var(--text-xs); }
   .dock .nav a .icon { width: 20px; height: 20px; }
   .toasts { bottom: 84px; }
   .ledger thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -688,3 +688,29 @@ th.num .sorter { flex-direction: row-reverse; }
   .line-head { display: grid; font-size: var(--text-sm); color: var(--ink-muted); font-weight: 600; }
   .line-head span:nth-child(3), .line-head span:nth-child(5) { text-align: right; }
 }
+
+/* ---------- upload a new request (slice 4, D-091) ---------- */
+form.fields.wide { max-width: 40rem; }
+.sub-fields { display: grid; gap: var(--space-sm); padding-left: var(--space-md); border-left: 2px solid var(--border); }
+.place-pick { gap: var(--space-xs); }
+.place-grid { display: grid; gap: var(--space-xs) var(--space-sm); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 40rem) { .place-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.field select:disabled { opacity: 0.6; cursor: not-allowed; }
+.eq-add { display: flex; gap: var(--space-xs); }
+.eq-add input { flex: 1 1 auto; min-width: 0; }
+.chip-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.chip-list .chip { gap: var(--space-2xs); padding-right: 0; min-height: 32px; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.chip-x { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; border: 0; background: transparent; color: inherit; font-size: var(--text-md); line-height: 1; border-radius: var(--radius-chip); cursor: pointer; }
+.chip-x:hover { background: var(--track); }
+.chip-x:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.choice:has(input:disabled) { opacity: 0.6; cursor: not-allowed; }
+.notice.warn .chip-list { margin-top: var(--space-xs); }
+/* long office and project names must not push a field wider than the phone screen */
+form.fields > *, .sub-fields > *, .place-grid > * { min-width: 0; }
+.field select, .field input { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.eq-add input { width: auto; }
+form.fields.wide .notice { max-width: none; }
+.fund-block > .notice { max-width: 40rem; }
+/* five doors for admins and the owner (D-089 order): three then two, one row only on very wide screens */
+@media (min-width: 48rem) { .tiles.n5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 100rem) { .tiles.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
