@@ -178,13 +178,13 @@
       // the right-hand side (D-096): which page, what it is for, then the water
       var side = document.createElement('div');
       side.className = 'scene-side';
-      var page = document.createElement('p');
-      page.className = 'loading-page';
-      page.textContent = PICTURES[scene].page;
+      // the page's name is the title, with no small capitals label above it (Hallmark
+      // Floor: no eyebrows); what is loading moves to the line under the water
+      title.textContent = PICTURES[scene].page;
+      step.textContent = opts.step || label;
       var about = document.createElement('p');
       about.className = 'loading-about';
       about.textContent = PICTURES[scene].about;
-      side.appendChild(page);
       side.appendChild(title);
       side.appendChild(about);
       side.insertAdjacentHTML('beforeend', tankFigure(made));

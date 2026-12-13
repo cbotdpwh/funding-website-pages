@@ -11,6 +11,10 @@
   /* the official seal's own colours (D-073 gear loader only; the seal is never recoloured) */
   --chart-req: #D08A52; --chart-eval: #2F6CA8; /* dashboard bars (D-080), validated */
   --seal-blue: #02025C; --seal-orange: #EC3405; --gear-track: rgba(244, 166, 126, 0.14);
+  /* the water channel and its dredger (D-096) */
+  --water-bed: rgba(169, 199, 227, 0.08); --water-back: #3E7BB0; --water-front: #5B9BD5; --water-bubble: rgba(255, 255, 255, 0.55);
+  --boat-hull: #F2B233; --boat-line: #8A5A12; --boat-crane: #E9E2D4;
+  --shadow-picture: rgba(0, 0, 0, 0.55); --picture-glint: rgba(255, 255, 255, 0.38); --shadow-knob: rgba(0, 0, 0, 0.3);
   --gear-line: #F4A67E; --gear-line-light: #E9A176; --gear-track-light: #FBEDE3; /* pastel orange gear (D-076) */
   --canvas: #FFFFFF; --surface: #FFFFFF; --surface-alt: #F3F8FD; --border: #E1E9F1;
   --ink: #293D4B; --ink-muted: #5B6B75; --caution: #AE8256; --approved: #547D6D;
@@ -617,8 +621,6 @@ th.num .sorter { flex-direction: row-reverse; }
  * picture sits on top. */
 .loading-screen.with-picture:not(.compact) .loading-inner { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; justify-items: stretch; column-gap: var(--space-2xl); row-gap: var(--space-md); width: min(64rem, 100%); text-align: left; }
 .scene-side { display: grid; gap: var(--space-xs); justify-items: start; min-width: 0; max-width: 28rem; }
-.loading-page { margin: 0; font-size: var(--text-sm); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--gear-line); animation: rise 420ms var(--ease-out) 120ms both; }
-.compact .loading-page { color: var(--dpwh-navy); }
 .loading-about { margin: 0; color: var(--on-frame-muted); font-size: var(--text-md); line-height: 1.55; text-wrap: pretty; animation: rise 420ms var(--ease-out) 240ms both; }
 .compact .loading-about { color: var(--ink-muted); }
 .scene-side .loading-title, .scene-side .loading-step { margin: 0; }
@@ -633,41 +635,41 @@ th.num .sorter { flex-direction: row-reverse; }
 /* the water channel (D-096): the water and a small dredger rise together with
  * the real load; the waves roll, bubbles rise and the bucket dips */
 .water-tank { display: block; width: 100%; max-width: 26rem; height: auto; margin-block: var(--space-xs) var(--space-2xs); overflow: visible; animation: rise 420ms var(--ease-out) 340ms both; }
-.wt-bed { fill: rgba(169, 199, 227, 0.08); }
+.wt-bed { fill: var(--water-bed); }
 .compact .wt-bed { fill: var(--dpwh-blue-soft); }
 .wt-rim { fill: none; stroke: var(--on-frame-muted); stroke-width: 3; }
 .compact .wt-rim { stroke: var(--dpwh-blue); }
 .wt-marks path { fill: none; stroke: var(--on-frame-muted); stroke-width: 2.5; stroke-linecap: round; opacity: 0.7; }
 .compact .wt-marks path { stroke: var(--dpwh-blue); }
-.wt-back { fill: #3E7BB0; }
-.wt-front { fill: #5B9BD5; }
+.wt-back { fill: var(--water-back); }
+.wt-front { fill: var(--water-front); }
 .wt-wave { animation: wt-roll 3.2s linear infinite; }
 .wt-front { animation-duration: 2.2s; animation-direction: reverse; }
 @keyframes wt-roll { from { transform: translateX(0); } to { transform: translateX(-200px); } }
-.wt-bubbles circle { fill: rgba(255, 255, 255, 0.55); animation: wt-bubble 2.6s ease-in infinite; }
+.wt-bubbles circle { fill: var(--water-bubble); animation: wt-bubble 2.6s ease-in infinite; }
 .wt-bubbles circle:nth-child(2) { animation-delay: 0.7s; }
 .wt-bubbles circle:nth-child(3) { animation-delay: 1.4s; }
 .wt-bubbles circle:nth-child(4) { animation-delay: 2s; }
 @keyframes wt-bubble { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-60px); opacity: 0; } }
 .wt-boat { transform-box: fill-box; transform-origin: 50% 85%; animation: wt-rock 2.4s ease-in-out infinite; }
 @keyframes wt-rock { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-2px) rotate(3deg); } }
-.wt-hull { fill: #F2B233; stroke: #8A5A12; stroke-width: 1.5; stroke-linejoin: round; }
-.wt-cabin { fill: var(--cream); stroke: #8A5A12; stroke-width: 1.5; }
+.wt-hull { fill: var(--boat-hull); stroke: var(--boat-line); stroke-width: 1.5; stroke-linejoin: round; }
+.wt-cabin { fill: var(--cream); stroke: var(--boat-line); stroke-width: 1.5; }
 .wt-window { fill: var(--dpwh-navy); }
-.wt-crane, .wt-rope { fill: none; stroke: #E9E2D4; stroke-width: 2.5; stroke-linecap: round; }
+.wt-crane, .wt-rope { fill: none; stroke: var(--boat-crane); stroke-width: 2.5; stroke-linecap: round; }
 .compact .wt-crane, .compact .wt-rope { stroke: var(--dpwh-navy); }
 .wt-rope { stroke-width: 1.2; }
-.wt-bucket { fill: #8A5A12; }
+.wt-bucket { fill: var(--boat-line); }
 .wt-arm { transform-box: fill-box; transform-origin: 0% 95%; animation: wt-dig 3s ease-in-out infinite; }
 @keyframes wt-dig { 0%, 100% { transform: rotate(0deg); } 40% { transform: rotate(26deg); } 60% { transform: rotate(26deg); } }
 .ready .wt-boat { animation: wt-bob-done 520ms var(--ease-out) both; }
 @keyframes wt-bob-done { 40% { transform: translateY(-8px); } 70% { transform: translateY(1px); } to { transform: none; } }
 .scene-pic img { display: block; width: 100%; height: auto; }
-.scene-pic.framed img { border-radius: var(--radius-window, 24px); box-shadow: 0 18px 40px -22px rgba(0, 0, 0, 0.55); }
+.scene-pic.framed img { border-radius: var(--radius-window, 24px); box-shadow: 0 18px 40px -22px var(--shadow-picture); }
 .sp-move { transform-origin: 50% 100%; }
 /* a soft light that passes over the picture, kept to the picture's own shape */
 .sp-dashboard::after, .sp-people::after, .sp-choices::after { content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.38) 50%, transparent 65%) no-repeat;
+  background: linear-gradient(105deg, transparent 35%, var(--picture-glint) 50%, transparent 65%) no-repeat;
   background-size: 250% 100%; background-position: 130% 0;
   -webkit-mask: var(--sp-mask) center / 100% 100% no-repeat; mask: var(--sp-mask) center / 100% 100% no-repeat;
   animation: sp-glint 3.6s ease-in-out 1s infinite; }
@@ -701,7 +703,7 @@ th.num .sorter { flex-direction: row-reverse; }
   .scene-pic .sp-move, .ready .scene-pic .sp-move { animation: none !important; }
   .wt-wave, .wt-boat, .ready .wt-boat, .wt-arm { animation: none !important; }
   .wt-bubbles { display: none; }
-  .loading-page, .loading-about, .water-tank { animation: fade-in 400ms var(--ease-out) both !important; }
+  .loading-about, .water-tank { animation: fade-in 400ms var(--ease-out) both !important; }
   .scene-pic::after { animation: none !important; opacity: 0; }
   .scene-pic { animation: fade-in 400ms var(--ease-out) both !important; }
   .mascot, .loading-title, .loading-step { animation: fade-in 400ms var(--ease-out) both !important; }
@@ -838,6 +840,9 @@ form.fields.wide .notice { max-width: none; }
 @media (orientation: portrait) and (max-width: 47.99rem) and (pointer: coarse) { .rotate-tip:not([hidden]) { display: flex; } }
 /* ---------- choices (D-095) ---------- */
 .choice-panel { max-width: 52rem; }
+.choice-grid { display: grid; gap: var(--space-md); align-items: start; }
+.choice-grid > .choice-panel { margin: 0; }
+@media (min-width: 72rem) { .choice-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .choice-grid > .choice-panel { max-width: none; } }
 .choice-panel.rise-in { animation: rise 420ms var(--ease-out) both; animation-delay: calc(var(--n, 0) * 70ms); }
 .choice-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); flex-wrap: wrap; }
 .choice-head h2 { margin: 0; }
@@ -856,7 +861,7 @@ form.fields.wide .notice { max-width: none; }
 /* the on/off switch, like the panel in Chaste's picture: the knob slides, the track turns green */
 .switch { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 44px; padding: 0 var(--space-xs) 0 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
 .switch-track { position: relative; flex: none; width: 48px; height: 28px; border-radius: 999px; background: var(--track); box-shadow: inset 0 0 0 1px var(--border); transition: background-color 200ms var(--ease-out); }
-.switch-knob { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: transform 240ms var(--ease-spring); }
+.switch-knob { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 3px var(--shadow-knob); transition: transform 240ms var(--ease-out); }
 .switch[aria-checked="true"] .switch-track { background: var(--approved); box-shadow: none; }
 .switch[aria-checked="true"] .switch-knob { transform: translateX(20px); }
 .switch[aria-busy="true"] { opacity: 0.7; cursor: progress; }
@@ -865,3 +870,9 @@ form.fields.wide .notice { max-width: none; }
 .line-row.check { border-color: var(--pastel-peach-line); background: var(--tint-peach); border-radius: var(--radius-panel); }
 .line-row .line-note { grid-column: 1 / -1; margin: 0; font-size: var(--text-sm); color: var(--wait-ink); }
 @media (min-width: 48rem) { .line-row.check { box-shadow: 0 0 0 var(--space-2xs) var(--tint-peach), 0 0 0 calc(var(--space-2xs) + 1px) var(--pastel-peach-line); border-radius: var(--radius-input); } }
+@media (max-width: 30rem) {
+  /* admins have seven places (D-095): on narrow phones only the current one keeps its
+   * word under the icon, so all seven fit; the words stay for screen readers */
+  .dock .nav:has(> li[data-admin-only]:not([hidden])) a:not([aria-current="page"]) span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .dock .nav:has(> li[data-admin-only]:not([hidden])) a:not([aria-current="page"]) { min-width: 44px; }
+}
