@@ -1431,7 +1431,7 @@
     loadFund(body);
   }
 
-  function loadFund(region) {
+  function loadFund(region, after) {
     region.setAttribute('aria-busy', 'true');
     region.textContent = '';
     var ld = loaderIn(region, 'Opening request #' + BOOT.focusId);
@@ -1448,6 +1448,7 @@
       region.appendChild(allotmentBlock(f, region));
       region.appendChild(documentsBlock(f.documents || []));
       region.appendChild(historyBlock(f.history));
+      if (after) { try { after(f); } catch (ignore) { /* the page itself loaded fine */ } }
     }).catch(function (e) {
       ld.stop();
       if (isAuthError(e)) { setToken(''); start(); return; }
@@ -1542,7 +1543,7 @@
     if (newer) box.appendChild(el('p', { 'class': 'notice warn' }, 'A newer program of work (file #' + file.id + ') was uploaded after this allotment was read. Read it to see what changed; nothing is saved until you confirm.'));
     else if (byHand && f.aiReady) box.appendChild(el('p', { 'class': 'help' }, 'This allotment was typed by hand. You can read program of work file #' + file.id + ' with AI to compare; nothing is saved until you confirm.'));
     var again = function () { return allotmentChange(f, region, sec); };
-    var open = function (editor) { sec.replaceChild(editor, box); var t = $('#a-total', editor); if (t) t.focus(); };
+    var open = function (editor) { sec.replaceChild(editor, box); showEditor(editor); };
     var acts = el('div', { 'class': 'actions' });
     var msg = el('p', { 'class': 'help', role: 'status' });
     var current = (f.details && f.details.length ? f.details : f.allotment.rows.map(function (r) {
@@ -1550,7 +1551,7 @@
     }));
     if (f.aiReady && file) {
       var readLabel = newer ? 'Read the newer file with AI' : byHand ? 'Read the file with AI' : 'Read the file again with AI';
-      var read = el('button', { type: 'button', 'class': newer || byHand ? 'btn primary' : 'btn' }, readLabel);
+      var read = el('button', { type: 'button', 'class': newer || byHand ? 'btn primary' : 'btn', 'data-auto-read': '' }, readLabel);
       read.addEventListener('click', function () {
         read.disabled = true; read.setAttribute('aria-busy', 'true'); read.textContent = 'Reading…';
         msg.classList.remove('error');
@@ -1685,7 +1686,7 @@
       }).then(function (r) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
         toast(r.file ? 'Saved. The file is stored as ' + r.file + '.' : 'Evaluation saved.');
-        loadFund(region);
+        loadFund(region, r.file ? function (f) { autoRead(f, region); } : null);
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
         btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = ev ? 'Save changes' : 'Save evaluation';
@@ -1705,6 +1706,21 @@
     return sec;
   }
 
+  // Right after a program of work is uploaded, the AI starts reading it by itself (D-092).
+  // Nothing is saved: the person still checks and edits the lines, then saves.
+  function autoRead(f, region) {
+    var file = programFile(f), docs = f.documents || [];
+    // Only a newly uploaded program of work on a request that is not rejected, and never a file already read.
+    if (!f.aiReady || !f.workItems || !f.evaluation || !file || !docs.length || docs[0].id !== file.id) return;
+    if (!/PROGRAM/.test(String(file.description).toUpperCase()) || statusTone(f.status) === 'no' || f.lastReadDocId === file.id) return;
+    var b = $('[data-auto-read]', region);
+    if (!b || b.disabled) return;
+    var sec = b.closest('section');
+    if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'start', behavior: stillMotion() ? 'auto' : 'smooth' });
+    // A short pause so screen readers hear "The AI is reading…" from the new status line.
+    setTimeout(function () { if (!b.disabled && document.body.contains(b)) b.click(); }, 150);
+  }
+
   // ---------- allotment: AI reading and review before saving (slice 3 PR 3) ----------
   function programFile(f) {
     return (f.documents || []).filter(function (d) { return !d.checklist && d.description !== 'REQUEST'; })[0] || null;
@@ -1717,13 +1733,15 @@
     var file = programFile(f);
     var msg = el('p', { 'class': 'help', role: 'status' });
     if (f.aiReady && file) {
-      var read = el('button', { type: 'button', 'class': 'btn primary' }, 'Read with AI');
+      var read = el('button', { type: 'button', 'class': 'btn primary', 'data-auto-read': '' }, 'Read with AI');
       read.addEventListener('click', function () {
         read.disabled = true; read.setAttribute('aria-busy', 'true'); read.textContent = 'Reading…';
         msg.classList.remove('error');
         msg.textContent = 'The AI is reading ' + (file.description || 'the file').toLowerCase() + '. This can take up to a minute.';
         call('readProgram', { fundId: f.id, documentId: file.id }).then(function (p) {
-          sec.replaceChild(allotmentEditor(f, region, p, sec), box);
+          var ed = allotmentEditor(f, region, p, sec);
+          sec.replaceChild(ed, box);
+          showEditor(ed);
         }).catch(function (e) {
           if (isAuthError(e)) { setToken(''); start(); return; }
           read.disabled = false; read.removeAttribute('aria-busy'); read.textContent = 'Read with AI';
@@ -1743,12 +1761,20 @@
     return box;
   }
 
+  // Focus the AI's note (or the total) and bring it to the middle of the screen, clear of the toast and menu.
+  function showEditor(ed) {
+    var t = $('.ai-ready', ed) || $('#a-total', ed);
+    if (!t) return;
+    try { t.focus({ preventScroll: true }); } catch (e) { t.focus(); }
+    if (t.scrollIntoView) t.scrollIntoView({ block: 'center', behavior: stillMotion() ? 'auto' : 'smooth' });
+  }
+
   function allotmentEditor(f, region, p, sec, back) {
     var wrap = el('div', { 'class': 'allot-editor' });
     var form = el('form', { novalidate: '' });
     if (p.fromAi) {
-      var n = el('div', { 'class': 'notice warn' });
-      n.appendChild(el('p', {}, 'The AI read ' + (p.document || 'the program of work').toLowerCase() + ' and found ' + p.lines.length + ' lines. Check every line against the file before saving; nothing is saved yet.'));
+      var n = el('div', { 'class': 'notice warn ai-ready', tabindex: '-1', role: 'group', 'aria-labelledby': 'ai-ready-p' });
+      n.appendChild(el('p', { id: 'ai-ready-p' }, 'The AI read ' + (p.document || 'the program of work').toLowerCase() + ' and found ' + p.lines.length + ' lines. Check every line against the file before saving; nothing is saved yet.'));
       var file = programFile(f);
       if (file && file.link) { var a = el('a', { href: file.link, target: '_blank', rel: 'noopener' }, 'Open the file'); a.appendChild(el('span', { 'class': 'visually-hidden' }, ' (Google Drive, new tab)')); n.appendChild(a); }
       if (p.notes) n.appendChild(el('p', {}, 'AI note: ' + p.notes));
