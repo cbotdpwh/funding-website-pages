@@ -715,3 +715,7 @@ form.fields.wide .notice { max-width: none; }
 /* five doors for admins and the owner (D-089 order): three then two, one row only on very wide screens */
 @media (min-width: 48rem) { .tiles.n5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 100rem) { .tiles.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+/* lines the AI was not sure of (handwritten figures, D-093) */
+.line-row.check { border-color: var(--pastel-peach-line); background: var(--tint-peach); border-radius: var(--radius-panel); }
+.line-row .line-note { grid-column: 1 / -1; margin: 0; font-size: var(--text-sm); color: var(--wait-ink); }
+@media (min-width: 48rem) { .line-row.check { box-shadow: 0 0 0 var(--space-2xs) var(--tint-peach), 0 0 0 calc(var(--space-2xs) + 1px) var(--pastel-peach-line); border-radius: var(--radius-input); } }

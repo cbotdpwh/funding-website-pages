@@ -1777,6 +1777,9 @@
       n.appendChild(el('p', { id: 'ai-ready-p' }, 'The AI read ' + (p.document || 'the program of work').toLowerCase() + ' and found ' + p.lines.length + ' lines. Check every line against the file before saving; nothing is saved yet.'));
       var file = programFile(f);
       if (file && file.link) { var a = el('a', { href: file.link, target: '_blank', rel: 'noopener' }, 'Open the file'); a.appendChild(el('span', { 'class': 'visually-hidden' }, ' (Google Drive, new tab)')); n.appendChild(a); }
+      var hw = p.lines.filter(function (l) { return l.handwritten; }).length, ck = p.lines.filter(function (l) { return l.check; }).length;
+      if (hw) n.appendChild(el('p', {}, hw + (hw === 1 ? ' line uses' : ' lines use') + ' handwritten evaluated figures.' + (ck ? ' ' + ck + (ck === 1 ? ' line is' : ' lines are') + ' marked "Check this line": compare those with the file first.' : '')));
+      else if (ck) n.appendChild(el('p', {}, ck + (ck === 1 ? ' line is' : ' lines are') + ' marked "Check this line": compare those with the file first.'));
       if (p.notes) n.appendChild(el('p', {}, 'AI note: ' + p.notes));
       wrap.appendChild(n);
     }
@@ -1833,6 +1836,11 @@
         list.removeChild(row); refresh();
         var focusTo = next ? $('select', next) : add; focusTo.focus();
       });
+      if (l && l.check) {
+        row.classList.add('check');
+        $all('select, input', row).forEach(function (x) { x.setAttribute('aria-describedby', 'line-note-' + count); });
+        row.appendChild(el('p', { 'class': 'line-note', id: 'line-note-' + count }, 'Check this line: the AI was not sure of a figure' + (l.handwritten ? ' (handwritten)' : '') + '.'));
+      }
       row.addEventListener('input', refresh);
       list.appendChild(row);
       return row;
