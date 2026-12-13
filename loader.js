@@ -60,55 +60,67 @@
     '</g></g></g></g></g></g>' +
     '</svg>';
 
-  // What he is doing while a page loads (Chaste, 2026-12-13): each front-page
-  // panel has its own little scene, drawn in front of him at his window sill.
-  // Flat shapes in the mascot's own style; the motion lives in styles.css
-  // (classes mp-*), with a still version when the computer asks for less motion.
-  var SCENES = {
-    // Dashboard: sorting the bars of a chart, a magnifying glass going over the figures
-    dashboard:
-      '<rect class="mp-paper" x="420" y="840" width="440" height="270" rx="30"/>' +
-      '<line class="mp-ink-line" x1="470" y1="1062" x2="810" y2="1062"/>' +
-      [491, 571, 651, 731].map(function (x, i) {
-        return '<rect class="mp-bar mp-bar' + (i + 1) + (i === 3 ? ' mp-hot' : '') + '" x="' + x + '" y="902" width="58" height="160" rx="10"/>';
-      }).join('') +
-      '<g class="mp-lens"><circle class="mp-glass" cx="560" cy="905" r="56"/><line class="mp-handle" x1="600" y1="945" x2="652" y2="997"/></g>',
-    // Upload requests: handing over a request letter
-    upload:
-      '<g class="mp-give">' +
-      '<path class="mp-paper" d="M500 820 H730 L790 880 V1140 H500 Z"/>' +
-      '<path class="mp-fold" d="M730 820 V880 H790"/>' +
-      '<rect class="mp-tab" x="530" y="860" width="150" height="40" rx="12"/>' +
-      [940, 990, 1040, 1090].map(function (y, i) { return '<line class="mp-soft" x1="532" y1="' + y + '" x2="' + (i === 3 ? 660 : 758) + '" y2="' + y + '"/>'; }).join('') +
-      '<circle class="mp-badge" cx="780" cy="1120" r="62"/><path class="mp-arrow" d="M780 1150 V1086 M752 1112 L780 1084 L808 1112"/>' +
-      '</g>',
-    // Update requests: showing a checklist, ticking it item by item
-    update:
-      '<g class="mp-show">' +
-      '<rect class="mp-board" x="465" y="815" width="350" height="340" rx="28"/>' +
-      '<rect class="mp-sheet" x="492" y="858" width="296" height="272" rx="12"/>' +
-      '<rect class="mp-clip" x="580" y="792" width="120" height="58" rx="18"/>' +
-      [925, 995, 1065].map(function (y, i) {
-        return '<rect class="mp-box" x="522" y="' + (y - 24) + '" width="48" height="48" rx="10"/>' +
-          '<line class="mp-soft" x1="598" y1="' + y + '" x2="' + (i === 2 ? 700 : 756) + '" y2="' + y + '"/>' +
-          '<path class="mp-tick mp-tick' + (i + 1) + '" pathLength="1" d="M532 ' + y + ' L545 ' + (y + 13) + ' L566 ' + (y - 15) + '"/>';
-      }).join('') +
-      '</g>',
-    // People: going down a list of names, one row at a time
-    people:
-      '<rect class="mp-paper" x="450" y="828" width="380" height="304" rx="26"/>' +
-      '<g class="mp-scan"><rect class="mp-row-hi" x="468" y="852" width="344" height="56" rx="14"/><path class="mp-point" d="M440 862 L470 880 L440 898 Z"/></g>' +
-      [880, 940, 1000, 1060].map(function (y, i) {
-        return '<circle class="mp-face mp-face' + (i % 2) + '" cx="508" cy="' + y + '" r="20"/>' +
-          '<line class="mp-soft" x1="546" y1="' + y + '" x2="' + [770, 720, 750, 690][i] + '" y2="' + y + '"/>';
-      }).join(''),
-    // Role requests: a check and an X, and he is thinking about which one to pick
-    roles:
-      '<g class="mp-think"><circle class="mp-cloud" cx="852" cy="430" r="18"/><circle class="mp-cloud" cx="905" cy="365" r="28"/>' +
-      '<circle class="mp-cloud" cx="1015" cy="240" r="100"/><text class="mp-q" x="1015" y="285" text-anchor="middle">?</text></g>' +
-      '<g class="mp-yes"><circle class="mp-good" cx="420" cy="985" r="82"/><path class="mp-mark" d="M378 987 L408 1017 L462 957"/></g>' +
-      '<g class="mp-no"><circle class="mp-bad" cx="860" cy="985" r="82"/><path class="mp-mark" d="M824 949 L896 1021 M896 949 L824 1021"/></g>'
+  // What he is doing while a page loads (Chaste, 2026-12-13, D-095): Chaste's
+  // own pictures, one per front-page panel. Chaste then asked (D-096) for the
+  // picture on the left, a short word on what the page is for on the right,
+  // and the progress shown as water filling a channel, with a small dredger
+  // riding the water up. The white behind the eagle is cut away so he stands
+  // on the dark cover; the choices picture keeps its own background in a
+  // rounded frame. The light motion for each scene lives in styles.css (sp-*).
+  var PICTURES = {
+    dashboard: { src: 'scene-dashboard.webp', w: 960, h: 636, page: 'Dashboard',
+      about: 'The summary of every funding request, the same one guests see: the total allotment, how much has been evaluated, and where each request stands.' },
+    upload: { src: 'scene-upload.webp', w: 960, h: 685, page: 'Upload requests',
+      about: 'Log a new funding request from its letter or file. Every request you add is saved and logged.' },
+    update: { src: 'scene-update.webp', w: 925, h: 932, page: 'Update requests',
+      about: 'Open a request to evaluate it and upload its documents.' },
+    people: { src: 'scene-people.webp', w: 960, h: 668, page: 'People',
+      about: 'See who uses the site, and switch accounts off or back on. Every change is logged.' },
+    roles: { src: 'scene-roles.webp', w: 960, h: 659, page: 'Role requests',
+      about: 'Approve or deny people who ask for the user or admin role.' },
+    choices: { src: 'scene-choices.webp', w: 960, h: 720, framed: true, page: 'Choices',
+      about: 'Add choices to the form lists, or switch them off and back on. Switched-off choices stay in the records.' }
   };
+  function pictureFigure(name) {
+    var pic = PICTURES[name];
+    return '<div class="scene-pic sp-' + name + (pic.framed ? ' framed' : '') + '" style="--sp-mask: url(' + pic.src + ')" aria-hidden="true">' +
+      '<div class="sp-move"><img src="' + pic.src + '" alt="" width="' + pic.w + '" height="' + pic.h + '" decoding="async"></div></div>';
+  }
+
+  // The water channel (D-096). The channel is 400 by 120 units; the water's
+  // surface rises from the floor (y 112) to near the brim (y 40) as the real
+  // load finishes, so the dredger riding it stays in view when full.
+  var TANK_LOW = 112, TANK_HIGH = 40, TANK_RISE = TANK_LOW - TANK_HIGH;
+  function wave(y, amp, len) { // a repeating wave from x -400 to 800, closed below
+    var d = 'M-400 ' + y;
+    for (var x = -400; x < 800; x += len) d += 'q' + (len / 4) + ' ' + (-amp) + ' ' + (len / 2) + ' 0t' + (len / 2) + ' 0';
+    return d + 'V200H-400Z';
+  }
+  function tankFigure(n) {
+    var clip = 'wt-clip-' + n;
+    return '<svg class="water-tank" viewBox="0 0 400 128" aria-hidden="true" focusable="false">' +
+      '<defs><clipPath id="' + clip + '"><rect x="6" y="6" width="388" height="112" rx="16"/></clipPath>' +
+      '<clipPath id="' + clip + '-under"><rect x="-10" y="' + (TANK_LOW + 6) + '" width="420" height="100"/></clipPath></defs>' +
+      '<rect class="wt-bed" x="6" y="6" width="388" height="112" rx="16"/>' +
+      '<g clip-path="url(#' + clip + ')">' +
+      '<g class="wt-water">' +
+      '<path class="wt-wave wt-back" d="' + wave(TANK_LOW, 5, 100) + '"/>' +
+      '<path class="wt-wave wt-front" d="' + wave(TANK_LOW + 3, 3, 50) + '"/>' +
+      // bubbles stay under the surface: their clip rides up with the water
+      '<g clip-path="url(#' + clip + '-under)"><g class="wt-bubbles"><circle cx="70" cy="' + (TANK_LOW + 50) + '" r="3"/><circle cx="190" cy="' + (TANK_LOW + 62) + '" r="2.4"/><circle cx="300" cy="' + (TANK_LOW + 56) + '" r="3.4"/><circle cx="350" cy="' + (TANK_LOW + 66) + '" r="2"/></g></g>' +
+      '</g></g>' +
+      // level marks on the channel wall, like a river gauge
+      '<g class="wt-marks"><path d="M18 ' + TANK_HIGH + 'h12M18 ' + (TANK_HIGH + TANK_RISE / 4) + 'h7M18 ' + (TANK_HIGH + TANK_RISE / 2) + 'h12M18 ' + (TANK_HIGH + 3 * TANK_RISE / 4) + 'h7"/></g>' +
+      // the dredger: a hull, a cabin and a crane arm whose bucket dips and lifts
+      '<g class="wt-ride"><g class="wt-boat">' +
+      '<path class="wt-hull" d="M-30 -2h62l-8 12h-46z"/>' +
+      '<rect class="wt-cabin" x="-22" y="-16" width="18" height="14" rx="2"/>' +
+      '<rect class="wt-window" x="-18" y="-13" width="10" height="5" rx="1"/>' +
+      '<g class="wt-arm"><path class="wt-crane" d="M2 -3L26 -22"/><path class="wt-rope" d="M26 -22V-8"/><path class="wt-bucket" d="M21 -8h10l-2 6h-6z"/></g>' +
+      '</g></g>' +
+      '<rect class="wt-rim" x="6" y="6" width="388" height="112" rx="16"/>' +
+      '</svg>';
+  }
 
   // Loaders still working, and the welcome screen (splash) if it is up.
   // While the splash is up, other loaders stay hidden behind it, and the
@@ -153,28 +165,50 @@
     bar.setAttribute('aria-valuemax', '100');
     bar.setAttribute('aria-valuenow', '0');
     made++;
-    var scene = opts.scene && SCENES[opts.scene] ? opts.scene : '';
-    var figure = scene ? FIGURE.replace('<svg class="mascot"', '<svg class="mascot scene-' + scene + '"')
-      .replace(/<\/svg>$/, '<g class="ml-prop">' + (scene === 'roles' ? SCENES[scene] :
-        '<g transform="translate(640 980) scale(1.12) translate(-640 -980)">' + SCENES[scene] + '</g>') + '</g></svg>') : FIGURE;
-    inner.innerHTML = figure.replace(/(id="|url\(#)(ml-gear|ml-inside)/g, function (m, pre, name) { return pre + name + '-' + made; });
+    var scene = opts.scene && PICTURES[opts.scene] ? opts.scene : '';
+    if (scene) box.classList.add('with-picture');
+    inner.innerHTML = scene ? pictureFigure(scene) : FIGURE.replace(/(id="|url\(#)(ml-gear|ml-inside)/g, function (m, pre, name) { return pre + name + '-' + made; });
     var title = document.createElement('p');
     title.className = 'loading-title';
     title.textContent = label;
     var step = document.createElement('p');
     step.className = 'loading-step';
     step.textContent = opts.step || 'Getting things ready';
-    inner.appendChild(title);
-    inner.appendChild(step);
+    if (scene) {
+      // the right-hand side (D-096): which page, what it is for, then the water
+      var side = document.createElement('div');
+      side.className = 'scene-side';
+      var page = document.createElement('p');
+      page.className = 'loading-page';
+      page.textContent = PICTURES[scene].page;
+      var about = document.createElement('p');
+      about.className = 'loading-about';
+      about.textContent = PICTURES[scene].about;
+      side.appendChild(page);
+      side.appendChild(title);
+      side.appendChild(about);
+      side.insertAdjacentHTML('beforeend', tankFigure(made));
+      side.appendChild(step);
+      inner.appendChild(side);
+    } else {
+      inner.appendChild(title);
+      inner.appendChild(step);
+    }
     box.appendChild(inner);
-    var fill = inner.querySelector('.ml-fill');
-    var disc = inner.querySelector('.ml-disc');
+    var fill = scene ? [inner.querySelector('.wt-water'), inner.querySelector('.wt-ride')] : inner.querySelector('.ml-fill');
+    // where the page opens from when he leaves: his round window, or the middle of the picture
+    var disc = inner.querySelector(scene ? '.scene-pic' : '.ml-disc');
     var gone = false;
     var calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-    spin(inner.querySelector('svg'), function () { return gone; }, calm ? 12 : 24); // slower when the computer asks for less motion
+    if (!scene) spin(inner.querySelector('svg'), function () { return gone; }, calm ? 12 : 24); // slower when the computer asks for less motion
 
     var p = 0, cap = 0.15, timer = null, finished = false;
-    function level(v) { fill.style.transform = 'translateY(' + (SPAN * (1 - v)).toFixed(1) + 'px)'; }
+    function level(v) {
+      if (!scene) { fill.style.transform = 'translateY(' + (SPAN * (1 - v)).toFixed(1) + 'px)'; return; }
+      // the water and the dredger rise together; the boat sits on the surface
+      fill[0].setAttribute('transform', 'translate(0 ' + (-TANK_RISE * v).toFixed(2) + ')');
+      fill[1].setAttribute('transform', 'translate(200 ' + (TANK_LOW - 5 - TANK_RISE * v).toFixed(2) + ') scale(1.2)');
+    }
     // p is where the load really is; the blue glides after it every frame
     // (D-075), so steps and the slow creep read as one smooth rise, never a jump.
     var shown = 0;
@@ -254,7 +288,7 @@
                 var ox = cx - r.left, oy = Math.max(top, Math.min(bottom, cy - r.top));
                 target.style.setProperty('--ox', Math.round(ox) + 'px');
                 target.style.setProperty('--oy', Math.round(oy) + 'px');
-                target.style.setProperty('--r0', Math.round(d && d.width ? d.width / 2 : 48) + 'px');
+                target.style.setProperty('--r0', Math.round(d && d.width ? Math.min(d.width, d.height) / 2 : 48) + 'px');
                 target.style.setProperty('--or', Math.ceil(Math.hypot(Math.max(ox, r.width - ox), Math.max(oy - top, bottom - oy))) + 'px');
                 target.classList.remove('open-from-centre');
                 void target.offsetWidth; // restart the animation if it ran before

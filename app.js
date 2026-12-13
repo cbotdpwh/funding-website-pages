@@ -9,7 +9,7 @@
   var HELLO_KEY = 'fw_hello'; // set once the eagle has welcomed this tab
   var FLASH_KEY = 'fw_flash'; // a confirmation to show on the next page (after a save that opens another page)
   var ROTATE_KEY = 'fw_tip_rotate'; // set once the "turn your phone sideways" tip was dismissed
-  var PAGES = ['home', 'dashboard', 'new', 'requests', 'fund', 'signin', 'request', 'approvals', 'users'];
+  var PAGES = ['home', 'dashboard', 'new', 'requests', 'fund', 'signin', 'request', 'approvals', 'users', 'choices'];
   var q = new URLSearchParams(location.search);
   var BOOT = {
     page: PAGES.indexOf(q.get('page')) >= 0 ? q.get('page') : 'dashboard',
@@ -658,6 +658,17 @@
       box(36, 26, z, 16, 6, 2).forEach(function (f) { s.push({ pts: f, accent: true }); });
       return s;
     },
+    // a panel of three switches, the middle one orange and switched on: the form choices (D-095)
+    switches: function () {
+      var s = [];
+      box(0, 0, 0, 64, 44, 3).forEach(function (f) { s.push({ pts: f }); });
+      [9, 21, 33].forEach(function (y, i) {
+        s.push(line([7, y + 1, 3], [27, y + 1, 3]));
+        box(36, y - 2, 3, 20, 7, 2).forEach(function (f) { s.push({ pts: f, accent: i === 1 }); });
+        box(i === 1 ? 47 : 37, y - 1.5, 5, 8, 6, 2.5).forEach(function (f) { s.push({ pts: f }); });
+      });
+      return s;
+    },
     // an ID card with an orange clip: someone asking for access
     people: function () {
       var s = [];
@@ -735,6 +746,7 @@
       // the account work sits on its own row in its own shade (Chaste, 2026-12-13)
       t.push({ page: 'users', art: 'team', people: true, title: 'People', text: s.role === 'OWNER' ? 'Switch accounts off or back on, and manage admins.' : 'Switch user accounts off or back on.' });
       t.push({ page: 'approvals', art: 'people', people: true, title: 'Role requests', text: 'Approve or deny people who ask for the user or admin role.', fig: 'waiting' });
+      t.push({ page: 'choices', art: 'switches', people: true, title: 'Choices', text: 'Add choices to the form lists, or switch them off and back on.' });
     }
     return t;
   }
@@ -2144,6 +2156,218 @@
     });
   }
 
+  // ---------- choices (Chaste, 2026-12-13, D-095) ----------
+  // An admin or the owner adds a choice to a form list, or switches one off and
+  // back on. Switching off never deletes: old requests keep the name, and new
+  // forms stop offering it. Every change is saved and logged by the back office.
+  var CHOICE_INTRO = {
+    sources: 'Where the money comes from. The allotment feeds the dashboard meters.',
+    purposes: 'What a request is for. Each purpose has its own checklist below.',
+    statuses: 'Where a request stands. FOR EVALUATION is where every new request starts, so it stays on.',
+    checklist: 'The documents each fund purpose needs. A new item gets the next number for its purpose.'
+  };
+
+  function renderChoices() {
+    var body = $('#choices-body');
+    var s = state.session;
+    body.textContent = '';
+    if (!s.signedIn) {
+      var p = el('div', { 'class': 'panel' }); body.appendChild(p);
+      signInPanel(p, 'Sign in with Google to manage the choices on the forms.');
+      return;
+    }
+    if (!isAdmin(s)) {
+      body.appendChild(el('p', { 'class': 'notice' }, 'Only an admin or the owner can change the choices. You are signed in as ' + roleLabel(s.role).toLowerCase() + '.'));
+      return;
+    }
+    var region = el('div', { 'aria-live': 'polite', 'aria-busy': 'true', 'class': 'list-region' });
+    body.appendChild(region);
+    loadChoices(region);
+  }
+
+  // again: a refresh after a save covers only the lists, with the small loader
+  function loadChoices(region, keep) {
+    keep = keep || {};
+    region.setAttribute('aria-busy', 'true');
+    var ld = loaderIn(region, keep.again ? 'Refreshing the choices' : 'Loading the choices', keep.again ? { compact: true, delay: 250 } : { scene: 'choices' });
+    call('listChoices').then(function (res) {
+      return ld.done().then(function () { return res; });
+    }).then(function (res) {
+      region.setAttribute('aria-busy', 'false');
+      region.textContent = '';
+      var calm = stillMotion();
+      res.lists.forEach(function (list, i) {
+        var sec = choicePanel(list, res.purposes, region, keep);
+        if (!calm) sec.style.setProperty('--n', String(i));
+        region.appendChild(sec);
+      });
+      if (keep.focus) { var f = $(keep.focus, region); if (f) f.focus(); }
+    }).catch(function (e) {
+      ld.stop();
+      if (isAuthError(e)) { setToken(''); start(); return; }
+      errorBox(region, 'the choices', e, function () { loadChoices(region); });
+    });
+  }
+
+  function choicePanel(list, purposes, region, keep) {
+    var sec = el('section', { 'class': 'panel choice-panel' + (stillMotion() ? '' : ' rise-in'), 'aria-labelledby': 'ch-' + list.key });
+    var head = el('div', { 'class': 'choice-head' });
+    head.appendChild(el('h2', { id: 'ch-' + list.key }, list.title));
+    var on = list.rows.filter(function (r) { return r.active; }).length;
+    head.appendChild(el('span', { 'class': 'chip' }, on + ' on · ' + (list.rows.length - on) + ' off'));
+    sec.appendChild(head);
+    sec.appendChild(el('p', { 'class': 'help' }, CHOICE_INTRO[list.key] || ''));
+
+    // checklist items are many: show one purpose at a time
+    var pick = null;
+    if (list.grouped) {
+      var ids = Object.keys(purposes).map(Number).sort(function (a, b) { return a - b; });
+      var chosen = keep.purpose && purposes[keep.purpose] ? keep.purpose : ids[0];
+      var f = el('div', { 'class': 'field choice-filter' });
+      f.appendChild(el('label', { 'for': 'ch-purpose' }, 'Fund purpose'));
+      pick = el('select', { id: 'ch-purpose' });
+      ids.forEach(function (id) {
+        var o = el('option', { value: String(id) }, purposes[id]);
+        if (id === chosen) o.selected = true;
+        pick.appendChild(o);
+      });
+      f.appendChild(pick);
+      sec.appendChild(f);
+    }
+
+    var cols = ['No.', 'Choice'].concat(list.amount ? ['Allotment'] : [], ['On the forms']);
+    var table = el('table', { 'class': 'ledger choice-table' });
+    table.appendChild(el('caption', { 'class': 'visually-hidden' }, list.title));
+    var tr = el('tr');
+    cols.forEach(function (c) { tr.appendChild(el('th', { scope: 'col' }, c)); });
+    var thead = el('thead'); thead.appendChild(tr); table.appendChild(thead);
+    var tbody = el('tbody'); table.appendChild(tbody);
+    function fill() {
+      tbody.textContent = '';
+      var g = pick ? Number(pick.value) : null;
+      var rows = list.rows.filter(function (r) { return g === null || r.group === g; });
+      if (!rows.length) {
+        var e = el('tr'); var td = el('td', { colspan: String(cols.length), 'class': 'sub' }, 'Nothing in this list yet. Add the first one below.');
+        e.appendChild(td); tbody.appendChild(e);
+      }
+      rows.forEach(function (r) { tbody.appendChild(choiceRow(list, r, cols, region, pick)); });
+    }
+    fill();
+    if (pick) pick.addEventListener('change', fill);
+    sec.appendChild(table);
+    sec.appendChild(choiceAddForm(list, region, pick));
+    return sec;
+  }
+
+  function choiceRow(list, r, cols, region, pick) {
+    var tr = el('tr', { 'data-choice': list.key + '-' + r.id, 'class': r.active ? '' : 'is-off' });
+    var c = cell('No.', 'num'); c.v.textContent = '#' + r.id; tr.appendChild(c.td);
+    c = cell('Choice'); c.v.textContent = r.name; tr.appendChild(c.td);
+    if (list.amount) { c = cell('Allotment', 'num'); c.v.textContent = r.amount === null || r.amount === undefined ? '—' : peso(r.amount); tr.appendChild(c.td); }
+    c = cell('On the forms');
+    if (r.locked) {
+      c.v.appendChild(el('span', { 'class': 'chip ok' }, 'On'));
+      c.v.appendChild(el('span', { 'class': 'sub' }, 'Used by the site, so it stays on'));
+    } else choiceSwitch(c.v, list, r, region, pick);
+    tr.appendChild(c.td);
+    return tr;
+  }
+
+  // An on/off switch, like the panel in Chaste's picture. Switching off asks
+  // first, in place; switching back on is safe, so it saves at once.
+  function choiceSwitch(cellV, list, r, region, pick) {
+    cellV.textContent = '';
+    var sw = el('button', { type: 'button', role: 'switch', 'class': 'switch', 'aria-checked': r.active ? 'true' : 'false', 'aria-label': r.name + ' on the forms' });
+    var track = el('span', { 'class': 'switch-track', 'aria-hidden': 'true' });
+    track.appendChild(el('span', { 'class': 'switch-knob' }));
+    sw.appendChild(track);
+    sw.appendChild(el('span', { 'class': 'switch-text', 'aria-hidden': 'true' }, r.active ? 'On' : 'Off'));
+    cellV.appendChild(sw);
+    sw.addEventListener('click', function () {
+      if (!r.active) { saveSwitch(cellV, sw, null, list, r, true, region, pick); return; }
+      $all('.choice-table .confirm [data-cancel]').forEach(function (b) { b.click(); });
+      cellV.textContent = '';
+      var box = el('div', { 'class': 'confirm' });
+      var qid = 'cq-' + list.key + '-' + r.id;
+      box.appendChild(el('p', { id: qid }, 'Switch off ' + r.name + '? New forms stop offering it. Requests that already use it keep it.'));
+      var yes = el('button', { type: 'button', 'class': 'btn primary', 'aria-describedby': qid }, 'Yes, switch off');
+      var no = el('button', { type: 'button', 'class': 'btn', 'data-cancel': '' }, 'Cancel');
+      var msg = el('p', { 'class': 'help', role: 'status' });
+      box.appendChild(yes); box.appendChild(no); box.appendChild(msg);
+      cellV.appendChild(box);
+      yes.focus();
+      no.addEventListener('click', function () { choiceSwitch(cellV, list, r, region, pick); $('button', cellV).focus(); });
+      yes.addEventListener('click', function () { saveSwitch(cellV, yes, no, list, r, false, region, pick, msg); });
+    });
+  }
+
+  function saveSwitch(cellV, btn, other, list, r, active, region, pick, msg) {
+    var label = btn.textContent;
+    btn.disabled = true; if (other) other.disabled = true; btn.setAttribute('aria-busy', 'true');
+    if (btn.classList.contains('switch')) { btn.setAttribute('aria-checked', active ? 'true' : 'false'); $('.switch-text', btn).textContent = active ? 'On' : 'Off'; } // the knob moves at once
+    else btn.textContent = 'Saving…';
+    call('setChoiceStatus', list.key, r.id, active).then(function () {
+      choicesChanged();
+      toast((active ? 'Switched on: ' : 'Switched off: ') + r.name + '. Saved and logged.');
+      loadChoices(region, { again: true, purpose: pick ? Number(pick.value) : null, focus: '[data-choice="' + list.key + '-' + r.id + '"] .switch' });
+    }).catch(function (e) {
+      if (isAuthError(e)) { setToken(''); start(); return; }
+      btn.disabled = false; if (other) other.disabled = false; btn.removeAttribute('aria-busy');
+      if (btn.classList.contains('switch')) {
+        btn.setAttribute('aria-checked', r.active ? 'true' : 'false'); $('.switch-text', btn).textContent = r.active ? 'On' : 'Off';
+        var m = el('p', { 'class': 'help error', role: 'alert' }, niceError(e));
+        cellV.appendChild(m);
+      } else { btn.textContent = label; msg.textContent = niceError(e); msg.classList.add('error'); }
+    });
+  }
+
+  function choicesChanged() {
+    // the dashboard and lists show choice names: fetch them fresh next time
+    store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
+  }
+
+  function choiceAddForm(list, region, pick) {
+    var form = el('form', { 'class': 'choice-add', novalidate: '' });
+    var nid = 'ca-' + list.key;
+    var f = el('div', { 'class': 'field' });
+    f.appendChild(el('label', { 'for': nid }, 'New ' + list.one));
+    var name = el('input', { id: nid, 'class': 'caps', maxlength: '160', autocomplete: 'off', required: '' });
+    f.appendChild(name);
+    form.appendChild(f);
+    var amt = null;
+    if (list.amount) {
+      var fa = el('div', { 'class': 'field' });
+      fa.appendChild(el('label', { 'for': nid + '-amt' }, 'Allotment in pesos (optional)'));
+      amt = el('input', { id: nid + '-amt', inputmode: 'decimal', autocomplete: 'off' });
+      fa.appendChild(amt);
+      form.appendChild(fa);
+    }
+    var b = el('button', { type: 'submit', 'class': 'btn primary' }, 'Add');
+    form.appendChild(b);
+    var msg = el('p', { 'class': 'help', role: 'status' });
+    form.appendChild(msg);
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      msg.textContent = ''; msg.classList.remove('error');
+      var text = name.value.replace(/\s+/g, ' ').trim();
+      if (text.length < 2) { msg.textContent = 'Type a name of at least 2 letters.'; msg.classList.add('error'); name.focus(); return; }
+      var item = { name: text };
+      if (amt) item.amount = amt.value;
+      if (pick) item.purposeId = Number(pick.value);
+      b.disabled = true; b.setAttribute('aria-busy', 'true'); b.textContent = 'Adding…';
+      call('addChoice', list.key, item).then(function (res) {
+        choicesChanged();
+        toast('Added ' + res.name + (pick ? ' to ' + pick.options[pick.selectedIndex].text : '') + '. Saved and logged.');
+        loadChoices(region, { again: true, purpose: pick ? Number(pick.value) : null, focus: '#' + nid });
+      }).catch(function (e) {
+        if (isAuthError(e)) { setToken(''); start(); return; }
+        b.disabled = false; b.removeAttribute('aria-busy'); b.textContent = 'Add';
+        msg.textContent = niceError(e); msg.classList.add('error');
+      });
+    });
+    return form;
+  }
+
   // ---------- start ----------
   // Speed: the page frame shows at once, the last known session paints the
   // header straight away, and the session and dashboard calls go out together.
@@ -2658,6 +2882,7 @@
     if (BOOT.page === 'requests') renderRequests();
     if (BOOT.page === 'fund') renderFund();
     if (BOOT.page === 'new') renderNew();
+    if (BOOT.page === 'choices') renderChoices();
   }
 
   var GUEST = { signedIn: false, role: 'GUEST', email: '', userId: null, pending: null, inactive: false };
@@ -2680,7 +2905,7 @@
       splash = FWLoader.splash('Floating Equipment Division');
     }
     // Pages that load their own data wait for the fresh session, so they never act on stale rights.
-    var waits = ['home', 'users', 'approvals', 'request', 'requests', 'fund', 'new'].indexOf(BOOT.page) >= 0;
+    var waits = ['home', 'users', 'approvals', 'request', 'requests', 'fund', 'new', 'choices'].indexOf(BOOT.page) >= 0;
     // A saved sign-in from this tab is shown at once; the server still checks rights on every call,
     // and the page redraws only if the fresh check changes what you may see (D-065).
     // No page in the address: a known sign-in opens its own landing page straight away.
