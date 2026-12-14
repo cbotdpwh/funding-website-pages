@@ -219,7 +219,10 @@
       delete s.clientId;
       if (!s.signedIn) { setToken(''); throw new Error('Google did not confirm the sign-in. Try again.'); }
       store(sessionStorage, SESSION_KEY, JSON.stringify(s));
-      location.href = url(landing(s));
+      // Signed in from a page's own sign-in panel (a shared link, the drill page): stay on that page.
+      // From the welcome page, or without a role yet: go to the landing page for the role.
+      var stay = BOOT.page !== 'signin' && !BOOT.auto && isMember(s);
+      location.href = stay ? location.pathname + location.search : url(landing(s));
     }).catch(function (e) {
       if (msg) { msg.textContent = niceError(e); msg.classList.add('error'); }
     });
