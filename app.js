@@ -1113,9 +1113,13 @@
     }
     figs.appendChild(kpis);
     // Money figures leave out requests with no fund source yet, even under all fund sources (D-110).
-    if (data.noSourceYet && data.totalRequests) {
-      figs.appendChild(el('p', { 'class': 'dash-hint' }, (staff ? 'Money figures' : 'The region and purpose charts') + ' count only requests that have a fund source. ' +
-        count(data.noSourceYet, 'request has', 'requests have') + ' none yet; ' + (data.noSourceYet === 1 ? 'it still counts' : 'they still count') + ' in the request figures.'));
+    // ...and requests sent back for evaluation keep their source but are not counted under it (D-116).
+    if ((data.noSourceYet || data.sentBack) && data.totalRequests) {
+      var hint = (staff ? 'Money figures' : 'The region and purpose charts') + ' count only requests that have a fund source.';
+      if (data.noSourceYet) hint += ' ' + count(data.noSourceYet, 'request has', 'requests have') + ' none yet; ' + (data.noSourceYet === 1 ? 'it still counts' : 'they still count') + ' in the request figures.';
+      if (data.sentBack) hint += ' ' + count(data.sentBack, 'request was', 'requests were') + ' sent back for evaluation and ' + (data.sentBack === 1 ? 'is' : 'are') +
+        ' not counted under ' + (data.sentBack === 1 ? 'its' : 'their') + ' fund source until FOR SIGNATURE OF SECTION CHIEFS again.';
+      figs.appendChild(el('p', { 'class': 'dash-hint' }, hint));
     }
 
     if (!data.totalRequests) {
@@ -1589,6 +1593,11 @@
     });
   }
 
+  // D-116: FOR EVALUATION or RETURNED... after an evaluation = sent back to be evaluated again (names, D-074).
+  function sentBack(f) {
+    var n = String(f.status || '').trim().toUpperCase();
+    return !!f.evaluation && (n === 'FOR EVALUATION' || /^RETURNED/.test(n));
+  }
   function fundFacts(f) {
     var dl = el('dl', { 'class': 'facts' });
     function fact(label, value) {
@@ -1601,7 +1610,7 @@
     }
     fact('Status', el('span', { 'class': 'chip dot ' + statusTone(f.status) }, f.status));
     fact('Amount requested', peso(f.requestTotal));
-    fact('Evaluated total', peso(f.evaluated));
+    fact(sentBack(f) && f.evaluated !== null && f.evaluated !== undefined ? 'Evaluated total (previous evaluation)' : 'Evaluated total', peso(f.evaluated));
     fact('Purpose', f.purpose);
     fact('Fund source', f.source);
     fact('Received', f.received);
@@ -1614,6 +1623,11 @@
     var a = f.allotment;
     var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'allot-title' });
     sec.appendChild(el('h2', { id: 'allot-title' }, 'Allotment by work item'));
+    if (sentBack(f) && (a.rows.length || (f.evaluated !== null && f.evaluated !== undefined))) {
+      var read = f.lastReadDocId !== null && f.lastReadDocId !== undefined ? ', read from file #' + f.lastReadDocId : '';
+      sec.appendChild(el('p', { 'class': 'notice warn' }, 'This request was sent back: its status is ' + f.status + '. The evaluated total and allotment below are from the previous evaluation' + read +
+        '. They are replaced when the new evaluated program of work is read and saved. Until it is back at FOR SIGNATURE OF SECTION CHIEFS, the dashboard does not count it as evaluated or under its fund source.'));
+    }
     if (!a.rows.length) {
       if (!f.evaluation || !f.workItems) {
         sec.appendChild(emptyBox('inbox', 'No allotment yet', 'The amounts per work item appear here once this request is evaluated and its program of work is read.'));
@@ -1623,10 +1637,11 @@
       return sec;
     }
     var note;
-    if (a.check === 'ok') note = el('p', { 'class': 'notice ok' }, 'The ' + a.rows.length + ' work items add up to the evaluated total of ' + peso(f.evaluated) + '.');
+    if (sentBack(f)) note = null; // the sent-back notice above already says what these figures are (D-116)
+    else if (a.check === 'ok') note = el('p', { 'class': 'notice ok' }, 'The ' + a.rows.length + ' work items add up to the evaluated total of ' + peso(f.evaluated) + '.');
     else if (a.check === 'off') note = el('p', { 'class': 'notice warn' }, 'The work items add up to ' + peso(a.total) + ', which is ' + peso(Math.abs(a.diff)) + (a.diff > 0 ? ' more' : ' less') + ' than the evaluated total of ' + peso(f.evaluated) + '. Check the program of work.');
     else note = el('p', { 'class': 'notice' }, 'There is no evaluated total yet to compare these amounts with.');
-    sec.appendChild(note);
+    if (note) sec.appendChild(note);
     var t = el('table', { 'class': 'ledger list allot' });
     t.appendChild(el('caption', { 'class': 'visually-hidden' }, 'Allotment of request #' + f.id + ' by work item, largest amount first'));
     var hr = el('tr');
