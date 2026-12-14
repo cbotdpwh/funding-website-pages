@@ -1117,7 +1117,7 @@
     if ((data.noSourceYet || data.sentBack) && data.totalRequests) {
       var hint = (staff ? 'Money figures' : 'The region and purpose charts') + ' count only requests that have a fund source.';
       if (data.noSourceYet) hint += ' ' + count(data.noSourceYet, 'request has', 'requests have') + ' none yet; ' + (data.noSourceYet === 1 ? 'it still counts' : 'they still count') + ' in the request figures.';
-      if (data.sentBack) hint += ' ' + count(data.sentBack, 'request was', 'requests were') + ' returned to the evaluator (FOR EVALUATION again) and ' + (data.sentBack === 1 ? 'is' : 'are') +
+      if (data.sentBack) hint += ' ' + count(data.sentBack, 'request was', 'requests were') + ' returned to the evaluator (FOR EVALUATION (RETURNED)) and ' + (data.sentBack === 1 ? 'is' : 'are') +
         ' not counted under ' + (data.sentBack === 1 ? 'its' : 'their') + ' fund source until FOR SIGNATURE OF SECTION CHIEFS again.';
       figs.appendChild(el('p', { 'class': 'dash-hint' }, hint));
     }
@@ -1593,10 +1593,12 @@
     });
   }
 
-  // D-117: FOR EVALUATION after an evaluation = returned to the evaluator, to be evaluated again (name, D-074).
-  // RETURNED (NEEDS RESUBMISSION) goes back to the requester and is treated like a rejection.
+  // D-118: FOR EVALUATION (RETURNED) = sent back to the evaluator, to be evaluated again (by name, D-074;
+  // the plain FOR EVALUATION after an evaluation is read the same way, for the sheet before D-118).
+  // RETURNED (NEEDS RESUBMISSION) goes back to the requester and is treated like a rejection (D-117).
   function sentBack(f) {
-    return !!f.evaluation && String(f.status || '').trim().toUpperCase() === 'FOR EVALUATION';
+    var n = String(f.status || '').trim().toUpperCase();
+    return !!f.evaluation && (n === 'FOR EVALUATION (RETURNED)' || n === 'FOR EVALUATION');
   }
   function fundFacts(f) {
     var dl = el('dl', { 'class': 'facts' });
@@ -1625,7 +1627,7 @@
     sec.appendChild(el('h2', { id: 'allot-title' }, 'Allotment by work item'));
     if (sentBack(f) && (a.rows.length || (f.evaluated !== null && f.evaluated !== undefined))) {
       var read = f.lastReadDocId !== null && f.lastReadDocId !== undefined ? ', read from file #' + f.lastReadDocId : '';
-      sec.appendChild(el('p', { 'class': 'notice warn' }, 'This request was returned to the evaluator: its status is ' + f.status + ' again. The evaluated total and allotment below are from the previous evaluation' + read +
+      sec.appendChild(el('p', { 'class': 'notice warn' }, 'This request was returned to the evaluator: its status is ' + f.status + '. The evaluated total and allotment below are from the previous evaluation' + read +
         '. They are replaced when the new evaluated program of work is read and saved. Until it is back at FOR SIGNATURE OF SECTION CHIEFS, the dashboard does not count it as evaluated or under its fund source.'));
     }
     if (!a.rows.length) {
@@ -2528,7 +2530,7 @@
   var CHOICE_INTRO = {
     sources: 'Where the money comes from. The allotment feeds the dashboard meters.',
     purposes: 'What a request is for. Each purpose has its own checklist below.',
-    statuses: 'Where a request stands. FOR EVALUATION is where every new request starts, so it stays on.',
+    statuses: 'Where a request stands. FOR EVALUATION (INITIAL) is where every new request starts, so it stays on.',
     checklist: 'The documents each fund purpose needs. A new item gets the next number for its purpose. Adding or switching off an item changes only requests logged after it; older requests keep their own list.'
   };
 
