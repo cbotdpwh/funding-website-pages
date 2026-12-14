@@ -1001,3 +1001,8 @@ form.fields.wide .notice { max-width: none; }
 /* D-119: place names matched to the official list */
 .place-checks { margin-top: var(--space-sm); }
 .place-checks p + p { margin-top: var(--space-xs); }
+/* D-120: the owner's drill page */
+.sim-out { margin-top: var(--space-lg); max-width: 48rem; }
+.sim-out h2 { margin: var(--space-lg) 0 var(--space-sm); }
+.sim-steps, .sim-checks { display: grid; gap: var(--space-xs); padding-left: var(--space-lg); }
+.sim-checks li.bad { color: var(--color-error); font-weight: 600; }

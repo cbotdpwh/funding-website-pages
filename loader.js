@@ -383,7 +383,10 @@
     splashUp = true;
     // The page's own entrances (the welcome eagle) wait behind the splash and play as it opens (D-082).
     document.documentElement.classList.add('splash-up');
-    var t0 = Date.now(), MAX = 12000, released = false, gone = false;
+    // D-120: a cover never hands over to a second loading screen. It waits for every
+    // page loader behind it (a slow first answer from the back office can take 15 s or
+    // more); MAX is only a safety net for a call that never answers.
+    var t0 = Date.now(), MAX = 60000, released = false, gone = false;
     function check() {
       if (gone) return;
       var waited = Date.now() - t0;
@@ -461,5 +464,18 @@
     return cover(ld, 900); // long enough to see the picture and the water rise
   }
 
-  window.FWLoader = { create: create, splash: splash, arrival: arrival };
+  /**
+   * D-120: a page opened without a click (typed address, refresh, a new sign-in)
+   * whose session still has to be checked. One cover with that page's picture
+   * stands in for both the sign-in check and the page's own loading, instead of
+   * one screen after the other. Fast answers (under 0.4 s) show nothing.
+   */
+  function hold(page) {
+    if (arriving) return arrival();
+    var scene = PAGE_SCENE[page] && PICTURES[PAGE_SCENE[page]] ? PAGE_SCENE[page] : '';
+    var ld = create(scene ? label(scene) : 'Checking your sign-in', { scene: scene, arrival: true, delay: 400, step: 'Checking your sign-in' });
+    return cover(ld, 0);
+  }
+
+  window.FWLoader = { create: create, splash: splash, arrival: arrival, hold: hold };
 })();
