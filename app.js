@@ -1693,13 +1693,11 @@
   // A saved allotment can be changed: from a newer program of work read by the AI, or by hand (D-054).
   function allotmentChange(f, region, sec) {
     var box = el('div', { 'class': 'allot-change' });
-    var file = programFile(f), du = dupaFile(f);
+    var file = programFile(f);
     var wasRead = f.lastReadDocId !== null && f.lastReadDocId !== undefined;
-    var newPow = file && wasRead && file.id > f.lastReadDocId, newDupa = du && wasRead && du.id > f.lastReadDocId;
-    var newer = file && (newPow || newDupa);
+    var newer = file && wasRead && file.id > f.lastReadDocId;
     var byHand = file && !wasRead;
-    if (newer) box.appendChild(el('p', { 'class': 'notice warn' }, (newPow ? 'A newer program of work (file #' + file.id + ')' : 'A newer DUPA (file #' + du.id + ')') +
-      ' was uploaded after this allotment was read. Read the files to see what changed; nothing is saved until you confirm.'));
+    if (newer) box.appendChild(el('p', { 'class': 'notice warn' }, 'A newer program of work (file #' + file.id + ') was uploaded after this allotment was read. Read it to see what changed; nothing is saved until you confirm.'));
     else if (byHand && f.aiReady) box.appendChild(el('p', { 'class': 'help' }, 'This allotment was typed by hand. You can read ' + readingWhat(f) + ' with AI to compare; nothing is saved until you confirm.'));
     var again = function () { return allotmentChange(f, region, sec); };
     var open = function (editor) { sec.replaceChild(editor, box); showEditor(editor); };
@@ -1709,7 +1707,7 @@
       return { itemId: r.itemId, description: r.item, quantity: r.quantity, unit: r.unit, amount: r.amount };
     }));
     if (f.aiReady && file) {
-      var readLabel = newer ? 'Read the newer files with AI' : byHand ? 'Read the files with AI' : 'Read the files again with AI';
+      var readLabel = newer ? 'Read the newer file with AI' : byHand ? 'Read the file with AI' : 'Read the file again with AI';
       var read = el('button', { type: 'button', 'class': newer || byHand ? 'btn primary' : 'btn', 'data-auto-read': '' }, readLabel);
       read.addEventListener('click', function () {
         read.disabled = true; read.setAttribute('aria-busy', 'true'); read.textContent = 'Reading…';
@@ -1815,8 +1813,8 @@
     var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'eval-title' });
     sec.appendChild(el('h2', { id: 'eval-title' }, ev ? 'Update the evaluation' : 'Record the evaluation'));
     sec.appendChild(el('p', { 'class': 'help' }, ev
-      ? 'Change the status or the fund source. Attach a file only if there is a new program of work or DUPA; it is saved as the next copy, and the old one stays.'
-      : 'Choose the status and attach the evaluated program of work, with its DUPA if you have it. The AI reads them and adds up the evaluated total; you check the lines before anything is saved.'));
+      ? 'Change the status or the fund source. Attach a file only if there is a new evaluated program of work; it is saved as the next copy, and the old one stays.'
+      : 'Choose the status and attach the evaluated program of work with its DUPA (one file). The AI reads it and adds up the evaluated total; you check the lines before anything is saved.'));
     var form = el('form', { 'class': 'fields', novalidate: '' });
     function selectField(id, label, list, value, help) {
       var d = el('div', { 'class': 'field' });
@@ -1835,8 +1833,8 @@
     var src = selectField('e-source', 'Fund source', f.choices.sources, ev && ev.source, '');
     var srcHelp = $('#e-source-h', form);
     var srcBox = [src.parentNode, srcHelp];
-    var SOURCE_HELP = { ask: 'Optional for now: where the money will come from, if you already know. It is needed once the status is RELEASED FROM FED.',
-      need: 'Where the money comes from. It is needed from RELEASED FROM FED on.' };
+    var SOURCE_HELP = { ask: 'Optional for now: where the money will come from, if you already know.',
+      need: 'Where the money comes from. It is needed from FOR SIGNATURE OF SECTION CHIEFS on.' };
     function sourceRule() {
       var c = f.choices.statuses.filter(function (x) { return String(x.id) === st.value; })[0];
       return (c && c.source) || '';
@@ -1861,13 +1859,7 @@
     var file = el('input', { id: 'e-file', type: 'file', accept: '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg', 'aria-describedby': 'e-file-h' });
     if (!ev) file.setAttribute('required', '');
     fd.appendChild(file); form.appendChild(fd);
-    form.appendChild(el('p', { 'class': 'help', id: 'e-file-h' }, 'PDF, PNG or JPG, up to 10 MB.'));
-    var ud = el('div', { 'class': 'field' });
-    ud.appendChild(el('label', { 'for': 'e-dupa' }, dupaFile(f) ? 'New DUPA (optional)' : 'DUPA (optional)'));
-    var dupa = el('input', { id: 'e-dupa', type: 'file', accept: '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg', 'aria-describedby': 'e-dupa-h' });
-    ud.appendChild(dupa); form.appendChild(ud);
-    form.appendChild(el('p', { 'class': 'help', id: 'e-dupa-h' }, 'The detailed unit price analysis of the evaluated program of work. PDF, PNG or JPG, up to 10 MB. Saved with the next copy number, for example ' +
-      (String(f.received || '').slice(0, 4) || '2026') + '-' + ('000' + f.id).slice(-4) + '_DUPA_01.pdf'));
+    form.appendChild(el('p', { 'class': 'help', id: 'e-file-h' }, 'The evaluated program of work and its DUPA together, as one PDF, PNG or JPG, up to 10 MB.'));
     var msg = el('p', { 'class': 'help', role: 'status' });
     form.appendChild(msg);
     var acts = el('div', { 'class': 'actions' });
@@ -1882,7 +1874,7 @@
       return text ? input : null;
     }
     var helpText = {};
-    [src, st, desc, file, dupa].forEach(function (i) { helpText[i.id] = $('#' + i.id + '-h', form).textContent; });
+    [src, st, desc, file].forEach(function (i) { helpText[i.id] = $('#' + i.id + '-h', form).textContent; });
     function kindOf(picked) {
       return picked ? (picked.type || ({ pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' })[String(picked.name).split('.').pop().toLowerCase()] || '') : '';
     }
@@ -1894,23 +1886,21 @@
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       msg.textContent = ''; msg.classList.remove('error');
-      [src, st, desc, file, dupa].forEach(function (i) { $('#' + i.id + '-h', form).textContent = helpText[i.id]; mark(i, ''); });
+      [src, st, desc, file].forEach(function (i) { $('#' + i.id + '-h', form).textContent = helpText[i.id]; mark(i, ''); });
       var rule = showSource();
-      var picked = file.files && file.files[0], pickedDupa = dupa.files && dupa.files[0];
+      var picked = file.files && file.files[0];
       var descText = desc.value.trim().replace(/\s+/g, ' ').toUpperCase();
       var bad = (!st.value && mark(st, 'Choose a status.')) ||
-        (rule === 'need' && !src.value && mark(src, 'Choose a fund source. It is needed from RELEASED FROM FED on.')) ||
+        (rule === 'need' && !src.value && mark(src, 'Choose a fund source. It is needed from FOR SIGNATURE OF SECTION CHIEFS on.')) ||
         (!/^[A-Z0-9][A-Z0-9 .()\/-]{1,58}[A-Z0-9).]$/.test(descText) && mark(desc, 'Use 3 to 60 letters or numbers, for example PROGRAM OF WORK.')) ||
-        (/DUPA/.test(descText) && mark(desc, 'Attach the DUPA in its own box below, so the AI knows which file is which.')) ||
         (!picked && !ev && mark(file, 'Attach the evaluated program of work.')) ||
-        badFile(file, picked) || badFile(dupa, pickedDupa);
+        badFile(file, picked);
       if (bad) { bad.focus(); return; }
-      btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = picked || pickedDupa ? 'Uploading…' : 'Saving…';
-      Promise.all([picked ? readBase64(picked) : null, pickedDupa ? readBase64(pickedDupa) : null]).then(function (data) {
+      btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = picked ? 'Uploading…' : 'Saving…';
+      (picked ? readBase64(picked) : Promise.resolve(null)).then(function (data) {
         return call('evaluate', {
           fundId: f.id, fundSource: rule && src.value ? Number(src.value) : null, fundStatus: Number(st.value),
-          description: desc.value.trim(), file: data[0] ? { mime: kindOf(picked), data: data[0] } : null,
-          dupa: data[1] ? { mime: kindOf(pickedDupa), data: data[1] } : null
+          description: desc.value.trim(), file: data ? { mime: kindOf(picked), data: data } : null
         });
       }).then(function (r) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
@@ -1939,12 +1929,10 @@
   // Right after a program of work is uploaded, the AI starts reading it by itself (D-092).
   // Nothing is saved: the person still checks and edits the lines, then saves.
   function autoRead(f, region) {
-    var file = programFile(f), du = dupaFile(f), docs = f.documents || [];
-    // Only a newly uploaded program of work or DUPA on a request that is not rejected, and never a file already read.
-    if (!f.aiReady || !f.workItems || !f.evaluation || !file || !docs.length) return;
-    var fresh = docs[0].id === file.id ? file : du && docs[0].id === du.id ? du : null;
-    if (!fresh || statusTone(f.status) === 'no' || (f.lastReadDocId !== null && f.lastReadDocId !== undefined && fresh.id <= f.lastReadDocId)) return;
-    if (fresh === file && !/PROGRAM/.test(String(file.description).toUpperCase())) return;
+    var file = programFile(f), docs = f.documents || [];
+    // Only a newly uploaded program of work on a request that is not rejected, and never a file already read.
+    if (!f.aiReady || !f.workItems || !f.evaluation || !file || !docs.length || docs[0].id !== file.id) return;
+    if (!/PROGRAM/.test(String(file.description).toUpperCase()) || statusTone(f.status) === 'no' || f.lastReadDocId === file.id) return;
     var b = $('[data-auto-read]', region);
     if (!b || b.disabled) return;
     var sec = b.closest('section');
@@ -1954,20 +1942,16 @@
   }
 
   // ---------- allotment: AI reading and review before saving (slice 3 PR 3) ----------
-  // The newest evaluated program of work, and the newest DUPA (D-114): both uploaded on the evaluation form.
+  // The newest evaluated program of work, with its DUPA in the same file (D-115).
   function programFile(f) {
-    return (f.documents || []).filter(function (d) { return !d.checklist && d.description !== 'REQUEST' && !/DUPA/.test(String(d.description).toUpperCase()); })[0] || null;
-  }
-  function dupaFile(f) {
-    return (f.documents || []).filter(function (d) { return !d.checklist && /DUPA/.test(String(d.description).toUpperCase()); })[0] || null;
+    return (f.documents || []).filter(function (d) { return !d.checklist && d.description !== 'REQUEST'; })[0] || null;
   }
   function readingWhat(f) {
-    var file = programFile(f), du = dupaFile(f);
-    return 'program of work file #' + file.id + (du ? ' and DUPA file #' + du.id : '');
+    return 'program of work file #' + programFile(f).id + ' (with its DUPA)';
   }
   function allotmentStart(f, region, sec) {
     var box = emptyBox('inbox', 'No allotment yet', f.aiReady
-      ? 'Let the AI read the evaluated program of work and its DUPA, then check its lines before saving. Or type the work items yourself.'
+      ? 'Let the AI read the evaluated program of work and its DUPA, then check the lines and the total before saving. Or type the work items yourself.'
       : 'Type the work items from the evaluated program of work. AI reading switches on once the AI key is added.');
     var acts = el('div', { 'class': 'actions' });
     var file = programFile(f);
@@ -2014,7 +1998,7 @@
     var form = el('form', { novalidate: '' });
     if (p.fromAi) {
       var n = el('div', { 'class': 'notice warn ai-ready', tabindex: '-1', role: 'group', 'aria-labelledby': 'ai-ready-p' });
-      n.appendChild(el('p', { id: 'ai-ready-p' }, 'The AI read ' + (p.document || 'the program of work').toLowerCase() + (p.dupaDocumentId ? ' and its DUPA' : '') +
+      n.appendChild(el('p', { id: 'ai-ready-p' }, 'The AI read ' + (p.document || 'the program of work').toLowerCase() +
         ' and found ' + p.lines.length + ' lines' + (p.dupa && p.dupa.length ? ' and ' + p.dupa.length + ' DUPA ' + (p.dupa.length === 1 ? 'entry' : 'entries') : '') +
         '. Check every line against the file before saving; nothing is saved yet.'));
       var file = programFile(f);
@@ -2107,14 +2091,15 @@
       lines.forEach(function (l) { var m = money(l.amount); if (m === null) bad++; else s += m; });
       s = Math.round(s * 100) / 100;
       sumNow = s;
-      sum.className = 'notice';
+      // D-115: always a warning: the person checks the total against the file before saving.
+      sum.className = 'notice warn';
       if (!lines.length) { sum.textContent = 'No lines yet. Add the work items of the program of work.'; return; }
-      var txt = 'Evaluated total: ' + peso(s) + ', from ' + lines.length + (lines.length === 1 ? ' line.' : ' lines.');
-      if (bad) { txt += ' ' + bad + (bad === 1 ? ' line has' : ' lines have') + ' no amount yet.'; sum.className = 'notice warn'; }
+      var txt = 'Evaluated total: ' + peso(s) + ', the sum of ' + lines.length + (lines.length === 1 ? ' evaluated amount.' : ' evaluated amounts.');
+      if (bad) txt += ' ' + bad + (bad === 1 ? ' line has' : ' lines have') + ' no amount yet.';
       else if (printed !== null && Math.abs(s - printed) >= 0.005) {
-        txt += ' The grand total printed on the file is ' + peso(printed) + ', a difference of ' + peso(Math.abs(Math.round((s - printed) * 100) / 100)) + '. Check for a missed or misread line.';
-        sum.className = 'notice warn';
-      } else if (printed !== null) { txt += ' That matches the grand total on the file.'; sum.className = 'notice ok'; }
+        txt += ' The grand total written on the file is ' + peso(printed) + ', a difference of ' + peso(Math.abs(Math.round((s - printed) * 100) / 100)) + '. Look for a missed or misread line.';
+      } else if (printed !== null) txt += ' It matches the grand total written on the file.';
+      txt += ' Check that this total is right before saving.';
       sum.textContent = txt;
       if (cmp) drawDiff();
     }
@@ -2170,7 +2155,7 @@
       if (!problem && sumNow < 0) problem = [add, 'The lines add up to less than zero. Check the deduction lines.'];
       if (problem) { msg.textContent = problem[1]; msg.classList.add('error'); problem[0].focus(); return; }
       save.disabled = true; save.setAttribute('aria-busy', 'true'); save.textContent = 'Saving…';
-      call('saveAllotment', { fundId: f.id, documentId: p.documentId, dupaDocumentId: p.fromAi ? p.dupaDocumentId || null : null, dupa: p.fromAi ? p.dupa || [] : undefined,
+      call('saveAllotment', { fundId: f.id, documentId: p.documentId, dupa: p.fromAi ? p.dupa || [] : undefined,
         fromAi: !!p.fromAi, lines: lines, update: !!p.update, baseline: f.allotStamp || '' }).then(function (r) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, LIST_KEY, null);
         toast(r.update ? 'Allotment updated: ' + r.changed + ' changed, ' + r.added + ' new, ' + r.removed + ' set INACTIVE. Every change is in the history.'
