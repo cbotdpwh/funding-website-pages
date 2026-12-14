@@ -9,7 +9,7 @@
   var HELLO_KEY = 'fw_hello'; // set once the eagle has welcomed this tab
   var FLASH_KEY = 'fw_flash'; // a confirmation to show on the next page (after a save that opens another page)
   var ROTATE_KEY = 'fw_tip_rotate'; // set once the "turn your phone sideways" tip was dismissed
-  var PAGES = ['home', 'dashboard', 'new', 'requests', 'fund', 'signin', 'request', 'approvals', 'users', 'choices'];
+  var PAGES = ['home', 'dashboard', 'new', 'requests', 'fund', 'signin', 'request', 'approvals', 'users', 'choices', 'simulate'];
   var q = new URLSearchParams(location.search);
   var BOOT = {
     page: PAGES.indexOf(q.get('page')) >= 0 ? q.get('page') : 'dashboard',
@@ -3265,6 +3265,127 @@
     if (BOOT.page === 'fund') renderFund();
     if (BOOT.page === 'new') renderNew();
     if (BOOT.page === 'choices') renderChoices();
+    if (BOOT.page === 'simulate') renderSimulate();
+  }
+
+  // ---------- many people at once (D-120): a drill on the TEST sheet, owner only ----------
+  // Made-up people log requests and update them at the same moment, through the real
+  // saving code. The back office checks the sheet afterwards, removes everything the
+  // drill made, and keeps only a report in Drive. Not in the menu: the owner opens ?page=simulate.
+  function renderSimulate() {
+    var body = $('#simulate-body');
+    var s = state.session;
+    body.textContent = '';
+    if (!s.signedIn) { var p = el('div', { 'class': 'panel' }); body.appendChild(p); signInPanel(p, 'Sign in with Google to run the drill.'); return; }
+    if (s.role !== 'OWNER') { body.appendChild(el('p', { 'class': 'notice' }, 'Only the owner can run this drill. You are signed in as ' + roleLabel(s.role).toLowerCase() + '.')); return; }
+    var form = el('form', { 'class': 'fields', novalidate: '' });
+    form.appendChild(el('p', { 'class': 'notice warn' }, 'Ask everyone to stay off the site until the drill ends (about two minutes). Anything saved during the drill is removed with it.'));
+    var f = el('div', { 'class': 'field' });
+    f.appendChild(el('label', { 'for': 'sim-n' }, 'Made-up people'));
+    var sel = el('select', { id: 'sim-n', 'aria-describedby': 'sim-n-h' });
+    for (var i = 2; i <= 8; i++) sel.appendChild(el('option', i === 5 ? { value: String(i), selected: '' } : { value: String(i) }, String(i)));
+    f.appendChild(sel);
+    f.appendChild(el('p', { 'class': 'help', id: 'sim-n-h' }, 'Each one logs two requests, evaluates someone else\'s, moves one to RELEASED FROM FED and uploads a checklist document, all at the same moment as the others.'));
+    form.appendChild(f);
+    var go = el('button', { type: 'submit', 'class': 'btn primary' }, 'Run the drill');
+    form.appendChild(go);
+    body.appendChild(form);
+    var out = el('div', { 'aria-live': 'polite', 'class': 'sim-out' });
+    body.appendChild(out);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (go.getAttribute('aria-busy') === 'true') return;
+      go.setAttribute('aria-busy', 'true'); go.disabled = true; sel.disabled = true;
+      runDrill(Number(sel.value), out).then(function () { go.removeAttribute('aria-busy'); go.disabled = false; sel.disabled = false; });
+    });
+  }
+
+  function runDrill(n, out) {
+    out.textContent = '';
+    var steps = el('ol', { 'class': 'sim-steps' });
+    out.appendChild(el('h2', {}, 'Progress'));
+    out.appendChild(steps);
+    var tally = [];
+    function line(text) { var li = el('li', {}, text); steps.appendChild(li); return li; }
+    // run every call at once and count what came back
+    function phase(label, jobs) {
+      var li = line(label + ': ' + jobs.length + ' at the same moment…');
+      var t = { label: label, ok: 0, fail: 0, avg: 0, max: 0, errors: [] }, total = 0, timed = 0;
+      tally.push(t);
+      return Promise.all(jobs.map(function (j) {
+        return call('simStep', j).then(function (r) {
+          total += r.ms; timed++; t.max = Math.max(t.max, r.ms);
+          if (r.ok) t.ok++; else { t.fail++; if (t.errors.indexOf(r.error) < 0) t.errors.push(r.error); }
+          return r;
+        }, function (err) { t.fail++; var m = niceError(err); if (t.errors.indexOf(m) < 0) t.errors.push(m); return { ok: false, error: m }; });
+      })).then(function (res) {
+        t.avg = timed ? Math.round(total / timed) : 0;
+        li.textContent = label + ': ' + t.ok + ' saved, ' + t.fail + ' refused or failed' + (timed ? ', ' + (t.avg / 1000).toFixed(1) + ' s on average' : '') + '.';
+        return res;
+      });
+    }
+    var run = null;
+    var started = line('Adding ' + n + ' made-up people…');
+    return call('simStart', { users: n }).then(function (r) {
+      run = r;
+      started.textContent = 'Added ' + r.users.length + ' made-up people (SIM USER 1 to ' + r.users.length + ').';
+      var jobs = [];
+      r.users.forEach(function (u) { [1, 2].forEach(function (k) { jobs.push({ runId: r.runId, user: u.n, op: 'new', n: k }); }); });
+      return phase('Log a request', jobs);
+    }).then(function (res) {
+      var mine = {};
+      res.forEach(function (x, i) { var u = Math.floor(i / 2) + 1; mine[u] = mine[u] || []; if (x.ok) mine[u].push(x.result.fundId); });
+      var next = function (u) { return u % n + 1; };
+      var first = function (u) { return (mine[u] || [])[0]; };
+      var second = function (u) { return (mine[u] || [])[1]; };
+      var ev = [];
+      for (var u = 1; u <= n; u++) if (first(next(u))) ev.push({ runId: run.runId, user: u, op: 'evaluate', fundId: first(next(u)) });
+      if (first(1)) ev.push({ runId: run.runId, user: 2, op: 'evaluate', fundId: first(1) }); // two people on the same request
+      return phase('Evaluate someone else\'s request (two on the same one)', ev).then(function () {
+        var st = [];
+        for (var u2 = 1; u2 <= n; u2++) if (first(next(u2))) st.push({ runId: run.runId, user: u2, op: 'status', fundId: first(next(u2)) });
+        return phase('Move it to RELEASED FROM FED', st);
+      }).then(function () {
+        var ck = [];
+        for (var u3 = 1; u3 <= n; u3++) if (second(u3)) ck.push({ runId: run.runId, user: u3, op: 'checklist', fundId: second(u3) });
+        if (second(1)) ck.push({ runId: run.runId, user: 2, op: 'checklist', fundId: second(1) }); // the same item twice at once
+        return phase('Upload a checklist document (two on the same item)', ck);
+      });
+    }).then(function () { return finish(); }, function (err) {
+      line('The drill stopped: ' + niceError(err));
+      if (!run && /already running/.test(String(err && err.message))) {
+        // the page that started the last drill was closed before it finished
+        var again = el('button', { type: 'button', 'class': 'btn' }, 'Clean up the unfinished drill');
+        out.appendChild(again);
+        again.addEventListener('click', function () { again.disabled = true; run = { runId: 'last' }; finish().then(function () { if (again.parentNode) again.parentNode.removeChild(again); }); });
+        return null;
+      }
+      return run ? finish() : null;
+    });
+    function finish() {
+      var li = line('Checking the sheet and removing everything the drill made…');
+      return call('simFinish', { runId: run.runId, tally: tally }).then(function (r) {
+        li.textContent = 'Checked the sheet and removed everything the drill made.';
+        var bad = r.checks.filter(function (c) { return !c.ok; }).length + (r.after.ok ? 0 : 1);
+        out.appendChild(el('h2', {}, 'Result'));
+        out.appendChild(el('p', { 'class': 'notice ' + (bad ? 'error' : 'ok') }, bad
+          ? bad + (bad === 1 ? ' check failed' : ' checks failed') + '. The report lists which ones.'
+          : 'Every check passed, and the sheet is back to how it was before the drill.'));
+        var ul = el('ul', { 'class': 'sim-checks' });
+        r.checks.concat([{ name: 'Every tab is back to its size before the drill', ok: r.after.ok, note: r.after.note }]).forEach(function (c) {
+          ul.appendChild(el('li', { 'class': c.ok ? 'ok' : 'bad' }, (c.ok ? 'Passed: ' : 'Failed: ') + c.name + (c.note ? ' (' + c.note + ')' : '')));
+        });
+        out.appendChild(ul);
+        if (r.report && r.report.url) {
+          var rp = el('p');
+          rp.appendChild(el('a', { href: r.report.url, target: '_blank', rel: 'noopener' }, 'Open the report in Drive'));
+          rp.appendChild(document.createTextNode(' (' + r.report.name + ')'));
+          out.appendChild(rp);
+        }
+      }, function (err) {
+        li.textContent = 'Could not finish the clean-up: ' + niceError(err) + ' Start the drill again later: it sweeps away an unfinished run first.';
+      });
+    }
   }
 
   var GUEST = { signedIn: false, role: 'GUEST', email: '', userId: null, pending: null, inactive: false };
@@ -3290,7 +3411,7 @@
     // up (D-099); it is handled like the welcome screen and opens when the page is ready.
     if (!splash && window.FWLoader && FWLoader.arrival) splash = FWLoader.arrival();
     // Pages that load their own data wait for the fresh session, so they never act on stale rights.
-    var waits = ['home', 'users', 'approvals', 'request', 'requests', 'fund', 'new', 'choices'].indexOf(BOOT.page) >= 0;
+    var waits = ['home', 'users', 'approvals', 'request', 'requests', 'fund', 'new', 'choices', 'simulate'].indexOf(BOOT.page) >= 0;
     // A saved sign-in from this tab is shown at once; the server still checks rights on every call,
     // and the page redraws only if the fresh check changes what you may see (D-065).
     // No page in the address: a known sign-in opens its own landing page straight away.
@@ -3298,7 +3419,9 @@
     if (cached) { state.session = cached; paintAccount(); renderPage(); waits = false; }
     if (waits) {
       var wb = $('#' + BOOT.page + '-body');
-      if (wb && !wb.firstChild) state.sessLoader = loaderIn(wb, 'Checking your sign-in');
+      // D-120: one cover for the sign-in check and the page's own loading, never two screens in a row
+      if (!splash && wb && !wb.firstChild && window.FWLoader && FWLoader.hold) splash = FWLoader.hold(BOOT.page);
+      else if (!splash && wb && !wb.firstChild) state.sessLoader = loaderIn(wb, 'Checking your sign-in');
     }
     if (BOOT.clientId && BOOT.page === 'signin') loadGsi(); // fetch the Google button script early
 

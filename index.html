@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
   <link rel="icon" type="image/png" href="dpwh-seal-96.png">
-  <link rel="stylesheet" href="styles.css?v=9c9e3fd">
+  <link rel="stylesheet" href="styles.css?v=74ce7bc">
   <!-- coming from a panel or menu click: keep the page hidden until its loading screen is up (D-099) -->
   <script>try { var fwGo = JSON.parse(sessionStorage.getItem('fw_go') || 'null'); if (fwGo && Date.now() - fwGo.at < 15000) document.documentElement.className += ' arriving'; } catch (e) {}</script>
   <link rel="preload" as="image" href="eagle.webp" type="image/webp">
@@ -142,6 +142,14 @@
       </div>
       <div id="choices-body"></div>
     </section>
+
+    <section data-page="simulate" hidden>
+      <div class="page-head">
+        <h1>Many people at once</h1>
+        <p>A drill on the TEST sheet: made-up people log requests and update them at the same moment. Afterwards everything they made is removed, and only a report is kept in Drive.</p>
+      </div>
+      <div id="simulate-body"></div>
+    </section>
   </div>
   </main>
 
@@ -195,11 +203,11 @@
     </form>
   </template>
 
-  <script src="config.js?v=9c9e3fd"></script>
-  <script src="loader.js?v=9c9e3fd"></script>
-  <script src="app.js?v=9c9e3fd"></script>
+  <script src="config.js?v=74ce7bc"></script>
+  <script src="loader.js?v=74ce7bc"></script>
+  <script src="app.js?v=74ce7bc"></script>
   <!-- If the site's program never started (a file failed to arrive, or the browser kept a broken copy),
-       say so with a Reload button instead of leaving a blank page. "?v=9c9e3fd" becomes the release tag when published. -->
+       say so with a Reload button instead of leaving a blank page. "?v=74ce7bc" becomes the release tag when published. -->
   <script>
   window.addEventListener('load', function () {
     if (window.FW_STARTED) return;
