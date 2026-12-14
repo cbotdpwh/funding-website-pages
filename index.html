@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
   <link rel="icon" type="image/png" href="dpwh-seal-96.png">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=4fd4f69">
   <!-- coming from a panel or menu click: keep the page hidden until its loading screen is up (D-099) -->
   <script>try { var fwGo = JSON.parse(sessionStorage.getItem('fw_go') || 'null'); if (fwGo && Date.now() - fwGo.at < 15000) document.documentElement.className += ' arriving'; } catch (e) {}</script>
   <link rel="preload" as="image" href="eagle.webp" type="image/webp">
@@ -195,8 +195,35 @@
     </form>
   </template>
 
-  <script src="config.js"></script>
-  <script src="loader.js"></script>
-  <script src="app.js"></script>
+  <script src="config.js?v=4fd4f69"></script>
+  <script src="loader.js?v=4fd4f69"></script>
+  <script src="app.js?v=4fd4f69"></script>
+  <!-- If the site's program never started (a file failed to arrive, or the browser kept a broken copy),
+       say so with a Reload button instead of leaving a blank page. "?v=4fd4f69" becomes the release tag when published. -->
+  <script>
+  window.addEventListener('load', function () {
+    if (window.FW_STARTED) return;
+    document.documentElement.classList.remove('arriving');
+    var main = document.getElementById('main'), box = main && main.querySelector('.container');
+    if (!box || document.getElementById('load-failed')) return;
+    var note = document.createElement('div');
+    note.id = 'load-failed'; note.className = 'notice error'; note.setAttribute('role', 'alert');
+    var p = document.createElement('p');
+    p.textContent = 'This page did not load fully. Your browser may have kept a broken copy of the site, or something blocked part of it.';
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn'; b.textContent = 'Reload the page';
+    b.addEventListener('click', function () {
+      b.disabled = true; b.textContent = 'Reloading';
+      // fetch each of the site's files afresh first, so the reload cannot reuse a broken saved copy
+      var files = [].slice.call(document.querySelectorAll('script[src], link[rel="stylesheet"]')).map(function (n) { return n.src || n.href; })
+        .filter(function (u) { return u && u.indexOf(location.origin) === 0; });
+      var go = function () { location.reload(); };
+      if (!window.fetch || !window.Promise) return go();
+      Promise.all(files.map(function (u) { return fetch(u, { cache: 'reload' }).catch(function () {}); })).then(go, go);
+    });
+    note.appendChild(p); note.appendChild(b);
+    box.insertBefore(note, box.firstChild);
+  });
+  </script>
 </body>
 </html>

@@ -1059,7 +1059,7 @@
     if (stillMotion()) animate = false;
     state.dashShown = true;
     body.setAttribute('aria-busy', 'false');
-    if (!data.options) return; // figures saved by an older version of the site: wait for fresh ones
+    if (!data.options || data.fundedRequests === undefined) return; // figures saved by an older version of the site: wait for fresh ones
     syncDash(data.filters);
     dashFilters(data);
     var figs = $('#dash-figures', body);
@@ -1078,38 +1078,50 @@
       figs.appendChild(hint);
     }
     var kpis = el('div', { 'class': 'kpis' + (staff ? '' : ' two') });
-    var fsName = '';
     var fsOn = String(data.filters.fs === undefined ? 'all' : data.filters.fs).split(',');
-    fsName = (data.options.sources || []).filter(function (x) { return fsOn.indexOf(String(x.id)) >= 0; }).map(function (x) { return x.name; }).join(', ');
+    var fsName = (data.options.sources || []).filter(function (x) { return fsOn.indexOf(String(x.id)) >= 0; }).map(function (x) { return x.name; }).join(', ');
     var trend = trendLine(data);
-    var reqNote = el('div', { 'class': 'note-group' });
-    if (trend) reqNote.appendChild(trend);
-    // D-108: requests with no fund source yet belong to no fund source; they show under All fund sources only
-    if (data.noSourceYet) reqNote.appendChild(el('p', { 'class': 'note' }, fmt(data.noSourceYet) + (data.noSourceYet === 1 ? ' request has' : ' requests have') + ' no fund source yet and ' + (data.noSourceYet === 1 ? 'is' : 'are') + ' not counted here. Pick All fund sources to include ' + (data.noSourceYet === 1 ? 'it' : 'them') + '.'));
+    var count = function (n, one, many) { return fmt(n) + ' ' + (n === 1 ? one : many); };
+    // Requests evaluated: every request counts here, with or without a fund source (D-110).
+    var evNote = el('div', { 'class': 'note-group' });
+    evNote.appendChild(el('p', { 'class': 'note' }, 'Of ' + count(data.totalRequests, 'request', 'requests') + (data.waitingCount ? '; ' + fmt(data.waitingCount) + ' still FOR EVALUATION' : '')));
+    if (trend) evNote.appendChild(trend);
     if (staff) {
+      // Money (D-110): the ticked fund sources' total, what is allotted (approved, D-100) and what is left.
       var hasAllot = data.allotment !== null && data.allotment !== undefined;
-      kpis.appendChild(kpiCard(1, 'dark', 'kpi-allot', 'Total allotment',
-        hasAllot ? figure('figure', data.allotment, animate, pesoShort, peso(data.allotment)) : el('p', { 'class': 'figure' }, 'No allotment'),
-        fsName ? (hasAllot ? fsName : fsName + ' has no allotment in the sheet') : 'All fund sources added up',
-        // the meter counts approved requests only (D-100): one evaluated as rejected does not use the allotment
-        hasAllot ? pct(data.approved || 0, data.allotment) : null, pesoShort(data.approved || 0) + ' approved so far (' + pct(data.approved || 0, data.allotment) + '%)', 'coins'));
-      kpis.appendChild(kpiCard(2, 'cream', 'kpi-req', 'Requested funding', figure('figure', data.requested, animate, pesoShort, peso(data.requested)),
-        data.totalRequests ? 'Asked in ' + fmt(data.totalRequests) + (data.totalRequests === 1 ? ' request' : ' requests') : 'No requests here yet'));
-      kpis.appendChild(kpiCard(3, 'cream', 'kpi-eval', 'Evaluated funding', figure('figure', data.evaluated, animate, pesoShort, peso(data.evaluated)),
-        data.totalRequests ? fmt(data.evaluatedCount) + ' of ' + fmt(data.totalRequests) + ' requests evaluated' : 'No requests here yet',
-        data.requested ? pct(data.evaluated, data.requested) : null, pct(data.evaluated, data.requested) + '% of the requested amount'));
-      kpis.appendChild(kpiCard(4, 'cream', 'kpi-total', 'Funding requests', figure('figure', data.totalRequests, animate), reqNote));
+      var srcLine = fsName ? (hasAllot ? fsName : fsName + ' has no total in the sheet') : 'All fund sources added up';
+      kpis.appendChild(kpiCard(1, 'dark', 'kpi-allot', 'Total funds',
+        hasAllot ? figure('figure', data.allotment, animate, pesoShort, peso(data.allotment)) : el('p', { 'class': 'figure' }, 'No total'), srcLine, null, null, 'coins'));
+      kpis.appendChild(kpiCard(2, 'cream', 'kpi-approved', 'Allotted', figure('figure', data.approved || 0, animate, pesoShort, peso(data.approved || 0)),
+        data.approvedCount ? 'In ' + count(data.approvedCount, 'approved request', 'approved requests') : 'No request approved yet',
+        hasAllot ? pct(data.approved || 0, data.allotment) : null, pct(data.approved || 0, data.allotment) + '% of the total funds'));
+      var leftNote = el('div', { 'class': 'note-group' });
+      if (hasAllot && data.left < 0) leftNote.appendChild(el('p', { 'class': 'note' }, 'More is allotted than the total, by ' + pesoShort(-data.left)));
+      if (data.onTheWay) leftNote.appendChild(el('p', { 'class': 'note' }, pesoShort(data.onTheWay) + ' more is on its way: ' + count(data.onTheWayCount, 'request', 'requests') + ' released, not yet approved'));
+      kpis.appendChild(kpiCard(3, 'cream', 'kpi-left', 'Funds left',
+        hasAllot ? figure('figure', data.left, animate, pesoShort, peso(data.left)) : el('p', { 'class': 'figure' }, 'No total'),
+        leftNote.childNodes.length ? leftNote : null,
+        hasAllot ? pct(Math.max(0, data.left), data.allotment) : null, pct(Math.max(0, data.left), data.allotment) + '% of the total funds left'));
+      kpis.appendChild(kpiCard(4, 'cream', 'kpi-eval', 'Requests evaluated', figure('figure', data.evaluatedCount, animate), evNote,
+        data.totalRequests ? pct(data.evaluatedCount, data.totalRequests) : null, pct(data.evaluatedCount, data.totalRequests) + '% of requests evaluated'));
     } else {
-      kpis.appendChild(kpiCard(1, 'dark', 'kpi-total', 'Funding requests', figure('figure', data.totalRequests, animate), reqNote));
-      kpis.appendChild(kpiCard(2, 'cream', 'kpi-eval', 'Evaluated requests', figure('figure', data.evaluatedCount, animate),
-        null, data.totalRequests ? pct(data.evaluatedCount, data.totalRequests) : null, pct(data.evaluatedCount, data.totalRequests) + '% of requests evaluated'));
+      var reqNote = el('div', { 'class': 'note-group' });
+      if (trend) reqNote.appendChild(trend);
+      kpis.appendChild(kpiCard(1, 'dark', 'kpi-total', 'Funding requests', figure('figure', data.totalRequests, animate), reqNote.childNodes.length ? reqNote : null));
+      kpis.appendChild(kpiCard(2, 'cream', 'kpi-eval', 'Requests evaluated', figure('figure', data.evaluatedCount, animate),
+        data.waitingCount ? fmt(data.waitingCount) + ' still FOR EVALUATION' : null, data.totalRequests ? pct(data.evaluatedCount, data.totalRequests) : null, pct(data.evaluatedCount, data.totalRequests) + '% of requests evaluated'));
     }
     figs.appendChild(kpis);
+    // Money figures leave out requests with no fund source yet, even under all fund sources (D-110).
+    if (data.noSourceYet && data.totalRequests) {
+      figs.appendChild(el('p', { 'class': 'dash-hint' }, (staff ? 'Money figures' : 'The region and purpose charts') + ' count only requests that have a fund source. ' +
+        count(data.noSourceYet, 'request has', 'requests have') + ' none yet; ' + (data.noSourceYet === 1 ? 'it still counts' : 'they still count') + ' in the request figures.'));
+    }
 
     if (!data.totalRequests) {
       var empty;
       if (data.allRequests) {
-        empty = emptyBox('inbox', 'No requests match these filters', 'Try another fund source, region, purpose or unit.');
+        empty = emptyBox('inbox', 'No requests match these filters', 'Try another region, purpose or unit.');
         var reset = el('button', { type: 'button', 'class': 'btn' }, 'Show all requests');
         reset.addEventListener('click', function () { setDash({ fs: 'all', rg: '', pu: '', eq: '' }); });
         empty.appendChild(reset);
@@ -1122,64 +1134,79 @@
       return;
     }
 
+    // Where every request stands (D-110): every request at each status, fund source or not.
+    var no = 0;
+    var st = dashCard(++no, 'full tone-dark', 'd-stand', 'Where every request stands', 'Requests at each status, with or without a fund source, in the order the work moves');
+    var ul = el('ul', { 'class': 'stand' });
+    data.byStatus.forEach(function (r, i) {
+      var li = el('li', { 'class': (/^(FOR EVALUATION|RETURNED)/i.test(r.status) ? 'attn' : '') + (r.count ? '' : ' zero') });
+      li.style.setProperty('--r', String(i));
+      li.appendChild(el('b', {}, fmt(r.count)));
+      li.appendChild(el('span', {}, r.status));
+      ul.appendChild(li);
+    });
+    st.appendChild(ul);
+    figs.appendChild(st);
+
     var grid = el('div', { 'class': 'bento' });
-    // 01 Where the funds go
-    var rc = dashCard(1, 'wide', 'd-where', 'Where the funds go',
+    var noFunded = data.fundedRequests === 0;
+    var noFundedText = 'No request here has a fund source yet. The fund source is picked when a request is RELEASED FROM FED.';
+    // Where the funds go (requests with a ticked fund source)
+    var rc = dashCard(++no, staff ? 'wide' : 'full', 'd-where', 'Where the funds go',
       staff ? 'Requested and evaluated amounts, by the region of the requesting office' : 'Requests received and evaluated, by the region of the requesting office');
-    if (!data.byRegion.length) rc.appendChild(el('p', { 'class': 'sub' }, 'No request has a requesting office yet, so there is no region to show.'));
+    if (noFunded) rc.appendChild(el('p', { 'class': 'sub' }, noFundedText));
+    else if (!data.byRegion.length) rc.appendChild(el('p', { 'class': 'sub' }, 'No request has a requesting office yet, so there is no region to show.'));
     else {
       rc.appendChild(legend(staff ? [['req', 'Requested'], ['eval', 'Evaluated']] : [['req', 'Requests'], ['eval', 'Evaluated']]));
       rc.appendChild(barTable('Funds by region', 'Region', data.byRegion, function (r) { return regionLabel(r.region); }, staff
         ? [Object.assign({ key: 'requested', label: 'Requested', cls: 'req' }, PESO), Object.assign({ key: 'evaluated', label: 'Evaluated', cls: 'eval' }, PESO)]
         : [Object.assign({ key: 'count', label: 'Requests', cls: 'req' }, COUNT), Object.assign({ key: 'evaluatedCount', label: 'Evaluated', cls: 'eval' }, COUNT)]));
     }
-    if (data.noRegion) rc.appendChild(el('p', { 'class': 'foot-note' }, fmt(data.noRegion) + (data.noRegion === 1 ? ' request is' : ' requests are') + ' not shown here: no requesting office yet.'));
+    if (data.noRegion && !noFunded) rc.appendChild(el('p', { 'class': 'foot-note' }, fmt(data.noRegion) + (data.noRegion === 1 ? ' request is' : ' requests are') + ' not shown here: no requesting office yet.'));
     grid.appendChild(rc);
 
-    // 02 Funding in motion: every status in CHOICES_FUND_STATUS, in work order
-    var mc = dashCard(2, 'side tone-dark', 'd-motion', 'Funding in motion', 'Requests at each status');
-    var maxS = Math.max.apply(null, data.byStatus.map(function (r) { return r.count; }).concat([1]));
-    var ft = el('table', { 'class': 'flow', role: 'table' });
-    ft.appendChild(el('caption', { 'class': 'visually-hidden' }, 'Requests at each status'));
-    var fh = el('tr', { role: 'row' }); ['Status', 'Share', 'Requests'].forEach(function (h) { fh.appendChild(el('th', { scope: 'col', role: 'columnheader' }, h)); });
-    var fth = el('thead', { 'class': 'visually-hidden', role: 'rowgroup' }); fth.appendChild(fh); ft.appendChild(fth);
-    var ftb = el('tbody', { role: 'rowgroup' });
-    data.byStatus.forEach(function (r, i) {
-      var attn = /^(FOR EVALUATION|RETURNED)/i.test(r.status);
-      var tr = el('tr', { 'class': (attn ? 'attn' : '') + (r.count ? '' : ' zero'), role: 'row' });
-      tr.style.setProperty('--r', String(i));
-      var th = el('th', { scope: 'row', role: 'rowheader' });
-      th.appendChild(el('span', { 'class': 'dot', 'aria-hidden': 'true' }));
-      th.appendChild(el('span', {}, r.status));
-      tr.appendChild(th);
-      var share = el('td', { role: 'cell' });
-      var track = el('span', { 'class': 'track', 'aria-hidden': 'true' });
-      var bar = el('span', { 'class': 'fbar' }); bar.style.setProperty('--w', (100 * r.count / maxS).toFixed(1) + '%');
-      track.appendChild(bar); share.appendChild(track);
-      share.appendChild(el('span', { 'class': 'visually-hidden' }, pct(r.count, data.totalRequests) + '%'));
-      tr.appendChild(share);
-      tr.appendChild(el('td', { 'class': 'num', role: 'cell' }, fmt(r.count)));
-      ftb.appendChild(tr);
-    });
-    ft.appendChild(ftb);
-    mc.appendChild(ft);
-    grid.appendChild(mc);
+    // Funds by fund source (staff): total, allotted, left, and what is on its way (D-110)
+    if (staff) {
+      var sc = dashCard(++no, 'side tone-cream', 'd-sources', 'Funds by source', 'Total, allotted and left for each fund source picked above');
+      var rowsS = (data.bySource || []).filter(function (r) { return r.allotment !== null; });
+      if (!rowsS.length) sc.appendChild(el('p', { 'class': 'sub' }, 'None of the fund sources picked has a total in the sheet. Admins add it on the Choices page.'));
+      else {
+        var t = el('table', { 'class': 'srcs' });
+        t.appendChild(el('caption', { 'class': 'visually-hidden' }, 'Funds by fund source'));
+        var hr = el('tr'); ['Fund source', 'Total', 'Allotted', 'Left'].forEach(function (h, i) { hr.appendChild(el('th', { scope: 'col', 'class': i ? 'num' : '' }, h)); });
+        var th = el('thead'); th.appendChild(hr); t.appendChild(th);
+        var tb = el('tbody');
+        rowsS.forEach(function (r, i) {
+          var tr = el('tr'); tr.style.setProperty('--r', String(i));
+          var nm = el('th', { scope: 'row' }, r.name);
+          if (r.onTheWay) nm.appendChild(el('span', { 'class': 'way' }, pesoShort(r.onTheWay) + ' on its way'));
+          tr.appendChild(nm);
+          [r.allotment, r.approved, r.left].forEach(function (v) { tr.appendChild(el('td', { 'class': 'num' + (v < 0 ? ' over' : ''), title: peso(v) }, pesoShort(v))); });
+          tb.appendChild(tr);
+        });
+        t.appendChild(tb);
+        sc.appendChild(t);
+        sc.appendChild(el('p', { 'class': 'foot-note' }, 'Allotted counts approved requests. On its way: released, not yet approved.'));
+      }
+      grid.appendChild(sc);
+    }
 
-    // 03 What we fund
-    var pc = dashCard(3, 'tone-cream', 'd-what', 'What we fund', staff ? 'Requested amount by fund purpose' : 'Funding requests by fund purpose');
-    pc.appendChild(barTable('Requests by fund purpose', 'Purpose', data.byPurpose, function (r) { return r.purpose; },
+    // What we fund
+    var pc = dashCard(++no, 'tone-cream', 'd-what', 'What we fund', staff ? 'Requested amount by fund purpose' : 'Funding requests by fund purpose');
+    if (noFunded) pc.appendChild(el('p', { 'class': 'sub' }, noFundedText));
+    else pc.appendChild(barTable('Requests by fund purpose', 'Purpose', data.byPurpose, function (r) { return r.purpose; },
       [staff ? Object.assign({ key: 'requested', label: 'Requested', cls: 'req' }, PESO) : Object.assign({ key: 'count', label: 'Requests', cls: 'req' }, COUNT)], 'stack'));
     grid.appendChild(pc);
 
-    // 04 Ready for review: checklist documents still missing
-    var dc = dashCard(4, 'docs', 'd-docs', 'Ready for review', null, 'checklist');
+    // Ready for review: checklist documents still missing
+    var dc = dashCard(++no, 'docs', 'd-docs', 'Ready for review', null, 'checklist');
     dc.appendChild(figure('figure', data.checklistMissing, animate));
     dc.appendChild(el('p', { 'class': 'sub' }, data.checklistMissing ? (data.checklistMissing === 1 ? 'Checklist document still to upload' : 'Checklist documents still to upload') : 'Nothing missing: every checklist document is in'));
     if (staff && data.checklistMissing) dc.appendChild(el('a', { 'class': 'more', href: url('requests', { sort: 'missing' }) }, 'See the requests missing documents'));
     grid.appendChild(dc);
 
-    // 05 Documents per equipment (some documents are needed per unit, Q-048)
-    var ec = dashCard(5, 'tone-cream equip', 'd-equip', 'Documents per equipment', 'Documents still missing on the requests for each unit', 'excavator');
+    // Documents per equipment (some documents are needed per unit, Q-048)
+    var ec = dashCard(++no, 'tone-cream equip', 'd-equip', 'Documents per equipment', 'Documents still missing on the requests for each unit', 'excavator');
     if (data.byEquipment.length) {
       ec.appendChild(barTable('Missing documents per unit', 'Unit (DPCN)', data.byEquipment, function (r) { return r.dpcn; },
         [{ key: 'missing', label: 'Missing documents', cls: 'unit', text: function (v) { return fmt(v) + ' missing'; }, exact: function (v) { return fmt(v) + (v === 1 ? ' document' : ' documents') + ' missing on its requests'; } }], 'short'));
@@ -1540,6 +1567,7 @@
       $('#fund-sub').textContent = f.project || 'Project not read yet';
       document.title = 'Request #' + f.id + ' · Funding requests';
       region.appendChild(fundFacts(f));
+      if (f.checklist) region.appendChild(checklistBlock(f, region));
       if (f.canEvaluate && f.choices) region.appendChild(evaluateBlock(f, region));
       region.appendChild(allotmentBlock(f, region));
       if (f.saaStatus || f.saa) region.appendChild(saaBlock(f, region));
@@ -2098,6 +2126,74 @@
       });
     });
     return wrap;
+  }
+
+  // The request's own checklist (D-030, D-113): each item with its status, its files and an upload button.
+  // Uploading a file for an item marks it ACCOMPLISHED; a newer copy can be added later, the old one stays.
+  function checklistBlock(f, region) {
+    var items = f.checklist || [];
+    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'check-title', id: 'checklist' });
+    sec.appendChild(el('h2', { id: 'check-title' }, 'Checklist'));
+    if (!items.length) {
+      sec.appendChild(el('p', { 'class': 'help' }, 'This request has no checklist. Its fund purpose needs no documents.'));
+      return sec;
+    }
+    var done = items.filter(function (c) { return c.status === 'ACCOMPLISHED'; }).length;
+    sec.appendChild(el('p', { 'class': 'help' }, fmt(done) + ' of ' + fmt(items.length) + ' documents are in. Upload a file for an item to mark it ACCOMPLISHED. ' +
+      'You can add a newer copy any time; the old one stays. Files: PDF, PNG or JPG, up to 10 MB.'));
+    var ol = el('ol', { 'class': 'check-list' });
+    items.forEach(function (c) {
+      var li = el('li', { 'class': c.status === 'ACCOMPLISHED' ? 'is-done' : 'is-missing' });
+      var head = el('div', { 'class': 'check-head' });
+      head.appendChild(el('span', { 'class': 'check-no', 'aria-hidden': 'true' }, c.no === null ? '•' : String(c.no)));
+      var name = el('span', { 'class': 'check-name', id: 'ck-' + c.elementId }, c.item);
+      head.appendChild(name);
+      if (c.status) head.appendChild(el('span', { 'class': 'chip ' + (c.status === 'ACCOMPLISHED' ? 'ok' : 'wait') }, c.status));
+      li.appendChild(head);
+      var files = el('p', { 'class': 'check-files help' });
+      if (!c.files.length) files.textContent = 'No file yet.';
+      else c.files.forEach(function (d, i) {
+        if (i) files.appendChild(document.createTextNode(' · '));
+        var label = 'File #' + d.id + (i === 0 && c.files.length > 1 ? ' (newest)' : '');
+        if (d.link) { var a = el('a', { href: d.link, target: '_blank', rel: 'noopener' }, label); a.appendChild(el('span', { 'class': 'visually-hidden' }, ' (opens in Google Drive, new tab)')); files.appendChild(a); }
+        else files.appendChild(el('span', {}, label));
+      });
+      li.appendChild(files);
+      var row = el('div', { 'class': 'check-act' });
+      var pick = el('label', { 'class': 'btn upl' });
+      var input = el('input', { type: 'file', 'class': 'visually-hidden', accept: '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg',
+        'aria-describedby': 'ck-' + c.elementId + ' ck-' + c.elementId + '-m' });
+      var word = el('span', {}, c.files.length ? 'Upload a newer copy' : 'Upload file');
+      pick.appendChild(input); pick.appendChild(word);
+      row.appendChild(pick);
+      var msg = el('span', { 'class': 'help', id: 'ck-' + c.elementId + '-m', role: 'status' });
+      row.appendChild(msg);
+      li.appendChild(row);
+      input.addEventListener('change', function () {
+        var picked = input.files && input.files[0];
+        if (!picked) return;
+        var kind = picked.type || ({ pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' })[String(picked.name).split('.').pop().toLowerCase()] || '';
+        var bad = !UPLOAD_TYPES[kind] ? 'Attach a PDF, PNG or JPG file.' : picked.size > UPLOAD_MAX ? 'This file is larger than 10 MB. Save a smaller copy.' : !picked.size ? 'This file is empty.' : '';
+        msg.classList.toggle('error', !!bad);
+        if (bad) { msg.textContent = bad; input.value = ''; return; }
+        input.disabled = true; pick.classList.add('is-busy'); word.textContent = 'Uploading…';
+        msg.textContent = 'Uploading ' + picked.name + '…';
+        readBase64(picked).then(function (data) {
+          return call('checklistUpload', { fundId: f.id, elementId: c.elementId, file: { mime: kind, data: data } });
+        }).then(function (r) {
+          store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
+          toast('Saved as ' + r.file + '. ' + c.item + ' is ACCOMPLISHED.');
+          loadFund(region, function () { var h = $('#ck-' + c.elementId); if (h) h.scrollIntoView({ block: 'center' }); });
+        }).catch(function (err) {
+          if (isAuthError(err)) { setToken(''); start(); return; }
+          input.disabled = false; input.value = ''; pick.classList.remove('is-busy'); word.textContent = c.files.length ? 'Upload a newer copy' : 'Upload file';
+          msg.textContent = niceError(err); msg.classList.add('error');
+        });
+      });
+      ol.appendChild(li);
+    });
+    sec.appendChild(ol);
+    return sec;
   }
 
   function documentsBlock(docs) {
@@ -3208,4 +3304,5 @@
   wireNav();
   eagleLoop();
   start();
+  window.FW_STARTED = true; // index.html shows a "did not load fully" notice when this never gets set
 })();
