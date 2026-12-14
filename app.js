@@ -2996,6 +2996,20 @@
     fsW.appendChild(grid);
     var placeHelp = el('p', { 'class': 'help', id: 'n-place-h' });
     fsW.appendChild(placeHelp);
+    // D-119: names in the letter that are not written as in the official list, and what they were matched to.
+    var checks = sug.fromAi && sug.place && Array.isArray(sug.place.checks) ? sug.place.checks : [];
+    if (checks.length) {
+      var checkBox = el('div', { 'class': 'notice warn place-checks', id: 'n-place-c' });
+      checks.forEach(function (c) {
+        var said = 'The file writes the ' + c.level + ' as "' + c.said + '"';
+        var line = c.how === 'spelling' ? said + '. Its official name is ' + c.official + '.'
+          : c.how === 'lookup' ? said + '. The AI looked up its official name: ' + c.official + '. Check that this is the right place.'
+          : said + ', but no ' + c.level + (c.within ? ' of ' + c.within : '') + ' in the official list matches it, so it is left as N/A. Pick it in the list above if you know which one it is.';
+        checkBox.appendChild(el('p', {}, line));
+      });
+      fsW.appendChild(checkBox);
+      sels.forEach(function (s) { s.setAttribute('aria-describedby', 'n-place-h n-place-c'); });
+    }
     newBox.appendChild(fsW);
     form.appendChild(newBox);
 
