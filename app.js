@@ -1084,7 +1084,8 @@
     var trend = trendLine(data);
     var reqNote = el('div', { 'class': 'note-group' });
     if (trend) reqNote.appendChild(trend);
-    if (data.noSourceYet) reqNote.appendChild(el('p', { 'class': 'note' }, 'Includes ' + fmt(data.noSourceYet) + (data.noSourceYet === 1 ? ' request' : ' requests') + ' with no fund source yet (it is set at evaluation)'));
+    // D-108: requests with no fund source yet belong to no fund source; they show under All fund sources only
+    if (data.noSourceYet) reqNote.appendChild(el('p', { 'class': 'note' }, fmt(data.noSourceYet) + (data.noSourceYet === 1 ? ' request has' : ' requests have') + ' no fund source yet and ' + (data.noSourceYet === 1 ? 'is' : 'are') + ' not counted here. Pick All fund sources to include ' + (data.noSourceYet === 1 ? 'it' : 'them') + '.'));
     if (staff) {
       var hasAllot = data.allotment !== null && data.allotment !== undefined;
       kpis.appendChild(kpiCard(1, 'dark', 'kpi-allot', 'Total allotment',
@@ -1698,10 +1699,6 @@
     var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'saa-title' });
     sec.appendChild(el('h2', { id: 'saa-title' }, 'SAA control number'));
     if (!f.canEvaluate) { sec.appendChild(el('p', {}, f.saa || 'Not typed yet.')); return sec; }
-    if (!f.hasDetails) {
-      sec.appendChild(el('p', { 'class': 'notice warn' }, 'Save the allotment by work item first. The SAA control number is kept with it.'));
-      return sec;
-    }
     var form = el('form', { 'class': 'fields', novalidate: '' });
     var d = el('div', { 'class': 'field' });
     d.appendChild(el('label', { 'for': 's-no' }, 'SAA control number'));
@@ -1757,8 +1754,8 @@
     var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'eval-title' });
     sec.appendChild(el('h2', { id: 'eval-title' }, ev ? 'Update the evaluation' : 'Record the evaluation'));
     sec.appendChild(el('p', { 'class': 'help' }, ev
-      ? 'Change the source, status or total. Attach a file only if there is a new program of work; it is saved as the next copy, and the old one stays.'
-      : 'Choose the fund source and status, type the evaluated total, and attach the evaluated program of work.'));
+      ? 'Change the status, source or total. Attach a file only if there is a new program of work; it is saved as the next copy, and the old one stays.'
+      : 'Choose the status, type the evaluated total, and attach the evaluated program of work. The fund source is asked once the status is RELEASED FROM FED.'));
     var form = el('form', { 'class': 'fields', novalidate: '' });
     function selectField(id, label, list, value, help) {
       var d = el('div', { 'class': 'field' });
@@ -1771,8 +1768,19 @@
       form.appendChild(el('p', { 'class': 'help', id: id + '-h' }, help || ''));
       return sel;
     }
-    var src = selectField('e-source', 'Fund source', f.choices.sources, ev && ev.source, 'Choose N/A if the request is rejected.');
     var st = selectField('e-status', 'Status', f.choices.statuses, ev ? ev.status : f.statusId, 'Where this request stands after the evaluation.');
+    // D-109: the fund source is asked only when the status is RELEASED FROM FED (found by name, D-074).
+    var fed = f.choices.statuses.filter(function (c) { return String(c.name).trim().toUpperCase() === 'RELEASED FROM FED'; })[0];
+    var src = selectField('e-source', 'Fund source', f.choices.sources, ev && ev.source, 'Where the money comes from, now that the request is released from FED.');
+    var srcBox = [src.parentNode, $('#e-source-h', form)];
+    function showSource() {
+      var on = !!fed && st.value === String(fed.id);
+      srcBox.forEach(function (n) { n.hidden = !on; });
+      if (on) src.setAttribute('required', ''); else src.removeAttribute('required');
+      return on;
+    }
+    showSource();
+    st.addEventListener('change', showSource);
     var td = el('div', { 'class': 'field' });
     td.appendChild(el('label', { 'for': 'e-total' }, 'Evaluated total in pesos'));
     var total = el('input', { id: 'e-total', inputmode: 'decimal', autocomplete: 'off', required: '', maxlength: '20', 'aria-describedby': 'e-total-h' });
@@ -1813,8 +1821,9 @@
       var picked = file.files && file.files[0];
       var kind = picked ? (picked.type || ({ pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' })[String(picked.name).split('.').pop().toLowerCase()] || '') : '';
       var raw = total.value.replace(/[₱,\s]/g, '');
-      var bad = (!src.value && mark(src, 'Choose a fund source.')) ||
-        (!st.value && mark(st, 'Choose a status.')) ||
+      var needSource = showSource();
+      var bad = (!st.value && mark(st, 'Choose a status.')) ||
+        (needSource && !src.value && mark(src, 'Choose a fund source.')) ||
         (!/^\d{1,12}(\.\d{1,2})?$/.test(raw) && mark(total, 'Type the amount in pesos, for example 4612500.00')) ||
         (!/^[A-Z0-9][A-Z0-9 .()\/-]{1,58}[A-Z0-9).]$/.test(desc.value.trim().replace(/\s+/g, ' ').toUpperCase()) && mark(desc, 'Use 3 to 60 letters or numbers, for example PROGRAM OF WORK.')) ||
         (!picked && !ev && mark(file, 'Attach the evaluated program of work.')) ||
@@ -1825,7 +1834,7 @@
       btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = picked ? 'Uploading…' : 'Saving…';
       (picked ? readBase64(picked) : Promise.resolve(null)).then(function (data) {
         return call('evaluate', {
-          fundId: f.id, fundSource: Number(src.value), fundStatus: Number(st.value), evaluatedTotal: raw,
+          fundId: f.id, fundSource: needSource ? Number(src.value) : null, fundStatus: Number(st.value), evaluatedTotal: raw,
           description: desc.value.trim(), file: data ? { mime: kind, data: data } : null
         });
       }).then(function (r) {
