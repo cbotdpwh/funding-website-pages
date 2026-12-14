@@ -19,6 +19,11 @@
     status: q.get('status') === 'all' ? 'all' : 'pending',
     focusId: /^\d{1,9}$/.test(q.get('id') || '') ? Number(q.get('id')) : null,
     baseUrl: location.pathname,
+    // People page filters (D-105): role and access live in the web address; active people by default.
+    people: {
+      role: ['OWNER', 'ADMIN', 'USER'].indexOf(q.get('role')) >= 0 ? q.get('role') : '',
+      access: ['inactive', 'all'].indexOf(q.get('access')) >= 0 ? q.get('access') : 'active'
+    },
     // Requests list state lives in the web address, so a filtered view can be shared or bookmarked.
     list: {
       search: (q.get('q') || '').slice(0, 80),
@@ -1079,7 +1084,7 @@
     var trend = trendLine(data);
     var reqNote = el('div', { 'class': 'note-group' });
     if (trend) reqNote.appendChild(trend);
-    if (data.noSourceYet) reqNote.appendChild(el('p', { 'class': 'note' }, 'Includes ' + fmt(data.noSourceYet) + (data.noSourceYet === 1 ? ' request' : ' requests') + ' with no fund source yet'));
+    if (data.noSourceYet) reqNote.appendChild(el('p', { 'class': 'note' }, 'Includes ' + fmt(data.noSourceYet) + (data.noSourceYet === 1 ? ' request' : ' requests') + ' with no fund source yet (it is set at evaluation)'));
     if (staff) {
       var hasAllot = data.allotment !== null && data.allotment !== undefined;
       kpis.appendChild(kpiCard(1, 'dark', 'kpi-allot', 'Total allotment',
@@ -2159,9 +2164,108 @@
       body.appendChild(el('p', { 'class': 'notice' }, 'Only an admin or the owner can manage people. You are signed in as ' + roleLabel(s.role).toLowerCase() + '.'));
       return;
     }
-    var region = el('div', { 'aria-live': 'polite', 'aria-busy': 'true' });
+    var form = el('form', { 'class': 'toolbar two', 'aria-label': 'Filter people' });
+    function field(id, label, options, chosen) {
+      var f = el('div', { 'class': 'field' });
+      f.appendChild(el('label', { 'for': id }, label));
+      var sel = el('select', { id: id });
+      options.forEach(function (o) { sel.appendChild(el('option', { value: o[0] }, o[1])); });
+      sel.value = chosen;
+      f.appendChild(sel);
+      form.appendChild(f);
+      return sel;
+    }
+    var roleSel = field('u-role', 'Role', [['', 'All roles'], ['OWNER', roleLabel('OWNER')], ['ADMIN', roleLabel('ADMIN')], ['USER', roleLabel('USER')]], BOOT.people.role);
+    var accessSel = field('u-access', 'Access', [['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All']], BOOT.people.access);
+    var acts = el('div', { 'class': 'actions toolbar-actions' });
+    var clear = el('a', { 'class': 'linkish', href: url('users') }, 'Show active people');
+    acts.appendChild(clear);
+    form.appendChild(acts);
+    body.appendChild(form);
+    var said = el('p', { 'class': 'visually-hidden', role: 'status', id: 'users-said' });
+    body.appendChild(said);
+    var region = el('div', { 'aria-busy': 'true' });
     body.appendChild(region);
+    function apply(over) { peopleFilter(region, over); }
+    form.addEventListener('submit', function (ev) { ev.preventDefault(); });
+    roleSel.addEventListener('change', function () { apply({ role: roleSel.value }); });
+    accessSel.addEventListener('change', function () { apply({ access: accessSel.value }); });
+    clear.addEventListener('click', function (ev) {
+      if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+      ev.preventDefault();
+      apply({ role: '', access: 'active' });
+      roleSel.focus();
+    });
+    peopleRes = null;
     loadUsers(region);
+  }
+
+  var peopleRes = null; // the last list from the back office; the filters work on it without asking again
+  function peopleFilter(region, over) {
+    Object.assign(BOOT.people, over);
+    var r = $('#u-role'), a = $('#u-access');
+    if (r) r.value = BOOT.people.role;
+    if (a) a.value = BOOT.people.access;
+    try { history.replaceState(null, '', peopleUrl()); } catch (e) {}
+    if (peopleRes) drawPeople(region);
+  }
+  function peopleUrl() {
+    var x = {};
+    if (BOOT.people.role) x.role = BOOT.people.role;
+    if (BOOT.people.access !== 'active') x.access = BOOT.people.access;
+    return url('users', x);
+  }
+  function peopleMatch(u, role, access) {
+    return (!role || u.role === role) && (access === 'all' || (access === 'active') === !!u.active);
+  }
+  // Each menu shows how many people picking that entry would show, keeping the other filter as it is.
+  function peopleCounts(rows) {
+    var P = BOOT.people;
+    $all('#u-role option').forEach(function (o) {
+      var n = rows.filter(function (u) { return peopleMatch(u, o.value, P.access); }).length;
+      o.textContent = (o.value ? roleLabel(o.value) : 'All roles') + ' (' + fmt(n) + ')';
+    });
+    $all('#u-access option').forEach(function (o) {
+      var n = rows.filter(function (u) { return peopleMatch(u, P.role, o.value); }).length;
+      o.textContent = { active: 'Active', inactive: 'Inactive', all: 'All' }[o.value] + ' (' + fmt(n) + ')';
+    });
+  }
+
+  function drawPeople(region, focusUserId) {
+    var res = peopleRes, P = BOOT.people;
+    region.setAttribute('aria-busy', 'false');
+    region.textContent = '';
+    var said = $('#users-said');
+    if (!res.rows.length) {
+      if (said) said.textContent = 'Nobody has access yet.';
+      region.appendChild(emptyBox('people', 'Nobody has access yet', 'People appear here once an admin approves their role request.'));
+      return;
+    }
+    peopleCounts(res.rows);
+    var shown = res.rows.filter(function (u) { return peopleMatch(u, P.role, P.access); });
+    if (said) said.textContent = 'Showing ' + fmt(shown.length) + ' of ' + fmt(res.rows.length) + (res.rows.length === 1 ? ' person.' : ' people.');
+    if (!shown.length) {
+      var empty = emptyBox('people', 'No one matches these filters', 'Pick another role or access, or show everyone.');
+      var a = el('div', { 'class': 'actions' });
+      var all = el('a', { 'class': 'btn', href: url('users', { access: 'all' }) }, 'Show everyone');
+      all.addEventListener('click', function (ev) {
+        if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+        ev.preventDefault();
+        peopleFilter(region, { role: '', access: 'all' });
+        var f = $('#u-role'); if (f) f.focus();
+      });
+      a.appendChild(all); empty.appendChild(a);
+      region.appendChild(empty);
+    } else {
+      var t = usersShell();
+      shown.forEach(function (u) { $('tbody', t).appendChild(userRow(u, region)); });
+      region.appendChild(t);
+    }
+    if (focusUserId) {
+      // a person who no longer matches (say, just removed while showing active people) leaves the table: focus the filter instead
+      var b = $('tr[data-user="' + focusUserId + '"] button', region) || $('#u-access');
+      if (b) b.focus();
+    }
   }
 
   function usersShell() {
@@ -2175,6 +2279,8 @@
   }
 
   function loadUsers(region, focusUserId) {
+    peopleRes = null; // a filter change while this loads must not redraw the list from before
+    var said = $('#users-said'); if (said) said.textContent = '';
     region.textContent = '';
     region.setAttribute('aria-busy', 'true');
     var table = usersShell();
@@ -2188,17 +2294,8 @@
     call('listUsers').then(function (res) {
       return ld.done().then(function () { return res; });
     }).then(function (res) {
-      region.setAttribute('aria-busy', 'false');
-      region.textContent = '';
-      if (!res.rows.length) {
-        var empty = emptyBox('people', 'Nobody has access yet', 'People appear here once an admin approves their role request.');
-        region.appendChild(empty);
-        return;
-      }
-      var t = usersShell();
-      res.rows.forEach(function (u) { $('tbody', t).appendChild(userRow(u, region)); });
-      region.appendChild(t);
-      if (focusUserId) { var b = $('tr[data-user="' + focusUserId + '"] button', t); if (b) b.focus(); }
+      peopleRes = res;
+      drawPeople(region, focusUserId);
     }).catch(function (e) {
       ld.stop();
       if (isAuthError(e)) { setToken(''); start(); return; }
@@ -2212,7 +2309,7 @@
     c = cell('No.', 'num'); c.v.textContent = '#' + u.userId; tr.appendChild(c.td);
     c = cell('Person'); c.v.appendChild(el('span', {}, (u.name || '(no name)') + (u.isMe ? ' (you)' : ''))); c.v.appendChild(el('span', { 'class': 'sub' }, u.email)); tr.appendChild(c.td);
     c = cell('Role'); c.v.textContent = roleLabel(u.role); tr.appendChild(c.td);
-    c = cell('Access'); c.v.appendChild(el('span', { 'class': 'chip ' + (u.active ? 'ok' : 'no') }, u.active ? 'Active' : 'Removed')); tr.appendChild(c.td);
+    c = cell('Access'); c.v.appendChild(el('span', { 'class': 'chip ' + (u.active ? 'ok' : 'no') }, u.active ? 'Active' : 'Inactive')); tr.appendChild(c.td);
     c = cell('Action');
     if (!u.actions.length) c.v.appendChild(el('span', { 'class': 'sub' }, u.isMe ? 'This is you' : u.role === 'OWNER' ? 'The owner cannot be changed here' : 'Only the owner can change admins'));
     else userButtons(c.v, u, region);
@@ -2659,7 +2756,7 @@
     hand.addEventListener('click', function () {
       reading = null;
       show({ fromAi: false, project: { id: null, title: '' }, officeId: null, place: { path: [], id: null, said: '' }, levels: [L.regions],
-        equipment: [], unknownDpcn: [], requestTotal: null, fundSourceId: null, notes: '' });
+        equipment: [], unknownDpcn: [], requestTotal: null, notes: '' });
     });
   }
 
@@ -2888,10 +2985,9 @@
     form.appendChild(unk);
     sec._dropReading = function () { unknown.length = 0; drawUnknown(); };
 
-    // --- amount and fund source ---
+    // --- amount (the fund source is chosen at evaluation, D-104) ---
     var total = formField(form, 'n-total', 'Amount requested in pesos', el('input', { inputmode: 'decimal', autocomplete: 'off', maxlength: '20' }), 'For example 4612500.00');
     if (sug.requestTotal !== null && sug.requestTotal !== undefined) total.value = String(sug.requestTotal);
-    formField(form, 'n-source', 'Fund source (optional)', choicesSelect(L.sources, 'Leave blank', sug.fundSourceId), 'Only if the letter names one. The evaluator sets the final source.');
 
     var msg = el('p', { 'class': 'help', role: 'status' });
     var acts = el('div', { 'class': 'actions' });
@@ -2952,7 +3048,6 @@
       (rd && rd.file === picked ? Promise.resolve(rd.data) : readBase64(picked)).then(function (data) {
         return call('saveRequest', {
           purposeId: Number(step1.purpose.value), received: step1.date.value, requestTotal: raw,
-          fundSourceId: $('#n-source', form).value ? Number($('#n-source', form).value) : null,
           project: rOld.checked ? { id: Number(projSel.value) } : { title: t, officeId: Number(office.value), place: p },
           equipmentIds: chosen.map(function (c) { return c.id; }), unknownDpcn: unknown,
           fromAi: !!(rd && rd.file === picked), file: { mime: fileKind(picked), data: data }
