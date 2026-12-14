@@ -875,6 +875,9 @@ th.num .sorter { flex-direction: row-reverse; }
 .allot-change { display: grid; gap: var(--space-xs); margin-top: var(--space-sm); }
 .allot-diff { display: grid; gap: var(--space-2xs); padding: var(--space-sm); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-panel); background: var(--surface-alt); }
 .allot-diff h3 { font-size: var(--text-md); margin: 0; }
+.dupa { display: grid; gap: var(--space-2xs); margin-top: var(--space-md); }
+.dupa h3 { font-size: var(--text-md); margin: 0; }
+.dupa .chip { margin-left: var(--space-2xs); }
 .diff-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2xs); }
 .diff-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2xs) var(--space-xs); font-size: var(--text-sm); }
 .diff-list li .chip { min-width: 5rem; justify-content: center; }
