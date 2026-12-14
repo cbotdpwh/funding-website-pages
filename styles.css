@@ -554,6 +554,7 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
 .toolbar { display: grid; grid-template-columns: minmax(12rem, 2fr) repeat(3, minmax(8rem, 1fr)) auto; gap: var(--space-sm); align-items: end; margin-bottom: var(--space-md); padding: var(--space-md); background: var(--thead); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-panel); box-shadow: var(--shadow-panel); }
 .toolbar .field input, .toolbar .field select { width: 100%; min-width: 0; }
 .toolbar-actions { gap: var(--space-sm); }
+.toolbar.two { grid-template-columns: repeat(2, minmax(10rem, 16rem)) auto; justify-content: start; }
 .list-title { margin-bottom: var(--space-sm); font-size: var(--text-md); color: var(--ink-muted); font-weight: 500; }
 .list-title:focus { outline: none; }
 .list-title:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
@@ -586,6 +587,8 @@ th.num .sorter { flex-direction: row-reverse; }
 @media (max-width: 47.99rem) {
   .toolbar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .toolbar > .field:first-child, .toolbar-actions { grid-column: 1 / -1; }
+  .toolbar.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .toolbar.two > .field:first-child { grid-column: auto; }
   .ledger.list { min-width: 0; }
 }
 
