@@ -878,12 +878,50 @@ th.num .sorter { flex-direction: row-reverse; }
 .dupa { display: grid; gap: var(--space-2xs); margin-top: var(--space-md); }
 .dupa h3 { font-size: var(--text-md); margin: 0; }
 .dupa .chip { margin-left: var(--space-2xs); }
+/* D-126: the file being checked, beside the form on a computer, above it on a phone */
+.review-split { display: grid; gap: var(--space-md); grid-template-columns: minmax(0, 1fr); align-items: start; }
+.review-split > * { min-width: 0; }
+.doc-preview { display: grid; gap: var(--space-2xs); padding: var(--space-sm); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-panel); background: var(--surface); }
+.doc-preview-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); }
+.doc-preview-head h3 { font-size: var(--text-md); margin: 0; }
+.doc-preview-body { display: grid; gap: var(--space-xs); }
+.doc-frame { display: block; width: 100%; height: min(70vh, 36rem); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-input); background: var(--surface-alt); }
+.doc-image { max-height: min(70vh, 36rem); overflow: auto; border: var(--rule-hair) solid var(--border); border-radius: var(--radius-input); background: var(--surface-alt); }
+.doc-image img { display: block; width: 100%; height: auto; }
+.doc-image:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+/* An iframe never matches :focus once its page has focus; app.js sets .in-focus instead. */
+.doc-frame.in-focus { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+@media (min-width: 64rem) {
+  .review-split.has-preview { grid-template-columns: minmax(0, 1fr) minmax(20rem, 38%); }
+  .review-split.has-preview > .doc-side { grid-column: 2; grid-row: 1; position: sticky; top: var(--space-md); }
+  .review-split.has-preview > :not(.doc-side) { grid-column: 1; grid-row: 1; }
+  .review-split.has-preview.preview-closed { grid-template-columns: minmax(0, 1fr); }
+  .review-split.preview-closed > .doc-side, .review-split.preview-closed > :not(.doc-side) { grid-column: 1; grid-row: auto; position: static; }
+  .doc-frame { height: calc(100vh - 12rem); min-height: 24rem; }
+  .doc-image { max-height: calc(100vh - 12rem); }
+}
+/* D-125: dredging benchmarks of an operational fund */
+.bench { display: grid; gap: var(--space-2xs); margin-top: var(--space-md); }
+.bench h3 { font-size: var(--text-md); margin: 0; }
+.bench .facts { margin: 0; }
+.bench-fields { padding: var(--space-sm); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-panel); background: var(--surface); }
+.bench-fields legend { float: left; width: 100%; padding: 0; margin: 0 0 var(--space-2xs); font-size: var(--text-md); }
+.bench-fields legend + * { clear: both; }
+.bench-grid { display: grid; gap: var(--space-sm); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 34rem) { .bench-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 64rem) { .bench-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.bench-grid .field { align-content: start; }
+.bench-grid input { text-align: right; font-variant-numeric: tabular-nums; }
+.bench-grid .field.check input { background: var(--tint-peach); }
+.bench-note { margin: 0; font-size: var(--text-sm); color: var(--wait-ink); }
 .diff-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2xs); }
 .diff-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2xs) var(--space-xs); font-size: var(--text-sm); }
 .diff-list li .chip { min-width: 5rem; justify-content: center; }
 .diff-list li b { font-weight: 600; }
-@media (min-width: 48rem) {
-  .line-row { grid-template-columns: minmax(10rem, 1.3fr) minmax(10rem, 2fr) 7rem 6rem 9rem 5.5rem; border: 0; padding: 0; background: transparent; align-items: center; }
+/* The lines lay out as a table once their own column is wide enough (D-126: beside the file preview it is narrower than the screen). */
+.allot-editor form { container: lines / inline-size; }
+@container lines (min-width: 44rem) {
+  .line-row { grid-template-columns: minmax(8rem, 1.3fr) minmax(8rem, 2fr) 6rem 5rem 9rem 5rem; border: 0; padding: 0; background: transparent; align-items: center; }
   .line-row .line-cell:first-child, .line-row .line-cell:nth-child(2) { grid-column: auto; }
   .line-head { display: grid; font-size: var(--text-sm); color: var(--ink-muted); font-weight: 600; }
   .line-head span:nth-child(3), .line-head span:nth-child(5) { text-align: right; }
@@ -977,7 +1015,7 @@ form.fields.wide .notice { max-width: none; }
 /* lines the AI was not sure of (handwritten figures, D-093) */
 .line-row.check { border-color: var(--pastel-peach-line); background: var(--tint-peach); border-radius: var(--radius-panel); }
 .line-row .line-note { grid-column: 1 / -1; margin: 0; font-size: var(--text-sm); color: var(--wait-ink); }
-@media (min-width: 48rem) { .line-row.check { box-shadow: 0 0 0 var(--space-2xs) var(--tint-peach), 0 0 0 calc(var(--space-2xs) + 1px) var(--pastel-peach-line); border-radius: var(--radius-input); } }
+@container lines (min-width: 44rem) { .line-row.check { box-shadow: 0 0 0 var(--space-2xs) var(--tint-peach), 0 0 0 calc(var(--space-2xs) + 1px) var(--pastel-peach-line); border-radius: var(--radius-input); } }
 @media (max-width: 30rem) {
   /* admins have seven places (D-095): on narrow phones only the current one keeps its
    * word under the icon, so all seven fit; the words stay for screen readers */

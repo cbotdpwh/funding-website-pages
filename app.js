@@ -1619,6 +1619,7 @@
   function loadFund(region, after) {
     region.setAttribute('aria-busy', 'true');
     region.textContent = '';
+    dropPreviews();
     var ld = loaderIn(region, 'Opening request #' + BOOT.focusId, { scene: 'update' });
     call('fund', BOOT.focusId).then(function (f) {
       return ld.done().then(function () { return f; });
@@ -1679,6 +1680,36 @@
     return dl;
   }
 
+  // D-125: the dredging benchmarks of an operational fund, copied from the evaluated program of work.
+  var OP_FIELDS = [
+    { key: 'outputRate', label: 'Output rate', unit: 'cu.m. per hour', field: 'Output rate (cu.m. per hour)', mode: 'decimal' },
+    { key: 'dredgingHours', label: 'Dredging hours, whole project', unit: 'hours', field: 'Dredging hours, whole project', mode: 'decimal' },
+    { key: 'projectDuration', label: 'Project duration', unit: 'calendar days', field: 'Project duration (calendar days)', mode: 'numeric', whole: true },
+    { key: 'unworkableDays', label: 'Unworkable days', unit: 'days', field: 'Unworkable days', mode: 'numeric', whole: true },
+    { key: 'targetVolume', label: 'Target volume', unit: 'cu.m.', field: 'Target volume (cu.m.)', mode: 'decimal' }
+  ];
+  function opText(fd, v) {
+    return v === null || v === undefined || v === '' ? '–' : Number(v).toLocaleString('en-PH', { maximumFractionDigits: 2 }) + ' ' + fd.unit;
+  }
+  function benchmarksView(f) {
+    var box = el('div', { 'class': 'bench' });
+    box.appendChild(el('h3', {}, 'Dredging benchmarks'));
+    if (!f.operation) {
+      box.appendChild(el('p', { 'class': 'help' }, 'None saved yet. They are read from the evaluated program of work with the lines; use "Change the allotment" to type them.'));
+      return box;
+    }
+    box.appendChild(el('p', { 'class': 'help' }, 'From the evaluated program of work, saved with the allotment. – means the file does not state it.'));
+    var dl = el('dl', { 'class': 'facts bench-facts' });
+    OP_FIELDS.forEach(function (fd) {
+      var d = el('div');
+      d.appendChild(el('dt', {}, fd.label));
+      d.appendChild(el('dd', {}, opText(fd, f.operation[fd.key])));
+      dl.appendChild(d);
+    });
+    box.appendChild(dl);
+    return box;
+  }
+
   function allotmentBlock(f, region) {
     var a = f.allotment;
     var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'allot-title' });
@@ -1732,6 +1763,7 @@
     var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-label': 'Allotment table, scrolls sideways' }); wrap.appendChild(t);
     sec.appendChild(wrap);
     if (f.dupa && f.dupa.length) sec.appendChild(dupaTable(f.dupa, 'DUPA: cost per unit', 'As read from the DUPA and checked when the allotment was saved.'));
+    if (f.operational) sec.appendChild(benchmarksView(f));
     if (f.workItems && f.evaluation) sec.appendChild(allotmentChange(f, region, sec));
     return sec;
   }
@@ -2025,6 +2057,7 @@
       }).then(function (r) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
         var files = r.files || (r.file ? [r.file] : []);
+        if (r.documentId && picked) keepFew(LOCAL_FILES, r.documentId, picked.type ? picked : new Blob([picked], { type: fileKind(picked) })); // D-126
         toast(files.length ? 'Saved. ' + (files.length === 1 ? 'The file is stored as ' + files[0] : 'The files are stored as ' + files.join(' and ')) + '.' : 'Evaluation saved.');
         loadFund(region, files.length ? function (f) { autoRead(f, region); } : null);
       }).catch(function (err) {
@@ -2060,6 +2093,133 @@
     if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'start', behavior: stillMotion() ? 'auto' : 'smooth' });
     // A short pause so screen readers hear "The AI is reading…" from the new status line.
     setTimeout(function () { if (!b.disabled && document.body.contains(b)) b.click(); }, 150);
+  }
+
+  // ---------- D-126: a preview of the file being checked, beside the lines (on a phone, above them) ----------
+  var LOCAL_FILES = {};   // document id -> the file this page just uploaded, so it is not fetched back
+  var PREVIEW_BLOBS = {}; // document id -> the file fetched once for a preview on this page
+  var PREVIEW_URLS = [], PREVIEW_N = 0;
+  function dropPreviews() { PREVIEW_URLS.splice(0).forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) { /* already gone */ } }); }
+  // The browser's PDF viewer takes keyboard focus when it loads, which would pull the caret out of a
+  // field the person is typing in. Focus that lands in a preview while it is still loading, without a
+  // Tab, goes back where it was. An iframe never matches :focus once its page has focus, so the ring
+  // is a class.
+  var FRAME_TAB = 0, FRAME_LAST_FOCUS = null, FRAME_SETTLE_MS = 2000;
+  document.addEventListener('keydown', function (e) { if (e.key === 'Tab') FRAME_TAB = Date.now(); }, true);
+  function frameSettling(f) { return Date.now() < Number(f.getAttribute('data-settled') || 0); }
+  window.addEventListener('blur', function () {
+    var before = FRAME_LAST_FOCUS;
+    setTimeout(function () {
+      var f = document.activeElement;
+      if (!f || !f.classList || !f.classList.contains('doc-frame')) return;
+      if (Date.now() - FRAME_TAB < 800 || !frameSettling(f)) { f.classList.add('in-focus'); return; }
+      if (before && before !== f && document.contains(before) && before.focus) before.focus({ preventScroll: true });
+      else f.blur();
+    }, 0);
+  });
+  document.addEventListener('focusin', function (e) {
+    if (!e.target.classList || !e.target.classList.contains('doc-frame')) FRAME_LAST_FOCUS = e.target;
+    var on = document.querySelectorAll('.doc-frame.in-focus');
+    for (var i = 0; i < on.length; i++) if (on[i] !== e.target) on[i].classList.remove('in-focus');
+  });
+  window.addEventListener('focus', function () {
+    var on = document.querySelectorAll('.doc-frame.in-focus');
+    for (var i = 0; i < on.length; i++) on[i].classList.remove('in-focus');
+  });
+  // Files kept for previews on this page: the last three, so a long session does not pile them up.
+  function keepFew(map, key, value) {
+    delete map[key];
+    map[key] = value;
+    var keys = Object.keys(map);
+    while (keys.length > 3) delete map[keys.shift()];
+  }
+  function b64Blob(data, mime) {
+    var bin = atob(data), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  }
+  // src: { file } for a file picked on this page, or { documentId, link } for a saved one. label names the file.
+  function docPreview(src, label) {
+    var id = 'pv' + (++PREVIEW_N);
+    var box = el('section', { 'class': 'doc-preview', 'aria-labelledby': id + '-t' });
+    var head = el('div', { 'class': 'doc-preview-head' });
+    head.appendChild(el('h3', { id: id + '-t' }, 'The file'));
+    var toggle = el('button', { type: 'button', 'class': 'btn quiet', 'aria-expanded': 'true', 'aria-controls': id + '-b' }, 'Hide the preview');
+    head.appendChild(toggle);
+    box.appendChild(head);
+    box.appendChild(el('p', { 'class': 'help' }, label + '. Check the lines against it.'));
+    // One status line that stays, so a screen reader hears how the loading ended.
+    var status = el('p', { 'class': 'help', role: 'status' }, 'Loading the preview…');
+    box.appendChild(status);
+    var body = el('div', { 'class': 'doc-preview-body', id: id + '-b' });
+    box.appendChild(body);
+    toggle.addEventListener('click', function () {
+      var shut = toggle.getAttribute('aria-expanded') === 'true';
+      toggle.setAttribute('aria-expanded', String(!shut));
+      toggle.textContent = shut ? 'Show the preview' : 'Hide the preview';
+      body.hidden = shut;
+      box.classList.toggle('is-closed', shut);
+      // On a computer the form takes the whole width while the preview is hidden.
+      var split = box.closest('.review-split');
+      if (split) split.classList.toggle('preview-closed', shut);
+    });
+    function driveLink(text) {
+      if (!src.link) return null;
+      var a = el('a', { href: src.link, target: '_blank', rel: 'noopener' }, text);
+      a.appendChild(el('span', { 'class': 'visually-hidden' }, ' (Google Drive, new tab)'));
+      return a;
+    }
+    function show(blob) {
+      var url = URL.createObjectURL(blob);
+      PREVIEW_URLS.push(url);
+      body.textContent = '';
+      status.textContent = 'The preview has loaded.';
+      status.classList.add('visually-hidden');
+      if (blob.type === 'application/pdf') {
+        // Phones such as Android cannot show a PDF inside a page: they get a button that opens it instead.
+        if (navigator.pdfViewerEnabled === false) body.appendChild(el('p', { 'class': 'notice' }, 'This browser cannot show a PDF inside the page. Open it in a new tab to check the lines against it.'));
+        else {
+          // Settling ends 2 s after the viewer loads, or after 8 s if it never says so.
+          var frame = el('iframe', { src: url + '#view=FitH', title: label, 'class': 'doc-frame', 'data-settled': String(Date.now() + 8000) });
+          frame.addEventListener('load', function () {
+            frame.setAttribute('data-settled', String(Math.min(Number(frame.getAttribute('data-settled')), Date.now() + FRAME_SETTLE_MS)));
+          });
+          body.appendChild(frame);
+        }
+      } else {
+        var pic = el('div', { 'class': 'doc-image', tabindex: '0', role: 'region', 'aria-label': label + ', scrolls' });
+        pic.appendChild(el('img', { src: url, alt: label }));
+        body.appendChild(pic);
+      }
+      var open = el('a', { href: url, target: '_blank', rel: 'noopener', 'class': 'btn' }, 'Open it in a new tab');
+      body.appendChild(el('div', { 'class': 'actions' })).appendChild(open);
+    }
+    function fail(text) {
+      body.textContent = '';
+      status.textContent = '';
+      var p = el('p', { 'class': 'notice warn', role: 'alert' }, text + ' ');
+      var a = driveLink('Open it in Google Drive');
+      if (a) p.appendChild(a);
+      body.appendChild(p);
+    }
+    if (src.file) show(src.file.type ? src.file : new Blob([src.file], { type: fileKind(src.file) }));
+    else if (LOCAL_FILES[src.documentId]) show(LOCAL_FILES[src.documentId]);
+    else if (PREVIEW_BLOBS[src.documentId]) show(PREVIEW_BLOBS[src.documentId]);
+    else call('fileData', src.documentId).then(function (d) {
+      keepFew(PREVIEW_BLOBS, src.documentId, b64Blob(d.data, d.mime));
+      show(PREVIEW_BLOBS[src.documentId]);
+    }).catch(function (e) {
+      if (isAuthError(e)) { setToken(''); start(); return; }
+      fail(sentence(e));
+    });
+    return box;
+  }
+  // The file comes first (on a phone it sits above the form); on a computer CSS puts it beside the form.
+  function withPreview(main, preview) {
+    var split = el('div', { 'class': 'review-split' + (preview ? ' has-preview' : '') });
+    if (preview) split.appendChild(el('div', { 'class': 'doc-side' })).appendChild(preview);
+    split.appendChild(main);
+    return split;
   }
 
   // ---------- allotment: AI reading and review before saving (slice 3 PR 3) ----------
@@ -2143,6 +2303,36 @@
     form.appendChild(el('div', { 'class': 'actions' })).appendChild(add);
     var sum = el('p', { 'class': 'notice', role: 'status' });
     form.appendChild(sum);
+    // D-125: the dredging benchmarks of an operational fund, from this same file. All five are optional.
+    var opBox = null;
+    if (f.operational) {
+      var opSrc = (p.fromAi && p.operation ? p.operation : f.operation) || {};
+      opBox = el('fieldset', { 'class': 'bench-fields' });
+      opBox.appendChild(el('legend', {}, 'Dredging benchmarks'));
+      opBox.appendChild(el('p', { 'class': 'help' }, (p.fromAi ? 'Read from this same file. ' : '') +
+        'Copy them as written on the evaluated program of work. Leave a box empty when the file does not state it: all five are optional.'));
+      var grid = el('div', { 'class': 'bench-grid' });
+      OP_FIELDS.forEach(function (fd) {
+        var id = 'op-' + fd.key, d = el('div', { 'class': 'field' });
+        d.appendChild(el('label', { 'for': id }, fd.field));
+        var i = el('input', { id: id, 'data-op': fd.key, inputmode: fd.mode, autocomplete: 'off', maxlength: '16' });
+        if (opSrc[fd.key] !== null && opSrc[fd.key] !== undefined) i.value = String(opSrc[fd.key]);
+        d.appendChild(i);
+        var ai = p.fromAi && p.operation ? p.operation : null;
+        var unsure = ai && (ai.check || []).indexOf(fd.key) >= 0, byHand = ai && (ai.handwritten || []).indexOf(fd.key) >= 0;
+        if (unsure || byHand) {
+          if (unsure) d.classList.add('check');
+          i.setAttribute('aria-describedby', id + '-note');
+          d.appendChild(el('p', { 'class': 'bench-note', id: id + '-note' }, unsure ? 'Check this figure: the AI was not sure' + (byHand ? ' (handwritten).' : '.') : 'Taken from handwriting.'));
+        }
+        i.addEventListener('input', function () { i.removeAttribute('aria-invalid'); });
+        grid.appendChild(d);
+      });
+      opBox.appendChild(grid);
+      form.appendChild(opBox);
+      // The comparison list follows the figures as they are typed, like the lines.
+      opBox.addEventListener('input', function () { refresh(); });
+    }
     // On a change, what saving would do to the saved allotment, item by item.
     var cmp = p.update ? el('div', { 'class': 'allot-diff' }) : null;
     if (cmp) form.appendChild(cmp);
@@ -2153,7 +2343,9 @@
     var save = el('button', { type: 'submit', 'class': 'btn primary' }, 'Save the allotment');
     var cancel = el('button', { type: 'button', 'class': 'btn' }, 'Cancel');
     acts.appendChild(save); acts.appendChild(cancel); form.appendChild(acts);
-    wrap.appendChild(form);
+    // D-126: the file the lines come from, beside them (the one the AI read, or the newest program of work).
+    var shown = p.documentId ? (f.documents || []).filter(function (d) { return d.id === p.documentId; })[0] || { id: p.documentId, link: '' } : programFile(f);
+    wrap.appendChild(withPreview(form, shown ? docPreview({ documentId: shown.id, link: shown.link }, 'Program of work file #' + shown.id) : null));
 
     var count = 0, sumNow = 0;
     function money(v) { var t = String(v || '').replace(/[₱,\s]/g, ''); return /^-?\d{1,12}(\.\d{1,2})?$/.test(t) ? Number(t) : null; }
@@ -2190,6 +2382,18 @@
       row.addEventListener('input', refresh);
       list.appendChild(row);
       return row;
+    }
+    function readOp() {
+      if (!opBox) return null;
+      var o = {};
+      OP_FIELDS.forEach(function (fd) { o[fd.key] = $('[data-op="' + fd.key + '"]', opBox).value.trim(); });
+      return o;
+    }
+    // A benchmark as a number, null when blank, NaN when it is not a number of 0 or more with at most 2 decimals.
+    function opNum(v) {
+      var t = String(v === null || v === undefined ? '' : v).replace(/[,\s]/g, '');
+      if (t === '') return null;
+      return /^\d{1,10}(\.\d{1,2})?$/.test(t) && Number(t) <= 1e9 ? Number(t) : NaN;
     }
     function read() {
       return $all('.line-row', list).map(function (r) {
@@ -2239,6 +2443,16 @@
         if (parts.length) items.push(['Changed', names[g.itemId], parts.join(', ')]);
       });
       f.allotment.rows.forEach(function (r) { if (!seen[r.itemId]) items.push(['INACTIVE', r.item, 'was ' + peso(r.amount) + '; the line stays in the sheet, marked INACTIVE']); });
+      if (opBox) {
+        var was = f.operation || {}, now = readOp();
+        OP_FIELDS.forEach(function (fd) {
+          var a = was[fd.key] === undefined ? null : was[fd.key], b = opNum(now[fd.key]);
+          if (b !== b) return; // not a number yet: the save will say so
+          if (b !== null) b = Math.round(b * 100) / 100;
+          if (a === b) return;
+          items.push([a === null ? 'New' : 'Changed', fd.label, (a === null ? '' : opText(fd, a) + ' to ') + (b === null ? 'blank' : opText(fd, b))]);
+        });
+      }
       cmp.textContent = '';
       cmp.appendChild(el('h3', {}, 'Compared with the saved allotment'));
       if (!items.length) { cmp.appendChild(el('p', { 'class': 'help' }, 'No work item changes. Line details may still differ.')); return; }
@@ -2274,13 +2488,23 @@
       });
       if (!problem && !lines.length) problem = [add, 'Add at least one line.'];
       if (!problem && sumNow < 0) problem = [add, 'The lines add up to less than zero. Check the deduction lines.'];
+      if (!problem && opBox) {
+        OP_FIELDS.some(function (fd) {
+          var i = $('[data-op="' + fd.key + '"]', opBox), n = opNum(i.value);
+          if (n !== n) problem = [i, fd.label + ' must be a number of 0 or more (at most 2 decimals), or left empty.'];
+          else if (n !== null && fd.whole && n !== Math.floor(n)) problem = [i, fd.label + ' must be a whole number of days.'];
+          if (problem) i.setAttribute('aria-invalid', 'true');
+          return !!problem;
+        });
+      }
       if (problem) { msg.textContent = problem[1]; msg.classList.add('error'); problem[0].focus(); return; }
       save.disabled = true; save.setAttribute('aria-busy', 'true'); save.textContent = 'Saving…';
       call('saveAllotment', { fundId: f.id, documentId: p.documentId, dupa: p.fromAi ? p.dupa || [] : undefined,
-        fromAi: !!p.fromAi, lines: lines, update: !!p.update, baseline: f.allotStamp || '' }).then(function (r) {
+        fromAi: !!p.fromAi, lines: lines, update: !!p.update, baseline: f.allotStamp || '', operation: readOp() || undefined }).then(function (r) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, LIST_KEY, null);
-        toast(r.update ? 'Allotment updated: ' + r.changed + ' changed, ' + r.added + ' new, ' + r.removed + ' set INACTIVE. Every change is in the history.'
-          : 'Allotment saved: ' + r.lines + ' work ' + (r.lines === 1 ? 'item' : 'items') + '.');
+        var bench = r.benchmarks === 'added' ? ' Dredging benchmarks saved.' : r.benchmarks === 'changed' ? ' Dredging benchmarks updated.' : '';
+        toast((r.update ? 'Allotment updated: ' + r.changed + ' changed, ' + r.added + ' new, ' + r.removed + ' set INACTIVE. Every change is in the history.'
+          : 'Allotment saved: ' + r.lines + ' work ' + (r.lines === 1 ? 'item' : 'items') + '.') + bench);
         loadFund(region);
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
@@ -2991,6 +3215,7 @@
     // A different file after a reading: the reading no longer belongs to it.
     file.addEventListener('change', function () {
       flag(file, '');
+      if (details && details._preview) details._preview(); // D-126: show the new file
       if (reading && details) {
         reading = null;
         var note = $('[data-ai-note]', details);
@@ -3283,7 +3508,18 @@
     acts.appendChild(save);
     form.appendChild(acts);
     form.appendChild(msg);
-    sec.appendChild(form);
+    // D-126: the request file beside the details (on a phone, above them). Another file shows in its place.
+    var pvSlot = el('div');
+    function drawPreview() {
+      dropPreviews();
+      pvSlot.textContent = '';
+      var picked = step1.file.files && step1.file.files[0];
+      if (picked && UPLOAD_TYPES[fileKind(picked)]) pvSlot.appendChild(docPreview({ file: picked }, 'The request file, ' + picked.name));
+      else pvSlot.appendChild(el('p', { 'class': 'help' }, 'Attach the request file above to see it here while you check the details.'));
+    }
+    drawPreview();
+    sec._preview = drawPreview;
+    sec.appendChild(withPreview(form, pvSlot));
 
     function pickProject() {
       oldBox.hidden = !rOld.checked; newBox.hidden = !rNew.checked;
