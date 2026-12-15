@@ -3739,7 +3739,9 @@
       return call('simStep', { runId: run.runId, op: 'read' }).then(function (r) {
         reads.push({ label: label, rows: r.rows });
         var slow = r.rows.filter(function (x) { return !x.ok; }).length;
-        li.textContent = 'Timed the pages people read (' + label + '): ' + (slow ? slow + ' slower than the target.' : 'all within their targets.');
+        var judged = r.rows.filter(function (x) { return x.judgedAt; }).length; // D-129
+        li.textContent = 'Timed the pages people read (' + label + '): ' + (slow ? slow + ' slower than the target.' : 'all within their targets.') +
+          (judged ? ' ' + judged + (judged === 1 ? ' was' : ' were') + ' judged as right after a save, because a save landed just before.' : '');
       }, function (err) { li.textContent = 'Could not time the pages (' + label + '): ' + niceError(err); });
     }
     var run = null;
@@ -3829,6 +3831,7 @@
         var b = cell('When'); b.v.textContent = set.label; tr.appendChild(b.td);
         var c = cell('Time', 'num'); c.v.textContent = (x.ms / 1000).toFixed(2) + ' s'; tr.appendChild(c.td);
         var d = cell('Target', 'num'); d.v.textContent = 'under ' + (x.target / 1000).toFixed(1) + ' s'; tr.appendChild(d.td);
+        if (x.judgedAt) d.v.appendChild(el('span', { 'class': 'sub' }, 'judged as right after a save: under ' + (x.judgedAt / 1000).toFixed(1) + ' s (a save landed just before)'));
         var e = cell('Result'); e.v.appendChild(el('span', { 'class': 'chip ' + (x.ok ? 'ok' : 'no') }, x.ok ? 'Within target' : 'Slower')); tr.appendChild(e.td);
         tbody.appendChild(tr);
       });

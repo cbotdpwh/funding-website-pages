@@ -486,6 +486,7 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
 .ledger tbody tr:last-child td { border-bottom: 0; }
 .ledger td.num, .ledger td.date { font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
 .ledger td .sub { display: block; color: var(--ink-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.ledger td.num .sub { white-space: normal; max-width: 22ch; margin-left: auto; }
 .ledger tbody tr td { transition: background-color var(--dur-fast) var(--ease-out); }
 .ledger tbody tr:not(.skeleton):hover td { background: var(--thead); }
 .ledger tr.focus td { background: var(--tint-blue); }
