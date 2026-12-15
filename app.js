@@ -2247,7 +2247,7 @@
         input.disabled = true; pick.classList.add('is-busy'); word.textContent = 'Uploading…';
         msg.textContent = 'Uploading ' + picked.name + '…';
         readBase64(picked).then(function (data) {
-          return call('checklistUpload', { fundId: f.id, elementId: c.elementId, file: { mime: kind, data: data } });
+          return call('checklistUpload', { fundId: f.id, elementId: c.elementId, row: c.row, file: { mime: kind, data: data } });
         }).then(function (r) {
           store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
           toast('Saved as ' + r.file + '. ' + c.item + ' is ACCOMPLISHED.');
