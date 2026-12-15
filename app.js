@@ -1635,7 +1635,8 @@
       region.appendChild(allotmentBlock(f, region));
       if (f.saaStatus || f.saa) region.appendChild(saaBlock(f, region));
       region.appendChild(documentsBlock(f.documents || []));
-      region.appendChild(historyBlock(f.history));
+      // D-128: the history is asked for after the page shows (an older back office still sends it with the page)
+      region.appendChild(f.history && !f.history.later ? historyBlock(f.history) : historyLater(f.id));
       if (after) { try { after(f); } catch (ignore) { /* the page itself loaded fine */ } }
     }).catch(function (e) {
       ld.stop();
@@ -2601,6 +2602,44 @@
       ul.appendChild(li);
     });
     sec.appendChild(ul);
+    return sec;
+  }
+
+  // D-128: the change history comes after the page is on screen, so a long log never holds up the request.
+  function historyLater(fundId) {
+    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'hist-title', 'aria-busy': 'true' });
+    var head = el('h2', { id: 'hist-title', tabindex: '-1' }, 'Change history');
+    sec.appendChild(head);
+    var status = el('p', { 'class': 'help', role: 'status' }, 'Looking up the changes to this request…');
+    sec.appendChild(status);
+    var problem = null;
+    var load = function () {
+      call('fundHistory', fundId).then(function (h) {
+        if (!sec.isConnected) return;
+        // Keyboard focus inside the section (on Try again) moves to the new heading, not to the top of the page.
+        var hadFocus = sec.contains(document.activeElement);
+        var full = historyBlock(h);
+        sec.replaceWith(full);
+        if (hadFocus) { var h2 = $('#hist-title', full); h2.setAttribute('tabindex', '-1'); h2.focus(); }
+      }).catch(function (e) {
+        if (!sec.isConnected) return;
+        if (isAuthError(e)) { setToken(''); start(); return; }
+        sec.setAttribute('aria-busy', 'false');
+        status.textContent = ''; status.hidden = true;
+        problem = el('p', { 'class': 'notice warn', role: 'alert' }, 'The change history could not be loaded: ' + sentence(e) + ' ');
+        var again = el('button', { type: 'button', 'class': 'linkish' }, 'Try again');
+        again.addEventListener('click', function () {
+          head.focus();
+          problem.remove(); problem = null;
+          sec.setAttribute('aria-busy', 'true');
+          status.hidden = false; status.textContent = 'Looking up the changes to this request…';
+          load();
+        });
+        problem.appendChild(again);
+        sec.appendChild(problem);
+      });
+    };
+    load();
     return sec;
   }
 
