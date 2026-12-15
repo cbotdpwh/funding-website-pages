@@ -3381,17 +3381,22 @@
     // run every call at once and count what came back
     function phase(label, jobs) {
       var li = line(label + ': ' + jobs.length + ' at the same moment…');
-      var t = { label: label, ok: 0, fail: 0, avg: 0, max: 0, errors: [] }, total = 0, timed = 0;
+      var t = { label: label, ok: 0, fail: 0, avg: 0, max: 0, wait: 0, line: 0, errors: [] }, total = 0, timed = 0, waited = 0, turns = 0;
       tally.push(t);
       return Promise.all(jobs.map(function (j) {
         return call('simStep', j).then(function (r) {
           total += r.ms; timed++; t.max = Math.max(t.max, r.ms);
+          // D-124: how long it waited for others and how long its own turn took
+          if (typeof r.wait === 'number') { waited += r.wait; turns += r.line || 0; }
           if (r.ok) t.ok++; else { t.fail++; if (t.errors.indexOf(r.error) < 0) t.errors.push(r.error); }
           return r;
         }, function (err) { t.fail++; var m = niceError(err); if (t.errors.indexOf(m) < 0) t.errors.push(m); return { ok: false, error: m }; });
       })).then(function (res) {
         t.avg = timed ? Math.round(total / timed) : 0;
-        li.textContent = label + ': ' + t.ok + ' saved, ' + t.fail + ' refused or failed' + (timed ? ', ' + (t.avg / 1000).toFixed(1) + ' s on average' : '') + '.';
+        t.wait = timed ? Math.round(waited / timed) : 0;
+        t.line = timed ? Math.round(turns / timed) : 0;
+        li.textContent = label + ': ' + t.ok + ' saved, ' + t.fail + ' refused or failed' + (timed ? ', ' + (t.avg / 1000).toFixed(1) + ' s on average' : '') +
+          (t.line ? ' (' + (t.wait / 1000).toFixed(1) + ' s waiting in line, ' + (t.line / 1000).toFixed(1) + ' s for its own turn)' : '') + '.';
         return res;
       });
     }
