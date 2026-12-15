@@ -5,14 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Funding requests · DPWH Floating Equipment Division</title>
   <meta name="description" content="Log funding requests, track their status and the documents each one needs.">
+  <!-- Security review 2026-12-15: no plug-ins, no change of the page's base address, forms post nowhere else -->
+  <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'">
   <link rel="preconnect" href="https://script.google.com">
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
   <link rel="icon" type="image/png" href="dpwh-seal-96.png">
-  <link rel="stylesheet" href="styles.css?v=00832e5">
+  <link rel="stylesheet" href="styles.css?v=8d02a27">
   <!-- coming from a panel or menu click: keep the page hidden until its loading screen is up (D-099) -->
+  <!-- never shown inside another site's frame (a trick to make people click without seeing what they click) -->
+  <script>if (window.top !== window.self) document.documentElement.style.display = 'none';</script>
   <script>try { var fwGo = JSON.parse(sessionStorage.getItem('fw_go') || 'null'); if (fwGo && Date.now() - fwGo.at < 15000) document.documentElement.className += ' arriving'; } catch (e) {}</script>
   <link rel="preload" as="image" href="eagle.webp" type="image/webp">
 </head>
@@ -203,11 +207,11 @@
     </form>
   </template>
 
-  <script src="config.js?v=00832e5"></script>
-  <script src="loader.js?v=00832e5"></script>
-  <script src="app.js?v=00832e5"></script>
+  <script src="config.js?v=8d02a27"></script>
+  <script src="loader.js?v=8d02a27"></script>
+  <script src="app.js?v=8d02a27"></script>
   <!-- If the site's program never started (a file failed to arrive, or the browser kept a broken copy),
-       say so with a Reload button instead of leaving a blank page. "?v=00832e5" becomes the release tag when published. -->
+       say so with a Reload button instead of leaving a blank page. "?v=8d02a27" becomes the release tag when published. -->
   <script>
   window.addEventListener('load', function () {
     if (window.FW_STARTED) return;

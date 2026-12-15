@@ -1823,7 +1823,11 @@
   }
 
   // ---------- evaluation form (slice 3 PR 2) ----------
-  var UPLOAD_MAX = 10 * 1024 * 1024;
+  // Files up to 50 MB (D-123). Up to 10 MB a file goes inside the save, as before; a bigger
+  // one is sent first in parts of 4 MB, like a sofa carried through a narrow door in pieces.
+  var UPLOAD_MAX = 50 * 1024 * 1024;
+  var UPLOAD_INLINE_MAX = 10 * 1024 * 1024;
+  var UPLOAD_TOO_BIG = 'This file is larger than 50 MB. Save a smaller copy.';
   var UPLOAD_TYPES = { 'application/pdf': 'PDF', 'image/png': 'PNG', 'image/jpeg': 'JPG' };
   function readBase64(file) {
     return new Promise(function (resolve, reject) {
@@ -1833,6 +1837,46 @@
       r.readAsDataURL(file);
     });
   }
+  // What a save sends for a picked file: { mime, data } or, for a big one already sent in
+  // parts, { uploadId }. Kept per file, so reading it with the AI and then saving it sends it once.
+  // onProgress(share) is told how far a big file is (0 to 1).
+  function sendFile(picked, mime, onProgress) {
+    // Everyone waiting on this file hears how far it is (Save pressed while the AI reading is still uploading).
+    if (onProgress) (picked._fwHear = picked._fwHear || []).push(onProgress);
+    if (picked._fwSent) return picked._fwSent;
+    var tell = function (share) { (picked._fwHear || []).forEach(function (f) { f(share); }); };
+    var p;
+    if (picked.size <= UPLOAD_INLINE_MAX) {
+      p = readBase64(picked).then(function (data) { return { mime: mime, data: data }; });
+    } else {
+      p = call('uploadStart', { mime: mime, size: picked.size }).then(function (s) {
+        var tries = 0;
+        function part(offset) {
+          tell(offset / picked.size);
+          return readBase64(picked.slice(offset, Math.min(picked.size, offset + s.part))).then(function (data) {
+            return call('uploadChunk', { uploadId: s.uploadId, offset: offset, data: data });
+          }).then(function (r) {
+            tries = 0;
+            if (r.done) { tell(1); return { mime: mime, uploadId: s.uploadId }; }
+            return part(r.got);
+          }, function (err) {
+            // A slow or dropped connection: try the same part again (the server never stores a part twice).
+            if (++tries <= 2 && /Could not reach|did not answer in time|refused a part/.test(String(err && err.message))) return part(offset);
+            throw err;
+          });
+        }
+        return part(0);
+      });
+    }
+    picked._fwSent = p;
+    p.then(function () { picked._fwHear = []; }, function () { picked._fwHear = []; if (picked._fwSent === p) picked._fwSent = null; });
+    return p;
+  }
+  // The server no longer holds the uploaded file (used, or waited too long): send it afresh next time.
+  function forgetSent(picked, err) {
+    if (picked && /attach (it|the file) again/i.test(String((err && err.message) || err))) picked._fwSent = null;
+  }
+  function percent(share) { return Math.min(99, Math.round(share * 100)) + '%'; }
   function evaluateBlock(f, region) {
     var ev = f.evaluation;
     var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'eval-title' });
@@ -1884,7 +1928,7 @@
     var file = el('input', { id: 'e-file', type: 'file', accept: '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg', 'aria-describedby': 'e-file-h' });
     if (!ev) file.setAttribute('required', '');
     fd.appendChild(file); form.appendChild(fd);
-    form.appendChild(el('p', { 'class': 'help', id: 'e-file-h' }, 'The evaluated program of work and its DUPA together, as one PDF, PNG or JPG, up to 10 MB.'));
+    form.appendChild(el('p', { 'class': 'help', id: 'e-file-h' }, 'The evaluated program of work and its DUPA together, as one PDF, PNG or JPG, up to 50 MB.'));
     var msg = el('p', { 'class': 'help', role: 'status' });
     form.appendChild(msg);
     var acts = el('div', { 'class': 'actions' });
@@ -1905,7 +1949,7 @@
     }
     function badFile(input, picked) {
       return (picked && !UPLOAD_TYPES[kindOf(picked)] && mark(input, 'Attach a PDF, PNG or JPG file.')) ||
-        (picked && picked.size > UPLOAD_MAX && mark(input, 'This file is larger than 10 MB. Save a smaller copy.')) ||
+        (picked && picked.size > UPLOAD_MAX && mark(input, UPLOAD_TOO_BIG)) ||
         (picked && !picked.size && mark(input, 'This file is empty.'));
     }
     form.addEventListener('submit', function (e) {
@@ -1922,10 +1966,11 @@
         badFile(file, picked);
       if (bad) { bad.focus(); return; }
       btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = picked ? 'Uploading…' : 'Saving…';
-      (picked ? readBase64(picked) : Promise.resolve(null)).then(function (data) {
+      (picked ? sendFile(picked, kindOf(picked), function (share) { btn.textContent = 'Uploading ' + percent(share) + '…'; }) : Promise.resolve(null)).then(function (sent) {
+        if (picked) btn.textContent = 'Saving…';
         return call('evaluate', {
           fundId: f.id, fundSource: rule && src.value ? Number(src.value) : null, fundStatus: Number(st.value),
-          description: desc.value.trim(), file: data ? { mime: kindOf(picked), data: data } : null
+          description: desc.value.trim(), file: sent
         });
       }).then(function (r) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
@@ -1934,6 +1979,7 @@
         loadFund(region, files.length ? function (f) { autoRead(f, region); } : null);
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
+        forgetSent(picked, err);
         btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = ev ? 'Save changes' : 'Save evaluation';
         msg.textContent = niceError(err); msg.classList.add('error');
         msg.setAttribute('tabindex', '-1'); msg.focus();
@@ -2208,7 +2254,7 @@
     }
     var done = items.filter(function (c) { return c.status === 'ACCOMPLISHED'; }).length;
     sec.appendChild(el('p', { 'class': 'help' }, fmt(done) + ' of ' + fmt(items.length) + ' documents are in. Upload a file for an item to mark it ACCOMPLISHED. ' +
-      'You can add a newer copy any time; the old one stays. Files: PDF, PNG or JPG, up to 10 MB.'));
+      'You can add a newer copy any time; the old one stays. Files: PDF, PNG or JPG, up to 50 MB.'));
     var ol = el('ol', { 'class': 'check-list' });
     items.forEach(function (c) {
       var li = el('li', { 'class': c.status === 'ACCOMPLISHED' ? 'is-done' : 'is-missing' });
@@ -2241,13 +2287,13 @@
         var picked = input.files && input.files[0];
         if (!picked) return;
         var kind = picked.type || ({ pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' })[String(picked.name).split('.').pop().toLowerCase()] || '';
-        var bad = !UPLOAD_TYPES[kind] ? 'Attach a PDF, PNG or JPG file.' : picked.size > UPLOAD_MAX ? 'This file is larger than 10 MB. Save a smaller copy.' : !picked.size ? 'This file is empty.' : '';
+        var bad = !UPLOAD_TYPES[kind] ? 'Attach a PDF, PNG or JPG file.' : picked.size > UPLOAD_MAX ? UPLOAD_TOO_BIG : !picked.size ? 'This file is empty.' : '';
         msg.classList.toggle('error', !!bad);
         if (bad) { msg.textContent = bad; input.value = ''; return; }
         input.disabled = true; pick.classList.add('is-busy'); word.textContent = 'Uploading…';
         msg.textContent = 'Uploading ' + picked.name + '…';
-        readBase64(picked).then(function (data) {
-          return call('checklistUpload', { fundId: f.id, elementId: c.elementId, row: c.row, file: { mime: kind, data: data } });
+        sendFile(picked, kind, function (share) { msg.textContent = 'Uploading ' + picked.name + ', ' + percent(share) + '…'; }).then(function (sent) {
+          return call('checklistUpload', { fundId: f.id, elementId: c.elementId, row: c.row, file: sent });
         }).then(function (r) {
           store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
           toast('Saved as ' + r.file + '. ' + c.item + ' is ACCOMPLISHED.');
@@ -2861,7 +2907,7 @@
     var date = formField(f1, 'n-date', 'Date received', el('input', { type: 'date', required: '', max: L.today }), 'Today, unless the request came in earlier.');
     date.value = L.today;
     var file = formField(f1, 'n-file', 'Request file', el('input', { type: 'file', required: '', accept: '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg' }),
-      'PDF, PNG or JPG, up to 10 MB. It is stored with the request’s number, for example ' + L.today.slice(0, 4) + '-0012_REQUEST_01.pdf.');
+      'PDF, PNG or JPG, up to 50 MB. It is stored with the request’s number, for example ' + L.today.slice(0, 4) + '-0012_REQUEST_01.pdf.');
     var msg1 = el('p', { 'class': 'help', role: 'status' });
     var acts1 = el('div', { 'class': 'actions' });
     var readBtn = null;
@@ -2881,7 +2927,7 @@
       var picked = file.files && file.files[0], kind = fileKind(picked);
       return (!picked && flag(file, 'Attach the request file.')) ||
         (!UPLOAD_TYPES[kind] && flag(file, 'Attach a PDF, PNG or JPG file.')) ||
-        (picked.size > UPLOAD_MAX && flag(file, 'This file is larger than 10 MB. Save a smaller copy.')) ||
+        (picked.size > UPLOAD_MAX && flag(file, UPLOAD_TOO_BIG)) ||
         (!picked.size && flag(file, 'This file is empty.')) || null;
     }
     function show(sug) {
@@ -2911,15 +2957,20 @@
       var picked = file.files[0];
       readBtn.disabled = true; readBtn.setAttribute('aria-busy', 'true'); readBtn.textContent = 'Reading…';
       msg1.textContent = 'The AI is reading the file. This can take up to a minute.';
-      readBase64(picked).then(function (data) {
-        return call('readRequest', { file: { mime: fileKind(picked), data: data } }).then(function (sug) {
+      sendFile(picked, fileKind(picked), function (share) {
+        if (share < 1) msg1.textContent = 'Sending the file to the server, ' + percent(share) + '…';
+        else msg1.textContent = 'The AI is reading the file. This can take up to a minute.';
+      }).then(function (sent) {
+        msg1.textContent = 'The AI is reading the file. This can take up to a minute.';
+        return call('readRequest', { file: sent }).then(function (sug) {
           if (file.files[0] !== picked) return; // the file was changed while it was being read
-          reading = { file: picked, data: data, sug: sug };
+          reading = { file: picked, sug: sug };
           msg1.textContent = '';
           show(sug);
         });
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
+        forgetSent(picked, err);
         msg1.textContent = sentence(err); msg1.classList.add('error');
         msg1.setAttribute('tabindex', '-1'); msg1.focus();
       }).then(function () {
@@ -3232,12 +3283,13 @@
       if (bad) { bad.focus(); return; }
       var picked = step1.file.files[0], rd = step1.reading();
       save.disabled = true; save.setAttribute('aria-busy', 'true'); save.textContent = 'Saving…';
-      (rd && rd.file === picked ? Promise.resolve(rd.data) : readBase64(picked)).then(function (data) {
+      sendFile(picked, fileKind(picked), function (share) { save.textContent = 'Uploading ' + percent(share) + '…'; }).then(function (sent) {
+        save.textContent = 'Saving…';
         return call('saveRequest', {
           purposeId: Number(step1.purpose.value), received: step1.date.value, requestTotal: raw,
           project: rOld.checked ? { id: Number(projSel.value) } : { title: t, officeId: Number(office.value), place: p },
           equipmentIds: chosen.map(function (c) { return c.id; }), unknownDpcn: unknown,
-          fromAi: !!(rd && rd.file === picked), file: { mime: fileKind(picked), data: data }
+          fromAi: !!(rd && rd.file === picked), file: sent
         });
       }).then(function (r) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
@@ -3246,6 +3298,7 @@
         location.href = url('fund', { id: r.fundId });
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
+        forgetSent(picked, err);
         var m = String((err && err.message) || err);
         save.removeAttribute('aria-busy');
         if (/only partly saved/.test(m)) {
@@ -3287,7 +3340,7 @@
     if (!s.signedIn) { var p = el('div', { 'class': 'panel' }); body.appendChild(p); signInPanel(p, 'Sign in with Google to run the drill.'); return; }
     if (s.role !== 'OWNER') { body.appendChild(el('p', { 'class': 'notice' }, 'Only the owner can run this drill. You are signed in as ' + roleLabel(s.role).toLowerCase() + '.')); return; }
     var form = el('form', { 'class': 'fields', novalidate: '' });
-    form.appendChild(el('p', { 'class': 'notice warn' }, 'Ask everyone to stay off the site until the drill ends (about two minutes). Anything saved during the drill is removed with it.'));
+    form.appendChild(el('p', { 'class': 'notice warn' }, 'Ask everyone to stay off the site until the drill ends (about two minutes, plus about a minute per 1,000 made-up requests). Anything saved during the drill is removed with it.'));
     var f = el('div', { 'class': 'field' });
     f.appendChild(el('label', { 'for': 'sim-n' }, 'Made-up people'));
     var sel = el('select', { id: 'sim-n', 'aria-describedby': 'sim-n-h' });
@@ -3295,6 +3348,16 @@
     f.appendChild(sel);
     f.appendChild(el('p', { 'class': 'help', id: 'sim-n-h' }, 'Each one logs two requests, evaluates someone else\'s, moves one to RELEASED FROM FED and uploads a checklist document, all at the same moment as the others.'));
     form.appendChild(f);
+    // D-123: run the drill on a sheet as full as a busy year, and time what people wait for when they read.
+    var f2 = el('div', { 'class': 'field' });
+    f2.appendChild(el('label', { 'for': 'sim-seed' }, 'Made-up requests already in the sheet'));
+    var seedSel = el('select', { id: 'sim-seed', 'aria-describedby': 'sim-seed-h' });
+    [[0, 'None'], [1000, '1,000'], [5000, '5,000'], [10000, '10,000']].forEach(function (o) {
+      seedSel.appendChild(el('option', o[0] === 1000 ? { value: String(o[0]), selected: '' } : { value: String(o[0]) }, o[1]));
+    });
+    f2.appendChild(seedSel);
+    f2.appendChild(el('p', { 'class': 'help', id: 'sim-seed-h' }, 'Added before the drill starts, with their checklists, evaluations and allotments (the first 1,000 also with their full change log), so the drill runs on a full sheet. The dashboard, the list and a request page are timed while the sheet is quiet and again while everyone saves. About a minute per 1,000. Removed with everything else.'));
+    form.appendChild(f2);
     var go = el('button', { type: 'submit', 'class': 'btn primary' }, 'Run the drill');
     form.appendChild(go);
     body.appendChild(form);
@@ -3303,17 +3366,17 @@
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       if (go.getAttribute('aria-busy') === 'true') return;
-      go.setAttribute('aria-busy', 'true'); go.disabled = true; sel.disabled = true;
-      runDrill(Number(sel.value), out).then(function () { go.removeAttribute('aria-busy'); go.disabled = false; sel.disabled = false; });
+      go.setAttribute('aria-busy', 'true'); go.disabled = true; sel.disabled = true; seedSel.disabled = true;
+      runDrill(Number(sel.value), Number(seedSel.value), out).then(function () { go.removeAttribute('aria-busy'); go.disabled = false; sel.disabled = false; seedSel.disabled = false; });
     });
   }
 
-  function runDrill(n, out) {
+  function runDrill(n, seedN, out) {
     out.textContent = '';
     var steps = el('ol', { 'class': 'sim-steps' });
     out.appendChild(el('h2', {}, 'Progress'));
     out.appendChild(steps);
-    var tally = [];
+    var tally = [], reads = [];
     function line(text) { var li = el('li', {}, text); steps.appendChild(li); return li; }
     // run every call at once and count what came back
     function phase(label, jobs) {
@@ -3332,14 +3395,36 @@
         return res;
       });
     }
+    // Made-up requests go in 250 at a time, so no single call runs long.
+    function seed(added) {
+      if (added >= seedN) return Promise.resolve();
+      var li = seed.li || (seed.li = line('Adding ' + fmt(seedN) + ' made-up requests…'));
+      return call('simSeed', { runId: run.runId, count: Math.min(250, seedN - added) }).then(function (r) {
+        li.textContent = r.total >= seedN ? 'Added ' + fmt(r.total) + ' made-up requests.' : 'Adding made-up requests: ' + fmt(r.total) + ' of ' + fmt(seedN) + '…';
+        return seed(r.total);
+      });
+    }
+    function timeReads(label) {
+      var li = line('Timing the pages people read (' + label + ')…');
+      return call('simStep', { runId: run.runId, op: 'read' }).then(function (r) {
+        reads.push({ label: label, rows: r.rows });
+        var slow = r.rows.filter(function (x) { return !x.ok; }).length;
+        li.textContent = 'Timed the pages people read (' + label + '): ' + (slow ? slow + ' slower than the target.' : 'all within their targets.');
+      }, function (err) { li.textContent = 'Could not time the pages (' + label + '): ' + niceError(err); });
+    }
     var run = null;
     var started = line('Adding ' + n + ' made-up people…');
     return call('simStart', { users: n }).then(function (r) {
       run = r;
       started.textContent = 'Added ' + r.users.length + ' made-up people (SIM USER 1 to ' + r.users.length + ').';
+      return seed(0);
+    }).then(function () {
+      return timeReads('quiet sheet, nobody saving');
+    }).then(function () {
       var jobs = [];
-      r.users.forEach(function (u) { [1, 2].forEach(function (k) { jobs.push({ runId: r.runId, user: u.n, op: 'new', n: k }); }); });
-      return phase('Log a request', jobs);
+      run.users.forEach(function (u) { [1, 2].forEach(function (k) { jobs.push({ runId: run.runId, user: u.n, op: 'new', n: k }); }); });
+      // While everyone saves, someone reads: the time a reader waits on a busy day.
+      return Promise.all([phase('Log a request', jobs), timeReads('while ' + jobs.length + ' requests are saved')]).then(function (both) { return both[0]; });
     }).then(function (res) {
       var mine = {};
       res.forEach(function (x, i) { var u = Math.floor(i / 2) + 1; mine[u] = mine[u] || []; if (x.ok) mine[u].push(x.result.fundId); });
@@ -3372,7 +3457,7 @@
     });
     function finish() {
       var li = line('Checking the sheet and removing everything the drill made…');
-      return call('simFinish', { runId: run.runId, tally: tally }).then(function (r) {
+      return call('simFinish', { runId: run.runId, tally: tally, reads: reads }).then(function (r) {
         li.textContent = 'Checked the sheet and removed everything the drill made.';
         var bad = r.checks.filter(function (c) { return !c.ok; }).length + (r.after.ok ? 0 : 1);
         out.appendChild(el('h2', {}, 'Result'));
@@ -3384,6 +3469,7 @@
           ul.appendChild(el('li', { 'class': c.ok ? 'ok' : 'bad' }, (c.ok ? 'Passed: ' : 'Failed: ') + c.name + (c.note ? ' (' + c.note + ')' : '')));
         });
         out.appendChild(ul);
+        if (reads.length) out.appendChild(readsTable(reads));
         if (r.report && r.report.url) {
           var rp = el('p');
           rp.appendChild(el('a', { href: r.report.url, target: '_blank', rel: 'noopener' }, 'Open the report in Drive'));
@@ -3394,6 +3480,32 @@
         li.textContent = 'Could not finish the clean-up: ' + niceError(err) + ' Start the drill again later: it sweeps away an unfinished run first.';
       });
     }
+  }
+
+  // The reading times of a drill (D-123), one row per page and moment.
+  function readsTable(reads) {
+    var wrap = el('div');
+    wrap.appendChild(el('h2', {}, 'Reading times'));
+    var t = el('table', { 'class': 'ledger list' });
+    t.appendChild(el('caption', { 'class': 'visually-hidden' }, 'How long each page took to read, against its target'));
+    var head = el('tr');
+    ['Page', 'When', 'Time', 'Target', 'Result'].forEach(function (c, i) { head.appendChild(el('th', i === 2 || i === 3 ? { scope: 'col', 'class': 'num' } : { scope: 'col' }, c)); });
+    var thead = el('thead'); thead.appendChild(head); t.appendChild(thead);
+    var tbody = el('tbody');
+    reads.forEach(function (set) {
+      (set.rows || []).forEach(function (x) {
+        var tr = el('tr');
+        var a = cell('Page'); a.v.textContent = x.name + (x.note ? ' (' + x.note + ')' : ''); tr.appendChild(a.td);
+        var b = cell('When'); b.v.textContent = set.label; tr.appendChild(b.td);
+        var c = cell('Time', 'num'); c.v.textContent = (x.ms / 1000).toFixed(2) + ' s'; tr.appendChild(c.td);
+        var d = cell('Target', 'num'); d.v.textContent = 'under ' + (x.target / 1000).toFixed(1) + ' s'; tr.appendChild(d.td);
+        var e = cell('Result'); e.v.appendChild(el('span', { 'class': 'chip ' + (x.ok ? 'ok' : 'no') }, x.ok ? 'Within target' : 'Slower')); tr.appendChild(e.td);
+        tbody.appendChild(tr);
+      });
+    });
+    t.appendChild(tbody);
+    wrap.appendChild(t);
+    return wrap;
   }
 
   var GUEST = { signedIn: false, role: 'GUEST', email: '', userId: null, pending: null, inactive: false };

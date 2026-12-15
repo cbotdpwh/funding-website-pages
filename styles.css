@@ -1006,3 +1006,5 @@ form.fields.wide .notice { max-width: none; }
 .sim-out h2 { margin: var(--space-lg) 0 var(--space-sm); }
 .sim-steps, .sim-checks { display: grid; gap: var(--space-xs); padding-left: var(--space-lg); }
 .sim-checks li.bad { color: var(--color-error); font-weight: 600; }
+.sim-out .ledger { margin-bottom: var(--space-md); }
+.sim-out .ledger .chip { white-space: nowrap; }
