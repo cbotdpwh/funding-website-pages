@@ -788,6 +788,11 @@
     }
     $('#home-title').textContent = 'Welcome, ' + (s.givenName || roleLabel(s.role));
     $('#home-sub').textContent = isAdmin(s) ? 'Your ' + roleLabel(s.role).toLowerCase() + ' front page. Pick what you want to do.' : 'Pick what you want to do.';
+    // D-120: the owner's drill (TEST sheet only) is a small link here, not a tile, so nobody starts it by accident
+    if (s.role === 'OWNER') {
+      $('#home-sub').appendChild(document.createTextNode(' '));
+      $('#home-sub').appendChild(el('a', { href: url('simulate') }, 'Run the many-users drill'));
+    }
     var animate = !stillMotion();
     var tiles = homeTiles(s);
     var grid = el('nav', { 'class': 'tiles n' + tiles.length + (animate ? '' : ' calm'), 'aria-label': 'What you can do' });
