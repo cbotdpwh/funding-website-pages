@@ -76,6 +76,8 @@
     Object.keys(extra || {}).forEach(function (k) { q += '&' + k + '=' + encodeURIComponent(extra[k]); });
     return BOOT.baseUrl + q;
   }
+  // D-127: the tab keeps the site pass (or, on pages opened before, the Google token). Kept per
+  // tab on purpose: closing the tab ends it there, which suits shared office computers.
   function token() { return store(sessionStorage, TOKEN_KEY) || ''; }
   function setToken(t) {
     store(sessionStorage, TOKEN_KEY, t || null);
@@ -93,24 +95,63 @@
     return m.charAt(0).toUpperCase() + m.slice(1);
   }
   function isAuthError(err) { return /AUTH:/.test(String((err && err.message) || err)); }
+  // D-127: saves carry a once-key, so sending one again after its answer was lost never saves it twice.
+  var ONCE_ACTIONS = ['saveRequest', 'evaluate', 'saveAllotment', 'saveSaa', 'checklistUpload', 'decide', 'updateUser', 'requestRole', 'addChoice', 'setChoiceStatus'];
+  // Long work: when it ends while the person is on another tab, this tab's title says so.
+  var LONG_ACTIONS = ONCE_ACTIONS.concat(['readProgram', 'readRequest']);
+  var NO_RETRY = ['uploadStart', 'uploadChunk', 'signOut', 'simStart', 'simSeed', 'simStep', 'simFinish'];
+  function onceKey() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    var b = new Uint8Array(16); crypto.getRandomValues(b); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    var h = Array.prototype.map.call(b, function (x) { return (x + 256).toString(16).slice(1); }).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  }
+  var titleBefore = null; // the page's own title while a mark is shown
+  function markDone(ok) {
+    if (!document.hidden) return;
+    if (titleBefore === null) titleBefore = document.title;
+    document.title = (ok ? '\u2713 Done: ' : '! Needs a look: ') + titleBefore;
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && titleBefore !== null) { document.title = titleBefore; titleBefore = null; }
+  });
+  // A page in the background, or a dropped connection, can lose an answer: wait until the page
+  // is in front again, then ask once more (readings are kept by the back office, saves have a once-key).
+  function whenVisible() {
+    return new Promise(function (res) {
+      if (!document.hidden) { setTimeout(res, 1500); return; }
+      var on = function () { if (!document.hidden) { document.removeEventListener('visibilitychange', on); setTimeout(res, 800); } };
+      document.addEventListener('visibilitychange', on);
+    });
+  }
   // Every call goes to the Apps Script back office as a plain POST (no
-  // preflight), with the Google sign-in token so the server knows who asks.
+  // preflight), with the site pass (or Google sign-in token) so the server knows who asks.
   function call(action) {
     var args = Array.prototype.slice.call(arguments, 1);
     if (!window.FW_CONFIG || !FW_CONFIG.apiUrl) return Promise.reject(new Error('CONFIG: the back-office address is missing in config.js.'));
-    return fetch(FW_CONFIG.apiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: action, idToken: token(), args: args })
-    }).then(function (r) {
-      if (!r.ok) throw new Error('Could not reach the back office (' + r.status + ').');
-      return r.json();
-    }, function () {
-      throw new Error('Could not reach the back office. Check the connection and try again.');
+    var req = { action: action, idToken: token(), args: args };
+    if (ONCE_ACTIONS.indexOf(action) >= 0) req.once = onceKey();
+    var lost = new Error('Could not reach the back office. Check the connection and try again.');
+    var send = function () {
+      req.idToken = token();
+      return fetch(FW_CONFIG.apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(req)
+      }).then(function (r) {
+        if (!r.ok) { var e = new Error('Could not reach the back office (' + r.status + ').'); e.lost = r.status >= 500; throw e; }
+        return r.json();
+      }, function () { lost.lost = true; throw lost; });
+    };
+    var out = send().catch(function (e) {
+      if (!e || !e.lost || NO_RETRY.indexOf(action) >= 0) throw e;
+      return whenVisible().then(send);
     }).then(function (j) {
       if (!j || !j.ok) throw new Error((j && j.error) || 'Something went wrong.');
       return j.data;
     });
+    if (LONG_ACTIONS.indexOf(action) >= 0) out.then(function () { markDone(true); }, function () { markDone(false); });
+    return out;
   }
 
   // ---------- shell ----------
@@ -132,6 +173,13 @@
     $all('[data-home]').forEach(function (a) { a.setAttribute('href', BOOT.baseUrl); }); // the seal: your own landing page
     showPage(BOOT.page);
     $('#signout').addEventListener('click', function () {
+      // Ends the site pass on the server too (D-127); keepalive lets it go out although the page moves on.
+      if (token() && window.FW_CONFIG && FW_CONFIG.apiUrl) {
+        try {
+          fetch(FW_CONFIG.apiUrl, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'signOut', idToken: token(), args: [] }) }).catch(function () {});
+        } catch (e) { /* the pass still ends with the tab */ }
+      }
       setToken('');
       if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
       location.href = url('signin');
@@ -218,6 +266,8 @@
     call('session').then(function (s) {
       delete s.clientId;
       if (!s.signedIn) { setToken(''); throw new Error('Google did not confirm the sign-in. Try again.'); }
+      if (s.siteToken) setToken(s.siteToken); // from now on the site pass, not the one-hour Google token (D-127)
+      delete s.siteToken;
       store(sessionStorage, SESSION_KEY, JSON.stringify(s));
       // Signed in from a page's own sign-in panel (a shared link, the drill page): stay on that page.
       // From the welcome page, or without a role yet: go to the landing page for the role.
@@ -1737,7 +1787,7 @@
       read.addEventListener('click', function () {
         read.disabled = true; read.setAttribute('aria-busy', 'true'); read.textContent = 'Reading…';
         msg.classList.remove('error');
-        msg.textContent = 'The AI is reading ' + readingWhat(f) + '. This can take up to a minute.';
+        msg.textContent = 'The AI is reading ' + readingWhat(f) + '. This can take up to a minute. You can switch to another tab meanwhile: this tab\'s title shows \u2713 Done when it is ready.';
         call('readProgram', { fundId: f.id, documentId: file.id }).then(function (p) {
           p.update = true;
           open(allotmentEditor(f, region, p, sec, again));
@@ -2032,7 +2082,7 @@
       read.addEventListener('click', function () {
         read.disabled = true; read.setAttribute('aria-busy', 'true'); read.textContent = 'Reading…';
         msg.classList.remove('error');
-        msg.textContent = 'The AI is reading ' + readingWhat(f) + '. This can take up to a minute.';
+        msg.textContent = 'The AI is reading ' + readingWhat(f) + '. This can take up to a minute. You can switch to another tab meanwhile: this tab\'s title shows \u2713 Done when it is ready.';
         call('readProgram', { fundId: f.id, documentId: file.id }).then(function (p) {
           var ed = allotmentEditor(f, region, p, sec);
           sec.replaceChild(ed, box);
@@ -2956,12 +3006,12 @@
       if (bad) { bad.focus(); return; }
       var picked = file.files[0];
       readBtn.disabled = true; readBtn.setAttribute('aria-busy', 'true'); readBtn.textContent = 'Reading…';
-      msg1.textContent = 'The AI is reading the file. This can take up to a minute.';
+      msg1.textContent = 'The AI is reading the file. This can take up to a minute. You can switch to another tab meanwhile: this tab\'s title shows \u2713 Done when it is ready.';
       sendFile(picked, fileKind(picked), function (share) {
         if (share < 1) msg1.textContent = 'Sending the file to the server, ' + percent(share) + '…';
-        else msg1.textContent = 'The AI is reading the file. This can take up to a minute.';
+        else msg1.textContent = 'The AI is reading the file. This can take up to a minute. You can switch to another tab meanwhile: this tab\'s title shows \u2713 Done when it is ready.';
       }).then(function (sent) {
-        msg1.textContent = 'The AI is reading the file. This can take up to a minute.';
+        msg1.textContent = 'The AI is reading the file. This can take up to a minute. You can switch to another tab meanwhile: this tab\'s title shows \u2713 Done when it is ready.';
         return call('readRequest', { file: sent }).then(function (sug) {
           if (file.files[0] !== picked) return; // the file was changed while it was being read
           reading = { file: picked, sug: sug };
@@ -3556,6 +3606,9 @@
       delete s.clientId;
       gotClientId();
       if (token() && !s.signedIn) setToken(''); // expired or refused: back to guest
+      // A tab still holding a Google token from just before D-127 gets a site pass now.
+      if (s.siteToken) { var keep = store(sessionStorage, SESSION_KEY); setToken(s.siteToken); if (keep) store(sessionStorage, SESSION_KEY, keep); }
+      delete s.siteToken;
       var changed = !sameRights(s, cached);
       state.session = s;
       // No page in the address and the fresh check points somewhere else: switch there (no reload).
