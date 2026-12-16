@@ -76,8 +76,8 @@
       about: 'Open a request to evaluate it and upload its documents.' },
     people: { src: 'scene-people.webp', w: 960, h: 668, page: 'People',
       about: 'See who uses the site, and switch accounts off or back on. Every change is logged.' },
-    roles: { src: 'scene-roles.webp', w: 960, h: 659, page: 'Role requests',
-      about: 'Approve or deny people who ask for the user or admin role.' },
+    roles: { src: 'scene-roles.webp', w: 960, h: 659, page: 'Approvals',
+      about: 'Approve or deny role requests and changes to request details.' },
     choices: { src: 'scene-choices.webp', w: 960, h: 720, framed: true, page: 'Choices',
       about: 'Add choices to the form lists, or switch them off and back on. Switched-off choices stay in the records.' }
   };

@@ -1,6 +1,6 @@
 # PDF.js 6.5.438 (Mozilla), Apache-2.0
 
-Used by the file preview (rotate and zoom, D-132). Loaded only when a PDF preview opens.
+Used by the file preview (rotate and zoom, D-133). Loaded only when a PDF preview opens.
 
 - Source: npm package `pdfjs-dist@6.5.438` from registry.npmjs.org,
   sha1 e7f8986ec4ea04057b5d9d2f0e5b63ea94d2303f (matches the registry's `dist.shasum`).
