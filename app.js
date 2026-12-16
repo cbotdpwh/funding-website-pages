@@ -566,7 +566,13 @@
     rotate: 'M8 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM10 18h2M19 8a5 5 0 0 1 2 4M21 12l-2-1.5M21 12l1-2.3',
     up: 'M12 19V5M6 11l6-6 6 6',
     down: 'M12 5v14M6 13l6 6 6-6',
-    flat: 'M5 12h14'
+    flat: 'M5 12h14',
+    turnLeft: 'M5 4.5v5h5M5 9.5A7.5 7.5 0 1 1 6.6 17.2',
+    turnRight: 'M19 4.5v5h-5M19 9.5A7.5 7.5 0 1 0 17.4 17.2',
+    zoomOut: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.2 15.2L20 20M7.5 10.5h6',
+    zoomIn: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.2 15.2L20 20M7.5 10.5h6M10.5 7.5v6',
+    expand: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+    shrink: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5'
   };
   function icon(name, cls) {
     var NS = 'http://www.w3.org/2000/svg';
@@ -2101,7 +2107,15 @@
   var LOCAL_FILES = {};   // document id -> the file this page just uploaded, so it is not fetched back
   var PREVIEW_BLOBS = {}; // document id -> the file fetched once for a preview on this page
   var PREVIEW_URLS = [], PREVIEW_N = 0;
-  function dropPreviews() { PREVIEW_URLS.splice(0).forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) { /* already gone */ } }); }
+  function dropPreviews() {
+    var open = document.querySelectorAll('dialog.doc-full');
+    for (var i = 0; i < open.length; i++) { if (open[i].open) open[i].close(); if (open[i].parentNode) open[i].parentNode.removeChild(open[i]); }
+    PREVIEW_URLS.splice(0).forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) { /* already gone */ } });
+    var drawn = document.querySelectorAll('.doc-page canvas');
+    for (var j = 0; j < drawn.length; j++) emptyCanvas(drawn[j]);
+    PDF_TASKS.slice().forEach(closeTask);
+    document.documentElement.classList.remove('doc-full-open');
+  }
   // The browser's PDF viewer takes keyboard focus when it loads, which would pull the caret out of a
   // field the person is typing in. Focus that lands in a preview while it is still loading, without a
   // Tab, goes back where it was. An iframe never matches :focus once its page has focus, so the ring
@@ -2140,13 +2154,181 @@
     for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return new Blob([bytes], { type: mime });
   }
+  // D-132: rotate and zoom. PDFs are drawn page by page with PDF.js (Apache-2.0, web/vendor, loaded
+  // only when a PDF preview opens), so they also show on phones whose browser has no PDF viewer.
+  // If PDF.js cannot open a file, the browser's own viewer is used as before.
+  // The module that loads PDF.js (web/vendor/pdfjs-entry.js); the version tag of app.js keeps it fresh.
+  var PDFJS_ENTRY = 'vendor/pdfjs-entry.js';
+  var APP_TAG = ((document.currentScript && /[?&]v=([^&]+)/.exec(document.currentScript.src)) || [])[1] || 'dev';
+  var PDFJS_P = null, PDF_TASKS = [];
+  function pdfLib() {
+    if (!PDFJS_P) {
+      PDFJS_P = new Promise(function (ok, no) {
+        if (window.FW_PDFJS) return ok(window.FW_PDFJS);
+        // A browser too old for modules never loads it: its own PDF viewer is used instead.
+        if (!('noModule' in document.createElement('script'))) return no(new Error('No modules in this browser.'));
+        var s = document.createElement('script');
+        s.type = 'module';
+        s.src = new URL(PDFJS_ENTRY, document.baseURI).href + '?v=' + encodeURIComponent(APP_TAG);
+        s.onload = function () { if (window.FW_PDFJS) ok(window.FW_PDFJS); else no(new Error('PDF.js did not start.')); };
+        s.onerror = function () { no(new Error('PDF.js could not be loaded.')); };
+        document.head.appendChild(s);
+      }).then(function (pdf) {
+        pdf.lib.GlobalWorkerOptions.workerSrc = pdf.base + 'pdf.worker.min.js';
+        return pdf;
+      });
+      PDFJS_P.catch(function () { PDFJS_P = null; });
+    }
+    return PDFJS_P;
+  }
+  // Each open PDF keeps a helper (a worker) with the parsed file. Only the last three on this page
+  // stay; closing the loading task frees its document and worker, also while it is still loading.
+  function keepTask(task) {
+    PDF_TASKS.push(task);
+    while (PDF_TASKS.length > 3) closeTask(PDF_TASKS.shift());
+  }
+  function closeTask(task) {
+    var i = PDF_TASKS.indexOf(task);
+    if (i >= 0) PDF_TASKS.splice(i, 1);
+    try { task.destroy(); } catch (e) { /* already closed */ }
+  }
+  // Phones run out of canvas memory sooner, so their pages are drawn with fewer pixels.
+  function canvasCap() { return window.matchMedia && matchMedia('(pointer: coarse)').matches ? 5e6 : 12e6; }
+  function emptyCanvas(c) { if (c) { c.width = 0; c.height = 0; if (c.parentNode) c.parentNode.removeChild(c); } }
+  var ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4], ZOOM_FIT = 2;
+  var VIEW_STATE = {}; // file -> { turn: quarter turns clockwise, zoom: index in ZOOMS }, so a rebuilt preview keeps them
+  // The scroll box both viewers share. Pages fit its width at zoom 100%.
+  function viewBox(label) {
+    return el('div', { 'class': 'doc-view', tabindex: '0', role: 'region', 'aria-label': label + ', scrolls' });
+  }
+  function boxWidth(box) {
+    var cs = getComputedStyle(box);
+    return box.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+  }
+  function pdfView(doc, label, st) {
+    var box = viewBox(label + ', ' + doc.numPages + (doc.numPages === 1 ? ' page' : ' pages'));
+    var pages = [], scale = 0, turnDrawn = -1;
+    var near = new IntersectionObserver(function (seen) {
+      seen.forEach(function (s) { var p = s.target._page; p.near = s.isIntersecting; if (p.near && p.want !== p.drawn && p.pending !== p.want) draw(p); });
+    }, { root: box, rootMargin: '100% 0px' });
+    var far = new IntersectionObserver(function (seen) {
+      seen.forEach(function (s) { if (!s.isIntersecting) release(s.target._page); });
+    }, { root: box, rootMargin: '400% 0px' });
+    // Canvases that are dropped are emptied at once: waiting for the browser to tidy them can fill a phone's memory.
+    function stop(p) {
+      if (p.task) { p.task.cancel(); p.task = null; }
+      emptyCanvas(p.next); p.next = null;
+      p.pending = '';
+    }
+    function release(p) {
+      stop(p);
+      emptyCanvas(p.canvas); p.canvas = null;
+      p.drawn = '';
+    }
+    function draw(p) {
+      stop(p);
+      var vp = p.vp, want = p.want, dpr = Math.min(window.devicePixelRatio || 1, 2), cap = canvasCap();
+      if (vp.width * vp.height * dpr * dpr > cap) dpr = Math.sqrt(cap / (vp.width * vp.height));
+      var c = document.createElement('canvas');
+      p.next = c;
+      c.width = Math.max(1, Math.floor(vp.width * dpr));
+      c.height = Math.max(1, Math.floor(vp.height * dpr));
+      var task = p.page.render({ canvas: c, viewport: vp, transform: dpr === 1 ? null : [dpr, 0, 0, dpr, 0, 0] });
+      p.task = task; p.pending = want;
+      task.promise.then(function () {
+        if (p.task !== task) return;
+        p.task = null; p.pending = ''; p.next = null;
+        c.setAttribute('aria-hidden', 'true');
+        emptyCanvas(p.canvas);
+        p.slot.appendChild(c);
+        p.canvas = c; p.drawn = want;
+        p.slot.classList.remove('failed');
+      }).catch(function (e) {
+        if (p.next === c) p.next = null;
+        emptyCanvas(c);
+        if (e && e.name === 'RenderingCancelledException') return;
+        if (p.task === task) { p.task = null; p.pending = ''; }
+        p.slot.classList.add('failed');
+      });
+    }
+    // Sizes every page for the current turn and zoom; the pages in view are drawn again, the old
+    // drawing stays stretched in place until the new one is ready (unless the page turned).
+    function layout() {
+      var w = boxWidth(box);
+      if (w < 60 || !pages.length) return;
+      var widest = 0;
+      pages.forEach(function (p) { widest = Math.max(widest, p.page.getViewport({ scale: 1, rotation: (p.page.rotate + st.turn * 90) % 360 }).width); });
+      var s = w / widest * ZOOMS[st.zoom];
+      if (s === scale && st.turn === turnDrawn) return;
+      // After a turn the page that was in view comes back to the top; after a zoom the same spot stays in the middle.
+      var turned = turnDrawn !== -1 && st.turn !== turnDrawn;
+      var atTop = box.scrollTop < 4, inView = pages[0];
+      pages.forEach(function (p) { if (p.slot.offsetTop <= box.scrollTop + box.clientHeight / 3) inView = p; });
+      var keepY = (box.scrollTop + box.clientHeight / 2) / Math.max(1, box.scrollHeight);
+      var keepX = box.scrollWidth > box.clientWidth ? (box.scrollLeft + box.clientWidth / 2) / box.scrollWidth : 0.5;
+      if (st.turn !== turnDrawn) pages.forEach(release);
+      scale = s; turnDrawn = st.turn;
+      pages.forEach(function (p) {
+        p.vp = p.page.getViewport({ scale: s, rotation: (p.page.rotate + st.turn * 90) % 360 });
+        p.want = s + ':' + st.turn;
+        p.slot.style.width = Math.floor(p.vp.width) + 'px';
+        p.slot.style.height = Math.floor(p.vp.height) + 'px';
+        if (p.near) draw(p);
+      });
+      if (turned) box.scrollTop = inView.slot.offsetTop - (parseFloat(getComputedStyle(box).paddingTop) || 0);
+      else if (!atTop) box.scrollTop = keepY * box.scrollHeight - box.clientHeight / 2;
+      box.scrollLeft = keepX * box.scrollWidth - box.clientWidth / 2;
+    }
+    var ready = (function next(n) {
+      if (n > doc.numPages) return Promise.resolve();
+      return doc.getPage(n).then(function (page) {
+        var slot = el('div', { 'class': 'doc-page', role: 'img', 'aria-label': 'Page ' + n + ' of ' + doc.numPages });
+        var p = { n: n, page: page, slot: slot, canvas: null, next: null, task: null, drawn: '', want: '', pending: '', near: false };
+        slot._page = p;
+        pages.push(p);
+        box.appendChild(slot);
+        return next(n + 1);
+      });
+    })(1).then(function () {
+      layout();
+      pages.forEach(function (p) { near.observe(p.slot); far.observe(p.slot); });
+    });
+    return { el: box, ready: ready, layout: layout };
+  }
+  // A picture keeps its <img> (and its alt text); turning it only moves it inside a box of the turned size.
+  function imageView(src, label, st) {
+    var box = viewBox(label);
+    var pic = el('div', { 'class': 'doc-pic' });
+    var img = el('img', { src: src, alt: label });
+    pic.appendChild(img);
+    box.appendChild(pic);
+    function layout() {
+      var w = img.naturalWidth, h = img.naturalHeight, room = boxWidth(box);
+      if (!w || !h || room < 60) return;
+      var side = st.turn % 2 === 1;
+      var s = room / (side ? h : w) * ZOOMS[st.zoom];
+      img.style.width = Math.round(w * s) + 'px';
+      img.style.height = Math.round(h * s) + 'px';
+      img.style.transform = 'translate(-50%, -50%) rotate(' + (st.turn * 90) + 'deg)';
+      pic.style.width = Math.round((side ? h : w) * s) + 'px';
+      pic.style.height = Math.round((side ? w : h) * s) + 'px';
+    }
+    var ready = new Promise(function (ok, no) {
+      if (img.complete && img.naturalWidth) ok();
+      img.addEventListener('load', function () { ok(); });
+      img.addEventListener('error', function () { no(new Error('The picture could not be shown.')); });
+    }).then(layout);
+    return { el: box, ready: ready, layout: layout };
+  }
   // src: { file } for a file picked on this page, or { documentId, link } for a saved one. label names the file.
   function docPreview(src, label) {
     var id = 'pv' + (++PREVIEW_N);
+    var key = src.file ? 'f:' + src.file.name + ':' + src.file.size + ':' + src.file.lastModified : 'd:' + src.documentId;
+    var st = VIEW_STATE[key] || (VIEW_STATE[key] = { turn: 0, zoom: ZOOM_FIT });
     var box = el('section', { 'class': 'doc-preview', 'aria-labelledby': id + '-t' });
     var head = el('div', { 'class': 'doc-preview-head' });
     head.appendChild(el('h3', { id: id + '-t' }, 'The file'));
-    var toggle = el('button', { type: 'button', 'class': 'btn quiet', 'aria-expanded': 'true', 'aria-controls': id + '-b' }, 'Hide the preview');
+    var toggle = el('button', { type: 'button', 'class': 'btn quiet doc-toggle', 'aria-expanded': 'true', 'aria-controls': id + '-b' }, 'Hide the preview');
     head.appendChild(toggle);
     box.appendChild(head);
     box.appendChild(el('p', { 'class': 'help' }, label + '. Check the lines against it.'));
@@ -2171,32 +2353,165 @@
       a.appendChild(el('span', { 'class': 'visually-hidden' }, ' (Google Drive, new tab)'));
       return a;
     }
+    // ----- the tools: rotate, zoom, full screen -----
+    var view = null;
+    var tools = el('div', { 'class': 'doc-tools', role: 'group', 'aria-label': 'Preview tools' });
+    function toolBtn(name, text) {
+      var b = el('button', { type: 'button', 'class': 'btn doc-tool', 'aria-label': text, title: text });
+      b.appendChild(icon(name));
+      return b;
+    }
+    var left = toolBtn('turnLeft', 'Rotate left'), right = toolBtn('turnRight', 'Rotate right');
+    var smaller = toolBtn('zoomOut', 'Zoom out'), bigger = toolBtn('zoomIn', 'Zoom in');
+    var zoomText = el('span', { 'class': 'doc-zoom', 'aria-hidden': 'true' });
+    var say = el('span', { 'class': 'visually-hidden', role: 'status' });
+    var full = el('button', { type: 'button', 'class': 'btn doc-full-btn' });
+    var turnGroup = el('span', { 'class': 'doc-tool-group' }), zoomGroup = el('span', { 'class': 'doc-tool-group' });
+    turnGroup.appendChild(left); turnGroup.appendChild(right);
+    zoomGroup.appendChild(smaller); zoomGroup.appendChild(zoomText); zoomGroup.appendChild(bigger);
+    tools.appendChild(turnGroup); tools.appendChild(zoomGroup); tools.appendChild(full); tools.appendChild(say);
+    function paintTools() {
+      var pct = Math.round(ZOOMS[st.zoom] * 100) + '%';
+      zoomText.textContent = pct;
+      // aria-disabled, not disabled: a disabled button would drop the keyboard focus at 50% or 400%.
+      smaller.setAttribute('aria-disabled', String(st.zoom === 0));
+      bigger.setAttribute('aria-disabled', String(st.zoom === ZOOMS.length - 1));
+      smaller.setAttribute('aria-label', 'Zoom out (now ' + pct + ')');
+      bigger.setAttribute('aria-label', 'Zoom in (now ' + pct + ')');
+      full.textContent = '';
+      full.appendChild(icon(dlg ? 'shrink' : 'expand'));
+      full.appendChild(document.createTextNode(dlg ? 'Close full screen' : 'Full screen'));
+    }
+    function turn(by) {
+      st.turn = (st.turn + by + 4) % 4;
+      if (view) view.layout();
+      say.textContent = st.turn ? 'Turned ' + (st.turn * 90) + ' degrees to the right.' : 'Turned back upright.';
+    }
+    function zoom(by) {
+      var to = Math.max(0, Math.min(ZOOMS.length - 1, st.zoom + by));
+      if (to === st.zoom) return;
+      st.zoom = to;
+      paintTools();
+      if (view) view.layout();
+      say.textContent = 'Zoom ' + Math.round(ZOOMS[st.zoom] * 100) + '%.';
+    }
+    left.addEventListener('click', function () { turn(-1); });
+    right.addEventListener('click', function () { turn(1); });
+    smaller.addEventListener('click', function () { zoom(-1); });
+    bigger.addEventListener('click', function () { zoom(1); });
+    // Full screen: the preview moves into a dialog over the whole page and comes back when it closes.
+    var dlg = null, mark = null, lastSpot = null;
+    // Moving the preview resets its scroll box, so the spot in the middle of it is put back. Esc has
+    // already hidden the dialog when closeFull runs, so the spot is also noted while scrolling there.
+    function spot() {
+      var v = view && view.el;
+      return v ? { el: v, y: (v.scrollTop + v.clientHeight / 2) / Math.max(1, v.scrollHeight), x: (v.scrollLeft + v.clientWidth / 2) / Math.max(1, v.scrollWidth) } : null;
+    }
+    function backTo(at) {
+      if (!at || !document.contains(at.el)) return;
+      var v = at.el;
+      v.scrollTop = at.y * v.scrollHeight - v.clientHeight / 2;
+      v.scrollLeft = at.x * v.scrollWidth - v.clientWidth / 2;
+    }
+    function openFull() {
+      var at = spot();
+      mark = document.createComment('preview');
+      box.parentNode.insertBefore(mark, box);
+      dlg = el('dialog', { 'class': 'doc-full', 'aria-labelledby': id + '-t' });
+      dlg.addEventListener('close', closeFull);
+      document.body.appendChild(dlg);
+      dlg.appendChild(box);
+      box.classList.add('is-full');
+      document.documentElement.classList.add('doc-full-open');
+      paintTools();
+      dlg.showModal();
+      full.focus();
+      backTo(at);
+      lastSpot = spot();
+      if (view) view.el.addEventListener('scroll', remember, { passive: true });
+    }
+    function remember() { if (dlg && dlg.open) lastSpot = spot(); }
+    function closeFull() {
+      if (!dlg) return;
+      var d = dlg, at = d.open ? spot() : lastSpot;
+      if (view) view.el.removeEventListener('scroll', remember);
+      dlg = null;
+      box.classList.remove('is-full');
+      document.documentElement.classList.remove('doc-full-open');
+      if (mark && mark.parentNode) { mark.parentNode.insertBefore(box, mark); mark.parentNode.removeChild(mark); }
+      mark = null;
+      if (d.open) d.close();
+      if (d.parentNode) d.parentNode.removeChild(d);
+      paintTools();
+      backTo(at);
+      if (document.contains(full)) full.focus();
+    }
+    full.addEventListener('click', function () { if (dlg) closeFull(); else openFull(); });
+    if (!window.HTMLDialogElement || !document.createElement('dialog').showModal) full.hidden = true;
+    // The page width changes when the window, the full screen or the scroll bar changes.
+    var sized = 0, resize = window.ResizeObserver ? new ResizeObserver(function () {
+      clearTimeout(sized);
+      sized = setTimeout(function () { if (view) view.layout(); }, 120);
+    }) : null;
+    function useView(v, open) {
+      view = v;
+      paintTools();
+      body.appendChild(tools);
+      body.appendChild(v.el);
+      body.appendChild(open);
+      if (resize) resize.observe(v.el);
+      return v.ready.then(function () {
+        status.textContent = 'The preview has loaded.';
+        status.classList.add('visually-hidden');
+      });
+    }
     function show(blob) {
       var url = URL.createObjectURL(blob);
       PREVIEW_URLS.push(url);
       body.textContent = '';
+      var open = el('div', { 'class': 'actions' });
+      open.appendChild(el('a', { href: url, target: '_blank', rel: 'noopener', 'class': 'btn' }, 'Open it in a new tab'));
+      if (blob.type !== 'application/pdf') {
+        useView(imageView(url, label, st), open).catch(function () { fail('The picture could not be shown here.'); });
+        return;
+      }
+      var task = null;
+      pdfLib().then(function (pdf) {
+        return blob.arrayBuffer().then(function (buf) {
+          task = pdf.lib.getDocument({
+            data: new Uint8Array(buf), wasmUrl: pdf.base + 'wasm/', standardFontDataUrl: pdf.base + 'standard_fonts/',
+            iccUrl: pdf.base + 'iccs/', enableXfa: false
+          });
+          keepTask(task);
+          return task.promise;
+        });
+      }).then(function (doc) {
+        return useView(pdfView(doc, label, st), open);
+      }).catch(function () {
+        if (task) closeTask(task);
+        if (document.contains(box)) browserViewer(url, open);
+      });
+    }
+    // The browser's own PDF viewer (it has its own rotate and zoom), when PDF.js could not open the file.
+    function browserViewer(url, open) {
+      view = null;
+      body.textContent = '';
       status.textContent = 'The preview has loaded.';
       status.classList.add('visually-hidden');
-      if (blob.type === 'application/pdf') {
-        // Phones such as Android cannot show a PDF inside a page: they get a button that opens it instead.
-        if (navigator.pdfViewerEnabled === false) body.appendChild(el('p', { 'class': 'notice' }, 'This browser cannot show a PDF inside the page. Open it in a new tab to check the lines against it.'));
-        else {
-          // Settling ends 2 s after the viewer loads, or after 8 s if it never says so.
-          var frame = el('iframe', { src: url + '#view=FitH', title: label, 'class': 'doc-frame', 'data-settled': String(Date.now() + 8000) });
-          frame.addEventListener('load', function () {
-            frame.setAttribute('data-settled', String(Math.min(Number(frame.getAttribute('data-settled')), Date.now() + FRAME_SETTLE_MS)));
-          });
-          body.appendChild(frame);
-        }
-      } else {
-        var pic = el('div', { 'class': 'doc-image', tabindex: '0', role: 'region', 'aria-label': label + ', scrolls' });
-        pic.appendChild(el('img', { src: url, alt: label }));
-        body.appendChild(pic);
+      // Phones such as Android cannot show a PDF inside a page: they get a button that opens it instead.
+      if (navigator.pdfViewerEnabled === false) body.appendChild(el('p', { 'class': 'notice' }, 'This browser cannot show this PDF inside the page. Open it in a new tab to check the lines against it.'));
+      else {
+        // Settling ends 2 s after the viewer loads, or after 8 s if it never says so.
+        var frame = el('iframe', { src: url + '#view=FitH', title: label, 'class': 'doc-frame', 'data-settled': String(Date.now() + 8000) });
+        frame.addEventListener('load', function () {
+          frame.setAttribute('data-settled', String(Math.min(Number(frame.getAttribute('data-settled')), Date.now() + FRAME_SETTLE_MS)));
+        });
+        body.appendChild(frame);
       }
-      var open = el('a', { href: url, target: '_blank', rel: 'noopener', 'class': 'btn' }, 'Open it in a new tab');
-      body.appendChild(el('div', { 'class': 'actions' })).appendChild(open);
+      body.appendChild(open);
     }
     function fail(text) {
+      view = null;
       body.textContent = '';
       status.textContent = '';
       var p = el('p', { 'class': 'notice warn', role: 'alert' }, text + ' ');
@@ -3167,7 +3482,7 @@
     if (TITLE_RE.test(t)) return '';
     var odd = t.replace(/[A-Z0-9\u00C0-\u00D6\u00D8-\u00DE ,.()'&\/#:;-]/g, '');
     return odd ? 'The title cannot use ' + odd.charAt(0) + ". Use letters, numbers, spaces and , . ( ) ' & / # : ; -"
-      : 'Write the title in 4 to 200 letters or numbers, for example DREDGING OF ANGAT RIVER, CALUMPIT.';
+      : 'Write the title in 4 to 200 letters or numbers, for example DREDGING OF ANGAT RIVER.';
   }
   function fileKind(f) {
     return f ? (f.type || ({ pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' })[String(f.name).split('.').pop().toLowerCase()] || '') : '';
@@ -3383,7 +3698,7 @@
     form.appendChild(oldBox);
 
     var newBox = el('div', { 'class': 'sub-fields' });
-    var title = formField(newBox, 'n-title', 'Project title', el('input', { 'class': 'caps', autocomplete: 'off', maxlength: '200' }), 'The work and the site, for example DREDGING OF ANGAT RIVER, CALUMPIT.');
+    var title = formField(newBox, 'n-title', 'Project title', el('input', { 'class': 'caps', autocomplete: 'off', maxlength: '200' }), 'The words after "Project:" in the letter, as written, for example DREDGING OF ANGAT RIVER. The place goes under Work site.');
     title.value = sug.project.id ? '' : String(sug.project.title || '');
     var office = el('select');
     office.appendChild(el('option', { value: '' }, 'Choose…'));
