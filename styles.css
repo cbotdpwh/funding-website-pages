@@ -482,6 +482,8 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
 .ledger.compact { max-width: 36rem; }
 .ledger thead th { text-align: left; font-size: var(--text-xs); font-weight: 600; color: var(--ink); white-space: nowrap; padding: var(--space-sm); background: var(--thead); border-bottom: var(--rule-hair) solid var(--border); }
 .ledger th.num, .ledger td.num { text-align: right; }
+/* D-140: a record number sits under its own heading (the heading is on the left unless it is marked as a number too). */
+.ledger:not(.list) tbody td.num:first-child { text-align: left; }
 .ledger td { padding: var(--space-sm); border-bottom: var(--rule-hair) solid var(--border); vertical-align: middle; }
 .ledger tbody tr:last-child td { border-bottom: 0; }
 .ledger td.num, .ledger td.date { font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
@@ -842,24 +844,45 @@ th.num .sorter { flex-direction: row-reverse; }
 .fund-block form.fields { margin-top: var(--space-sm); }
 .field input[type="file"] { padding: var(--space-xs) var(--space-sm); min-height: 44px; }
 .field select[aria-invalid="true"] { border-color: var(--color-error); }
-/* The checklist on a request page (D-113) */
-.check-list { list-style: none; margin: var(--space-xs) 0 0; padding: 0; display: grid; gap: var(--space-xs); max-width: 60rem; }
-.check-list li { display: grid; gap: var(--space-2xs); padding: var(--space-sm) var(--space-md); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-input); background: var(--surface); }
-.check-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs) var(--space-sm); }
-.check-no { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 1.5em; }
-.check-name { flex: 1 1 16rem; font-weight: 600; }
+/* Checklist and documents on a request page (D-113, D-136): one row per document, like lines in a register */
+.doc-group { display: grid; gap: var(--space-2xs); max-width: 76rem; }
+.doc-group + .doc-group { margin-top: var(--space-md); }
+.doc-group > h3 { font-size: var(--text-md); margin: 0; }
+.doc-group > .help { margin: 0; }
+.doc-rows { list-style: none; margin: var(--space-2xs) 0 0; padding: 0; border: var(--rule-hair) solid var(--border); border-radius: var(--radius-panel); background: var(--surface); overflow: hidden; }
+.doc-rows > li { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto; gap: var(--space-2xs) var(--space-sm); align-items: start; padding: var(--space-sm) var(--space-md); border-top: var(--rule-hair) solid var(--border); }
+.doc-rows > li:first-child { border-top: 0; }
+ul.doc-rows > li { grid-template-columns: minmax(0, 1fr) auto; }
+ul.doc-rows .row-no { display: none; }
+.row-no { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
+.row-main { display: grid; gap: var(--space-2xs); min-width: 0; }
+.row-side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-xs) var(--space-sm); max-width: 26rem; }
+.row-note { margin: 0; }
+.check-name { font-weight: 600; overflow-wrap: anywhere; }
 .check-files { margin: 0; }
-.check-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); }
+.check-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-xs) var(--space-sm); }
+/* Empty status lines take no room but stay on the page, so screen readers announce them when text arrives. */
+.check-act > .help:empty, .refresh-tool .help:empty { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .btn.upl { cursor: pointer; }
 .btn.upl:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .btn.upl.is-busy { opacity: 0.7; cursor: progress; }
-.doc-list { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; gap: var(--space-xs); }
-.doc-list li { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-sm); align-items: baseline; padding: var(--space-xs) 0; border-bottom: var(--rule-hair) solid var(--border); }
-.doc-list a { font-weight: 600; overflow-wrap: anywhere; }
-.eval-fold > summary { list-style: none; margin-top: var(--space-2xs); }
-.eval-fold > summary::-webkit-details-marker { display: none; }
-.eval-fold > summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.eval-fold[open] > summary { margin-bottom: var(--space-sm); }
+.add-doc { display: grid; gap: var(--space-sm); margin-top: var(--space-xs); }
+.add-doc form.fields { padding: var(--space-md); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-panel); background: var(--surface); max-width: 36rem; box-sizing: border-box; }
+@media (max-width: 47.99rem) {
+  .doc-rows > li { grid-template-columns: 1.75rem minmax(0, 1fr); }
+  .row-side { grid-column: 2; justify-content: flex-start; max-width: none; }
+  ul.doc-rows > li { grid-template-columns: minmax(0, 1fr); }
+  ul.doc-rows .row-side { grid-column: 1; }
+  .check-act { justify-content: flex-start; }
+}
+/* The status and "change a detail" side by side under the facts (D-136) */
+.fund-pair { display: grid; gap: var(--space-md); margin-bottom: var(--space-xl); align-items: start; }
+.fund-card { display: grid; gap: var(--space-lg); padding: var(--space-md) var(--space-lg); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-panel); background: var(--surface); box-shadow: var(--shadow-panel); min-width: 0; }
+.fund-card > .fund-block { margin-bottom: 0; }
+@media (min-width: 64rem) {
+  .fund-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fund-pair > :only-child { grid-column: 1; }
+}
 
 /* request page: allotment review editor (slice 3 PR 3) */
 .allot-editor { display: grid; gap: var(--space-sm); }
@@ -1008,7 +1031,14 @@ form.fields.wide .notice { max-width: none; }
 .choice-panel { max-width: 52rem; }
 .choice-grid { display: grid; gap: var(--space-md); align-items: start; }
 .choice-grid > .choice-panel { margin: 0; }
-@media (min-width: 72rem) { .choice-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .choice-grid > .choice-panel { max-width: none; } }
+/* D-140: on wide screens the lists fill two columns top to bottom, so a short list leaves no hole beside a long one. */
+@media (min-width: 72rem) {
+  .choice-grid { display: block; columns: 2; column-gap: var(--space-md); }
+  .choice-grid > .choice-panel { max-width: none; break-inside: avoid; margin: 0 0 var(--space-md); }
+}
+.refresh-tool { max-width: 52rem; margin-top: var(--space-lg); display: grid; gap: var(--space-xs); }
+.refresh-tool h2 { font-size: var(--text-md); margin: 0; }
+.refresh-tool .help, .refresh-tool .actions { margin: 0; }
 .choice-panel.rise-in { animation: rise 420ms var(--ease-out) both; animation-delay: calc(var(--n, 0) * 70ms); }
 .choice-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); flex-wrap: wrap; }
 .choice-head h2 { margin: 0; }
