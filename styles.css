@@ -166,7 +166,7 @@ legend { font-size: var(--text-sm); font-weight: 600; margin-bottom: var(--space
 .tabs { display: flex; gap: var(--space-2xs); margin-bottom: var(--space-md); border-bottom: var(--rule-hair) solid var(--border); overflow-x: auto; }
 .tabs a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: var(--space-sm); text-decoration: none; color: var(--ink-muted); font-weight: 500; font-size: var(--text-sm); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs a:hover { color: var(--ink); }
-.tabs a[aria-current="true"] { color: var(--dpwh-navy-deep); font-weight: 600; border-bottom-color: var(--accent); }
+.tabs a[aria-current="true"], .tabs a[aria-current="page"] { color: var(--dpwh-navy-deep); font-weight: 600; border-bottom-color: var(--accent); }
 
 /* ---- dashboard cards (D-069): numbered dark and cream cards with corner brackets and isometric line art ---- */
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-md); margin: 0 0 var(--space-xl); }
@@ -889,7 +889,7 @@ th.num .sorter { flex-direction: row-reverse; }
 .doc-frame { display: block; width: 100%; height: min(75vh, 40rem); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-input); background: var(--surface-alt); }
 /* An iframe never matches :focus once its page has focus; app.js sets .in-focus instead. */
 .doc-frame.in-focus { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-/* D-132: rotate, zoom and full screen. Pages fit the box's width at 100%; bigger zooms scroll sideways. */
+/* D-133: rotate, zoom and full screen. Pages fit the box's width at 100%; bigger zooms scroll sideways. */
 .doc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
 .doc-tool-group { display: inline-flex; align-items: center; gap: var(--space-2xs); }
 .doc-tool { width: 44px; padding: 0; }
@@ -1066,3 +1066,19 @@ form.fields.wide .notice { max-width: none; }
 .sim-checks li.bad { color: var(--color-error); font-weight: 600; }
 .sim-out .ledger { margin-bottom: var(--space-md); }
 .sim-out .ledger .chip { white-space: nowrap; }
+
+/* D-132: change requests (Approvals page and the request page) */
+.tabs.tabs-sub { margin-top: calc(-1 * var(--space-xs)); }
+.tabs.tabs-sub a { min-height: 44px; font-size: var(--text-xs); }
+.ledger td .warn-text, .help.warn-text { color: var(--wait-ink); }
+.ledger td .muted { color: var(--ink-muted); }
+.ledger.changes .ch-label { display: block; font-weight: 600; }
+.ledger.changes .ch-move { display: block; overflow-wrap: anywhere; }
+.ledger.changes .ch-from { color: var(--ink-muted); }
+.chg-wait { margin: var(--space-2xs) 0 0; padding-left: var(--space-md); }
+.chg-wait li { margin-top: var(--space-2xs); overflow-wrap: anywhere; }
+.chg-wait .sub { display: block; color: var(--ink); font-size: var(--text-xs); }
+.chg-form { margin-top: var(--space-sm); max-width: 40rem; }
+.chg-form .notice { margin-bottom: var(--space-sm); }
+.ledger tr.focus td .ch-from, .ledger tr.focus td .muted { color: var(--ink); }
+.ledger.changes td a { white-space: nowrap; }

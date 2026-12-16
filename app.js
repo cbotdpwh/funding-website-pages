@@ -17,6 +17,8 @@
     // people signed in without a role get Request access, everyone else the welcome page.
     auto: PAGES.indexOf(q.get('page')) < 0,
     status: q.get('status') === 'all' ? 'all' : 'pending',
+    // D-132: the Approvals page holds role requests and change requests (kind=changes)
+    kind: q.get('kind') === 'changes' ? 'changes' : 'roles',
     focusId: /^\d{1,9}$/.test(q.get('id') || '') ? Number(q.get('id')) : null,
     baseUrl: location.pathname,
     // People page filters (D-105): role and access live in the web address; active people by default.
@@ -96,7 +98,7 @@
   }
   function isAuthError(err) { return /AUTH:/.test(String((err && err.message) || err)); }
   // D-127: saves carry a once-key, so sending one again after its answer was lost never saves it twice.
-  var ONCE_ACTIONS = ['saveRequest', 'evaluate', 'saveAllotment', 'saveSaa', 'checklistUpload', 'optionalUpload', 'decide', 'updateUser', 'requestRole', 'addChoice', 'setChoiceStatus'];
+  var ONCE_ACTIONS = ['saveRequest', 'evaluate', 'saveAllotment', 'saveSaa', 'checklistUpload', 'optionalUpload', 'decide', 'updateUser', 'requestRole', 'addChoice', 'setChoiceStatus', 'askChange', 'decideChange'];
   // Long work: when it ends while the person is on another tab, this tab's title says so.
   var LONG_ACTIONS = ONCE_ACTIONS.concat(['readProgram', 'readRequest']);
   var NO_RETRY = ['uploadStart', 'uploadChunk', 'signOut', 'simStart', 'simSeed', 'simStep', 'simFinish'];
@@ -377,12 +379,22 @@
       return;
     }
     if (!isAdmin(s)) {
-      body.appendChild(el('p', { 'class': 'notice' }, 'Only an admin can review role requests. You are signed in as ' + roleLabel(s.role).toLowerCase() + '.'));
+      body.appendChild(el('p', { 'class': 'notice' }, 'Only an admin can review role requests and change requests. You are signed in as ' + roleLabel(s.role).toLowerCase() + '.'));
       return;
     }
-    var tabs = el('nav', { 'class': 'tabs', 'aria-label': 'Filter requests' });
+    // D-132: two kinds of approvals on one page, each with Waiting and All.
+    var kinds = el('nav', { 'class': 'tabs', 'aria-label': 'Kind of approval' });
+    [['roles', 'Role requests'], ['changes', 'Change requests']].forEach(function (t) {
+      var extra = { kind: t[0] };
+      if (BOOT.status === 'all') extra.status = 'all';
+      var a = el('a', { href: url('approvals', extra) }, t[1]);
+      if (BOOT.kind === t[0]) a.setAttribute('aria-current', 'page');
+      kinds.appendChild(a);
+    });
+    body.appendChild(kinds);
+    var tabs = el('nav', { 'class': 'tabs tabs-sub', 'aria-label': 'Filter requests' });
     [['pending', 'Waiting'], ['all', 'All requests']].forEach(function (t) {
-      var extra = { status: t[0] };
+      var extra = { kind: BOOT.kind, status: t[0] };
       var a = el('a', { href: url('approvals', extra) }, t[1]);
       if (BOOT.status === t[0]) a.setAttribute('aria-current', 'true');
       tabs.appendChild(a);
@@ -390,7 +402,137 @@
     body.appendChild(tabs);
     var region = el('div', { 'aria-live': 'polite', 'aria-busy': 'true' });
     body.appendChild(region);
-    loadLedger(region);
+    if (BOOT.kind === 'changes') loadChanges(region); else loadLedger(region);
+  }
+
+  // ---------- change requests (D-132) ----------
+  var CH_COLS = ['No.', 'Request', 'Change', 'Reason', 'Asked by', 'Status', 'Action'];
+  function changesShell() {
+    var table = el('table', { 'class': 'ledger changes' });
+    table.appendChild(el('caption', { 'class': 'visually-hidden' }, BOOT.status === 'all' ? 'All change requests' : 'Change requests waiting for a decision'));
+    var tr = el('tr');
+    CH_COLS.forEach(function (c) { tr.appendChild(el('th', { scope: 'col' }, c)); });
+    var thead = el('thead'); thead.appendChild(tr); table.appendChild(thead);
+    table.appendChild(el('tbody'));
+    return table;
+  }
+  function changeValue(r, v) { return v === '' || v === null || v === undefined ? '–' : r.money ? peso(Number(v)) : v; }
+  function loadChanges(region, focusAfter) {
+    region.textContent = '';
+    region.setAttribute('aria-busy', 'true');
+    var table = changesShell();
+    for (var i = 0; i < 3; i++) {
+      var tr = el('tr', { 'class': 'skeleton', 'aria-hidden': 'true' });
+      CH_COLS.forEach(function (c) { var x = cell(c); x.v.appendChild(el('span')); x.v.style.width = '100%'; tr.appendChild(x.td); });
+      $('tbody', table).appendChild(tr);
+    }
+    var ld = loaderIn(region, 'Loading change requests', { scene: 'roles' });
+    region.appendChild(table);
+    call('listChanges', BOOT.status).then(function (res) {
+      return ld.done().then(function () { return res; });
+    }).then(function (res) {
+      region.setAttribute('aria-busy', 'false');
+      region.textContent = '';
+      if (res.ready === false) {
+        region.appendChild(emptyBox('inbox', 'Change requests are not set up yet', 'This sheet has no MODIFICATIONS_APPROVAL_LOG tab yet. Role requests work as before.'));
+        return;
+      }
+      if (!res.rows.length) {
+        var empty = BOOT.status === 'all'
+          ? emptyBox('inbox', 'No change requests yet', 'They appear here when someone asks to change a detail of a request, such as its purpose or amount.')
+          : emptyBox('check', 'Nothing is waiting', 'Every change request has been decided. Past decisions are under All requests.');
+        if (BOOT.status !== 'all') empty.appendChild(el('a', { 'class': 'btn', href: url('approvals', { kind: 'changes', status: 'all' }) }, 'See all change requests'));
+        region.appendChild(empty);
+        if (focusAfter) { var l = $('a', empty); if (l) l.focus(); }
+        return;
+      }
+      var t = changesShell();
+      res.rows.forEach(function (r) { $('tbody', t).appendChild(changeRow(r, region)); });
+      var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-label': 'Change requests, table, scrolls sideways' });
+      wrap.appendChild(t);
+      region.appendChild(wrap);
+      var f = $('tr.focus', t);
+      if (f) f.scrollIntoView({ block: 'center' });
+      // after a decision, keyboard focus goes to the next change waiting, not back to the top of the page
+      if (focusAfter) { var nb = $('.ledger.changes button.go', region) || wrap; nb.focus(); }
+    }).catch(function (e) {
+      ld.stop();
+      region.setAttribute('aria-busy', 'false');
+      if (isAuthError(e)) { setToken(''); start(); return; }
+      errorBox(region, 'change requests', e, function () { loadChanges(region); });
+    });
+  }
+  function changeRow(r, region) {
+    var tr = el('tr', r.changeId === BOOT.focusId ? { 'class': 'focus' } : {});
+    var c;
+    c = cell('No.', 'num'); c.v.textContent = '#' + r.changeId; tr.appendChild(c.td);
+    c = cell('Request'); c.v.appendChild(el('a', { href: url('fund', { id: r.fundId }) }, 'Request #' + r.fundId)); tr.appendChild(c.td);
+    c = cell('Change');
+    c.v.appendChild(el('span', { 'class': 'ch-label' }, r.label));
+    var move = el('span', { 'class': 'ch-move' });
+    move.appendChild(el('span', { 'class': 'ch-from' }, changeValue(r, r.from)));
+    move.appendChild(el('span', { 'aria-hidden': 'true' }, ' → '));
+    move.appendChild(el('span', { 'class': 'visually-hidden' }, ' to '));
+    move.appendChild(el('span', { 'class': 'ch-to' }, changeValue(r, r.to)));
+    c.v.appendChild(move);
+    if (r.field === 'fund_purpose' && r.status === 'Pending' && r.checklistFiles) {
+      c.v.appendChild(el('span', { 'class': 'sub warn-text' }, fmt(r.checklistFiles) + (r.checklistFiles === 1 ? ' checklist file' : ' checklist files') + ' will be deleted from the request'));
+    }
+    tr.appendChild(c.td);
+    c = cell('Reason'); c.v.textContent = r.reason || 'No reason given'; if (!r.reason) c.v.classList.add('muted'); tr.appendChild(c.td);
+    c = cell('Asked by'); c.v.appendChild(el('span', {}, r.askedBy)); c.v.appendChild(el('span', { 'class': 'sub' }, r.requested)); tr.appendChild(c.td);
+    c = cell('Status'); c.v.appendChild(statusChip(r.status));
+    if (r.decided) c.v.appendChild(el('span', { 'class': 'sub' }, r.decidedBy + ', ' + r.decided));
+    tr.appendChild(c.td);
+    c = cell('Action');
+    if (r.status !== 'Pending') c.v.appendChild(el('span', { 'class': 'sub' }, 'Decided'));
+    else if (r.isOwn) c.v.appendChild(el('span', { 'class': 'sub' }, 'Your request: another admin or the owner decides'));
+    else changeButtons(c.v, r, region);
+    tr.appendChild(c.td);
+    return tr;
+  }
+  function changeButtons(cellEl, r, region) {
+    cellEl.textContent = '';
+    var wrap = el('div', { 'class': 'actions' });
+    [['APPROVE', 'Approve'], ['DENY', 'Deny']].forEach(function (d) {
+      var b = el('button', { type: 'button', 'class': 'btn ' + (d[0] === 'APPROVE' ? 'go' : 'stop'), 'aria-label': d[1] + ' change #' + r.changeId + ' to request #' + r.fundId }, d[1]);
+      b.addEventListener('click', function () { changeConfirm(cellEl, r, d[0], region); });
+      wrap.appendChild(b);
+    });
+    cellEl.appendChild(wrap);
+  }
+  function changeConfirm(cellEl, r, decision, region) {
+    $all('.ledger .confirm [data-cancel]').forEach(function (b) { b.click(); });
+    cellEl.textContent = '';
+    var box = el('div', { 'class': 'confirm' });
+    var what = r.label.toLowerCase() + ' of request #' + r.fundId;
+    var q = decision === 'APPROVE' ? 'Change the ' + what + ' to ' + changeValue(r, r.to) + '?' : 'Deny the change to the ' + what + '?';
+    box.appendChild(el('p', { id: 'cq-' + r.changeId }, q));
+    if (decision === 'APPROVE' && r.field === 'fund_purpose') {
+      box.appendChild(el('p', { 'class': 'help warn-text', id: 'cw-' + r.changeId }, (r.checklistFiles
+        ? 'All ' + fmt(r.checklistFiles) + (r.checklistFiles === 1 ? ' file' : ' files') + ' uploaded in its checklist will be deleted. '
+        : '') + 'The checklist starts again with the new purpose’s documents, all MISSING.'));
+    }
+    var yes = el('button', { type: 'button', 'class': 'btn primary', 'aria-describedby': 'cq-' + r.changeId + (decision === 'APPROVE' && r.field === 'fund_purpose' ? ' cw-' + r.changeId : '') }, decision === 'APPROVE' ? 'Yes, approve' : 'Yes, deny');
+    var no = el('button', { type: 'button', 'class': 'btn', 'data-cancel': '' }, 'Cancel');
+    var msg = el('p', { 'class': 'help', role: 'status' });
+    box.appendChild(yes); box.appendChild(no); box.appendChild(msg);
+    cellEl.appendChild(box);
+    yes.focus();
+    no.addEventListener('click', function () { changeButtons(cellEl, r, region); var b = $('button', cellEl); if (b) b.focus(); });
+    yes.addEventListener('click', function () {
+      yes.disabled = true; no.disabled = true; yes.setAttribute('aria-busy', 'true'); yes.textContent = 'Saving…';
+      call('decideChange', r.changeId, decision).then(function (res) {
+        store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
+        var extra = res && res.notMoved && res.notMoved.length ? ' ' + res.notMoved.length + ' file(s) could not be moved in Drive; they are off the request all the same.' : '';
+        toast('Change #' + r.changeId + (decision === 'APPROVE' ? ' approved. Request #' + r.fundId + ' is updated.' : ' denied.') + ' Saved and logged.' + extra);
+        loadChanges(region, true);
+      }).catch(function (e) {
+        if (isAuthError(e)) { setToken(''); start(); return; }
+        yes.disabled = false; no.disabled = false; yes.removeAttribute('aria-busy'); yes.textContent = decision === 'APPROVE' ? 'Yes, approve' : 'Yes, deny';
+        msg.textContent = niceError(e); msg.classList.add('error');
+      });
+    });
   }
 
   var COLS = ['No.', 'Person', 'Now', 'Asks for', 'Requested', 'Status', 'Action'];
@@ -802,7 +944,7 @@
   // admins and the owner also see role requests and people. A door appears
   // only when the page behind it works. Live figures come from the dashboard call.
   // Order asked by Chaste (D-089): Dashboard, Upload requests, Update requests, then People and
-  // Role requests for admins.
+  // Approvals for admins (role requests and change requests, D-132).
   function homeTiles(s) {
     var t = [{ page: 'dashboard', art: 'chart', title: 'Dashboard', text: 'The summary of every request, the same one guests see.' },
       { page: 'new', art: 'upload', title: 'Upload requests', text: 'Log a new funding request from its letter or file.' },
@@ -810,7 +952,7 @@
     if (isAdmin(s)) {
       // the account work sits on its own row in its own shade (Chaste, 2026-12-13)
       t.push({ page: 'users', art: 'team', people: true, title: 'People', text: s.role === 'OWNER' ? 'Switch accounts off or back on, and manage admins.' : 'Switch user accounts off or back on.' });
-      t.push({ page: 'approvals', art: 'people', people: true, title: 'Role requests', text: 'Approve or deny people who ask for the user or admin role.', fig: 'waiting' });
+      t.push({ page: 'approvals', art: 'people', people: true, title: 'Approvals', text: 'Approve or deny role requests and changes to request details.', fig: 'waiting' });
       t.push({ page: 'choices', art: 'switches', people: true, title: 'Choices', text: 'Add choices to the form lists, or switch them off and back on.' });
     }
     return t;
@@ -1636,6 +1778,7 @@
       $('#fund-sub').textContent = f.project || 'Project not read yet';
       document.title = 'Request #' + f.id + ' · Funding requests';
       region.appendChild(fundFacts(f));
+      if (f.changesReady || (f.changes && f.changes.length)) region.appendChild(changeBlock(f, region)); // D-132
       if (f.checklist) region.appendChild(checklistBlock(f, region));
       if (f.optional && f.optional.docs && f.optional.docs.length) region.appendChild(optionalBlock(f, region)); // D-130
       if (f.canEvaluate && f.choices) region.appendChild(evaluateBlock(f, region));
@@ -1686,6 +1829,121 @@
     fact('Missing documents', fmt(f.missing));
     if (f.saa) fact('SAA control number', f.saa);
     return dl;
+  }
+
+  // ---------- Ask for a change (D-132) ----------
+  // Like a "change of details" slip: say what should change and why; an admin or the owner signs it
+  // off, and only then does the request change. Changes that wait are listed so nobody asks twice.
+  function changeBlock(f, region) {
+    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'chg-title', id: 'changes' });
+    sec.appendChild(el('h2', { id: 'chg-title' }, 'Change a detail'));
+    var waiting = f.changes || [];
+    if (waiting.length) {
+      var box = el('div', { 'class': 'notice' });
+      box.appendChild(el('p', {}, waiting.length === 1 ? 'One change waits for an admin:' : fmt(waiting.length) + ' changes wait for an admin:'));
+      var ul = el('ul', { 'class': 'chg-wait' });
+      waiting.forEach(function (c) {
+        var li = el('li');
+        li.appendChild(el('b', {}, c.label + ': '));
+        li.appendChild(document.createTextNode(changeValue(c, c.from) + ' → ' + changeValue(c, c.to)));
+        li.appendChild(el('span', { 'class': 'sub' }, ' Change #' + c.id + ', asked by ' + c.askedBy + ', ' + c.requested));
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+      sec.appendChild(box);
+    }
+    if (!f.changesReady) return sec;
+    sec.appendChild(el('p', { 'class': 'help' }, 'Purpose, project, amount requested or date received wrong? Ask for a change. An admin or the owner approves it before the request changes, and both are logged.'));
+    var open = el('button', { type: 'button', 'class': 'btn', 'aria-expanded': 'false', 'aria-controls': 'chg-form' }, 'Ask for a change');
+    var act = el('div', { 'class': 'actions' }); act.appendChild(open); sec.appendChild(act);
+    var holder = el('div', { id: 'chg-form' }); sec.appendChild(holder);
+    open.addEventListener('click', function () {
+      if (open.getAttribute('aria-expanded') === 'true') return;
+      open.setAttribute('aria-expanded', 'true'); open.hidden = true;
+      holder.setAttribute('aria-busy', 'true');
+      var ld = loaderIn(holder, 'Loading the lists');
+      call('changeForm').then(function (L) { return ld.done().then(function () { return L; }); }).then(function (L) {
+        holder.removeAttribute('aria-busy'); holder.textContent = '';
+        holder.appendChild(changeForm(f, L, region, function () { holder.textContent = ''; open.hidden = false; open.setAttribute('aria-expanded', 'false'); open.focus(); }));
+        var first = $('select, input', holder); if (first) first.focus();
+      }).catch(function (e) {
+        ld.stop(); holder.removeAttribute('aria-busy');
+        if (isAuthError(e)) { setToken(''); start(); return; }
+        errorBox(holder, 'the change form', e, function () { holder.textContent = ''; open.hidden = false; open.setAttribute('aria-expanded', 'false'); open.click(); });
+      });
+    });
+    return sec;
+  }
+
+  function changeForm(f, L, region, close) {
+    var form = el('form', { 'class': 'fields chg-form', novalidate: '' });
+    var busy = {};
+    (f.changes || []).forEach(function (c) { busy[c.field] = true; });
+    var now = { fund_purpose: f.purpose || '–', fund_project_id: f.project || '–', request_total: peso(f.requestTotal), request_received: f.received || '–' };
+    var sel = el('select', { required: '' });
+    sel.appendChild(el('option', { value: '' }, 'Choose…'));
+    (L.fields || []).forEach(function (fd) {
+      var o = el('option', { value: fd.field }, fd.label + (busy[fd.field] ? ' (a change already waits)' : ''));
+      if (busy[fd.field]) o.disabled = true;
+      sel.appendChild(o);
+    });
+    formField(form, 'chg-field', 'Detail to change', sel, 'One detail per request. Ask again for another.');
+    var slot = el('div'); form.appendChild(slot);
+    var input = null, warn = null;
+    function draw() {
+      slot.textContent = ''; input = null; warn = null;
+      var fd = sel.value;
+      if (!fd) return;
+      var help = 'Now: ' + now[fd] + '.';
+      if (fd === 'fund_purpose') {
+        input = formField(slot, 'chg-value', 'New purpose', choicesSelect(L.purposes.filter(function (p) { return p.name !== f.purpose; }), 'Choose…', null), help);
+        // D-132 (Chaste): the person is told the checklist files will be deleted. They are kept in a separate Drive folder.
+        warn = el('p', { 'class': 'notice warn', id: 'chg-warn' }, 'Changing the purpose deletes every file uploaded in this request’s checklist. The checklist starts again with the new purpose’s documents, all MISSING.');
+        slot.appendChild(warn);
+      } else if (fd === 'fund_project_id') {
+        input = formField(slot, 'chg-value', 'New project', choicesSelect(L.projects, 'Choose…', null, function (p) { return '#' + p.id + ' ' + p.title + (p.place ? ' (' + p.place + ')' : ''); }), help + ' Only projects already in the list can be chosen.');
+      } else if (fd === 'request_total') {
+        input = formField(slot, 'chg-value', 'New amount requested (pesos)', el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', required: '' }), help + ' Numbers only, like 1250000.50.');
+      } else if (fd === 'request_received') {
+        input = formField(slot, 'chg-value', 'New date received', el('input', { type: 'date', required: '', max: L.today }), help);
+      }
+      if (warn) input.setAttribute('aria-describedby', 'chg-value-h chg-warn');
+    }
+    sel.addEventListener('change', draw);
+    var reason = formField(form, 'chg-reason', 'Reason (optional)', el('textarea', { rows: '3', maxlength: '300', 'class': 'caps' }), 'A reason helps the approver decide faster, for example "WRONG PURPOSE PICKED WHEN LOGGED".');
+    reason.addEventListener('input', function () { var p = reason.selectionStart; reason.value = reason.value.toUpperCase(); try { reason.setSelectionRange(p, p); } catch (ignore) {} });
+    var msg = el('p', { 'class': 'help', role: 'status' }); form.appendChild(msg);
+    var send = el('button', { type: 'submit', 'class': 'btn primary' }, 'Send for approval');
+    var cancel = el('button', { type: 'button', 'class': 'btn' }, 'Cancel');
+    var act = el('div', { 'class': 'actions' }); act.appendChild(send); act.appendChild(cancel); form.appendChild(act);
+    cancel.addEventListener('click', close);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      msg.textContent = ''; msg.classList.remove('error');
+      flag(sel, sel.value ? '' : 'Choose the detail to change.');
+      if (!sel.value) { sel.focus(); return; }
+      var v = input ? input.value.trim() : '';
+      if (input) {
+        var bad = '';
+        if (!v) bad = sel.value === 'request_total' ? 'Type the new amount.' : sel.value === 'request_received' ? 'Pick the date.' : 'Choose from the list.';
+        else if (sel.value === 'request_total' && !/^\d{1,13}(\.\d{1,2})?$/.test(v.replace(/[,\s]/g, ''))) bad = 'Type the amount as a number with at most 2 decimals, like 1250000.50.';
+        else if (sel.value === 'request_received' && v > L.today) bad = 'The date received cannot be in the future.';
+        flag(input, bad);
+        if (bad) { input.focus(); return; }
+      }
+      send.disabled = true; cancel.disabled = true; send.setAttribute('aria-busy', 'true'); send.textContent = 'Sending…';
+      call('askChange', { fundId: f.id, field: sel.value, value: sel.value === 'request_total' ? v.replace(/[,\s]/g, '') : v, reason: reason.value }).then(function (r) {
+        store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); // the Approvals count changed
+        toast('Change #' + r.changeId + ' sent for approval. An admin or the owner decides it; the request stays as it is until then.');
+        loadFund(region, function () { var h = $('#changes'); if (h) h.scrollIntoView({ block: 'center' }); });
+      }).catch(function (err) {
+        if (isAuthError(err)) { setToken(''); start(); return; }
+        send.disabled = false; cancel.disabled = false; send.removeAttribute('aria-busy'); send.textContent = 'Send for approval';
+        msg.textContent = sentence(err); msg.classList.add('error');
+        msg.setAttribute('tabindex', '-1'); msg.focus();
+      });
+    });
+    return form;
   }
 
   // D-125: the dredging benchmarks of an operational fund, copied from the evaluated program of work.
@@ -2154,7 +2412,7 @@
     for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return new Blob([bytes], { type: mime });
   }
-  // D-132: rotate and zoom. PDFs are drawn page by page with PDF.js (Apache-2.0, web/vendor, loaded
+  // D-133: rotate and zoom. PDFs are drawn page by page with PDF.js (Apache-2.0, web/vendor, loaded
   // only when a PDF preview opens), so they also show on phones whose browser has no PDF viewer.
   // If PDF.js cannot open a file, the browser's own viewer is used as before.
   // The module that loads PDF.js (web/vendor/pdfjs-entry.js); the version tag of app.js keeps it fresh.
