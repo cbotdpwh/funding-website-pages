@@ -96,7 +96,7 @@
   }
   function isAuthError(err) { return /AUTH:/.test(String((err && err.message) || err)); }
   // D-127: saves carry a once-key, so sending one again after its answer was lost never saves it twice.
-  var ONCE_ACTIONS = ['saveRequest', 'evaluate', 'saveAllotment', 'saveSaa', 'checklistUpload', 'decide', 'updateUser', 'requestRole', 'addChoice', 'setChoiceStatus'];
+  var ONCE_ACTIONS = ['saveRequest', 'evaluate', 'saveAllotment', 'saveSaa', 'checklistUpload', 'optionalUpload', 'decide', 'updateUser', 'requestRole', 'addChoice', 'setChoiceStatus'];
   // Long work: when it ends while the person is on another tab, this tab's title says so.
   var LONG_ACTIONS = ONCE_ACTIONS.concat(['readProgram', 'readRequest']);
   var NO_RETRY = ['uploadStart', 'uploadChunk', 'signOut', 'simStart', 'simSeed', 'simStep', 'simFinish'];
@@ -1631,6 +1631,7 @@
       document.title = 'Request #' + f.id + ' · Funding requests';
       region.appendChild(fundFacts(f));
       if (f.checklist) region.appendChild(checklistBlock(f, region));
+      if (f.optional && f.optional.docs && f.optional.docs.length) region.appendChild(optionalBlock(f, region)); // D-130
       if (f.canEvaluate && f.choices) region.appendChild(evaluateBlock(f, region));
       region.appendChild(allotmentBlock(f, region));
       if (f.saaStatus || f.saa) region.appendChild(saaBlock(f, region));
@@ -2226,7 +2227,7 @@
   // ---------- allotment: AI reading and review before saving (slice 3 PR 3) ----------
   // The newest evaluated program of work, with its DUPA in the same file (D-115).
   function programFile(f) {
-    return (f.documents || []).filter(function (d) { return !d.checklist && d.description !== 'REQUEST'; })[0] || null;
+    return (f.documents || []).filter(function (d) { return !d.checklist && !d.optional && d.description !== 'REQUEST'; })[0] || null;
   }
   function readingWhat(f) {
     return 'program of work file #' + programFile(f).id + ' (with its DUPA)';
@@ -2539,49 +2540,92 @@
       head.appendChild(name);
       if (c.status) head.appendChild(el('span', { 'class': 'chip ' + (c.status === 'ACCOMPLISHED' ? 'ok' : 'wait') }, c.status));
       li.appendChild(head);
-      var files = el('p', { 'class': 'check-files help' });
-      if (!c.files.length) files.textContent = 'No file yet.';
-      else c.files.forEach(function (d, i) {
-        if (i) files.appendChild(document.createTextNode(' · '));
-        var label = 'File #' + d.id + (i === 0 && c.files.length > 1 ? ' (newest)' : '');
-        if (d.link) { var a = el('a', { href: d.link, target: '_blank', rel: 'noopener' }, label); a.appendChild(el('span', { 'class': 'visually-hidden' }, ' (opens in Google Drive, new tab)')); files.appendChild(a); }
-        else files.appendChild(el('span', {}, label));
-      });
-      li.appendChild(files);
-      var row = el('div', { 'class': 'check-act' });
-      var pick = el('label', { 'class': 'btn upl' });
-      var input = el('input', { type: 'file', 'class': 'visually-hidden', accept: '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg',
-        'aria-describedby': 'ck-' + c.elementId + ' ck-' + c.elementId + '-m' });
-      var word = el('span', {}, c.files.length ? 'Upload a newer copy' : 'Upload file');
-      pick.appendChild(input); pick.appendChild(word);
-      row.appendChild(pick);
-      var msg = el('span', { 'class': 'help', id: 'ck-' + c.elementId + '-m', role: 'status' });
-      row.appendChild(msg);
-      li.appendChild(row);
-      input.addEventListener('change', function () {
-        var picked = input.files && input.files[0];
-        if (!picked) return;
-        var kind = picked.type || ({ pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' })[String(picked.name).split('.').pop().toLowerCase()] || '';
-        var bad = !UPLOAD_TYPES[kind] ? 'Attach a PDF, PNG or JPG file.' : picked.size > UPLOAD_MAX ? UPLOAD_TOO_BIG : !picked.size ? 'This file is empty.' : '';
-        msg.classList.toggle('error', !!bad);
-        if (bad) { msg.textContent = bad; input.value = ''; return; }
-        input.disabled = true; pick.classList.add('is-busy'); word.textContent = 'Uploading…';
-        msg.textContent = 'Uploading ' + picked.name + '…';
-        sendFile(picked, kind, function (share) { msg.textContent = 'Uploading ' + picked.name + ', ' + percent(share) + '…'; }).then(function (sent) {
-          return call('checklistUpload', { fundId: f.id, elementId: c.elementId, row: c.row, file: sent });
-        }).then(function (r) {
-          store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
-          toast('Saved as ' + r.file + '. ' + c.item + ' is ACCOMPLISHED.');
-          loadFund(region, function () { var h = $('#ck-' + c.elementId); if (h) h.scrollIntoView({ block: 'center' }); });
-        }).catch(function (err) {
-          if (isAuthError(err)) { setToken(''); start(); return; }
-          input.disabled = false; input.value = ''; pick.classList.remove('is-busy'); word.textContent = c.files.length ? 'Upload a newer copy' : 'Upload file';
-          msg.textContent = niceError(err); msg.classList.add('error');
-        });
-      });
+      li.appendChild(fileLinks(c.files));
+      li.appendChild(uploadAct('ck-' + c.elementId, c.files.length > 0, function (sent) {
+        return call('checklistUpload', { fundId: f.id, elementId: c.elementId, row: c.row, file: sent });
+      }, function (r) {
+        toast('Saved as ' + r.file + '. ' + c.item + ' is ACCOMPLISHED.');
+        loadFund(region, function () { var h = $('#ck-' + c.elementId); if (h) h.scrollIntoView({ block: 'center' }); });
+      }));
       ol.appendChild(li);
     });
     sec.appendChild(ol);
+    return sec;
+  }
+
+  // The files of a checklist item or optional document, newest first, each opening in Drive.
+  function fileLinks(list) {
+    var files = el('p', { 'class': 'check-files help' });
+    if (!list.length) files.textContent = 'No file yet.';
+    else list.forEach(function (d, i) {
+      if (i) files.appendChild(document.createTextNode(' · '));
+      var label = 'File #' + d.id + (i === 0 && list.length > 1 ? ' (newest)' : '');
+      if (d.link) { var a = el('a', { href: d.link, target: '_blank', rel: 'noopener' }, label); a.appendChild(el('span', { 'class': 'visually-hidden' }, ' (opens in Google Drive, new tab)')); files.appendChild(a); }
+      else files.appendChild(el('span', {}, label));
+    });
+    return files;
+  }
+
+  // One upload button with its status line (D-113, D-130). key is the id of the name it belongs to.
+  // A PDF, PNG or JPG up to 50 MB is sent (in parts when big), then save(sent) stores it and done(answer) follows.
+  function uploadAct(key, hasFiles, save, done) {
+    var row = el('div', { 'class': 'check-act' });
+    var pick = el('label', { 'class': 'btn upl' });
+    var input = el('input', { type: 'file', 'class': 'visually-hidden', accept: '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg',
+      'aria-describedby': key + ' ' + key + '-m' });
+    var idle = hasFiles ? 'Upload a newer copy' : 'Upload file';
+    var word = el('span', {}, idle);
+    pick.appendChild(input); pick.appendChild(word);
+    row.appendChild(pick);
+    var msg = el('span', { 'class': 'help', id: key + '-m', role: 'status' });
+    row.appendChild(msg);
+    input.addEventListener('change', function () {
+      var picked = input.files && input.files[0];
+      if (!picked) return;
+      var kind = fileKind(picked);
+      var bad = !UPLOAD_TYPES[kind] ? 'Attach a PDF, PNG or JPG file.' : picked.size > UPLOAD_MAX ? UPLOAD_TOO_BIG : !picked.size ? 'This file is empty.' : '';
+      msg.classList.toggle('error', !!bad);
+      if (bad) { msg.textContent = bad; input.value = ''; return; }
+      input.disabled = true; pick.classList.add('is-busy'); word.textContent = 'Uploading…';
+      msg.textContent = 'Uploading ' + picked.name + '…';
+      sendFile(picked, kind, function (share) { msg.textContent = 'Uploading ' + picked.name + ', ' + percent(share) + '…'; }).then(save).then(function (r) {
+        store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
+        done(r);
+      }).catch(function (err) {
+        if (isAuthError(err)) { setToken(''); start(); return; }
+        input.disabled = false; input.value = ''; pick.classList.remove('is-busy'); word.textContent = idle;
+        msg.textContent = niceError(err); msg.classList.add('error');
+      });
+    });
+    return row;
+  }
+
+  // D-130: optional documents (the SAA papers) for every fund purpose, from RELEASED FROM BOE on.
+  // Not part of the checklist: no status and never counted as missing. A file already uploaded always stays listed.
+  function optionalBlock(f, region) {
+    var o = f.optional;
+    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'opt-title', id: 'optional-docs' });
+    sec.appendChild(el('h2', { id: 'opt-title' }, 'SAA documents (optional)'));
+    sec.appendChild(el('p', { 'class': 'help' }, o.open
+      ? 'Upload these when you have them. They are not on the checklist, so none of them counts as missing. You can add a newer copy any time; the old one stays. Files: PDF, PNG or JPG, up to 50 MB.'
+      : 'These can be uploaded while the status is RELEASED FROM BOE or APPROVED FOR SAA. Files already uploaded stay here.'));
+    var ul = el('ul', { 'class': 'check-list' });
+    o.docs.forEach(function (d) {
+      var li = el('li');
+      var head = el('div', { 'class': 'check-head' });
+      head.appendChild(el('span', { 'class': 'check-name', id: 'od-' + d.id }, d.name));
+      li.appendChild(head);
+      li.appendChild(fileLinks(d.files));
+      if (d.canUpload) li.appendChild(uploadAct('od-' + d.id, d.files.length > 0, function (sent) {
+        return call('optionalUpload', { fundId: f.id, optionalId: d.id, file: sent });
+      }, function (r) {
+        toast('Saved as ' + r.file + '.');
+        loadFund(region, function () { var h = $('#od-' + d.id); if (h) h.scrollIntoView({ block: 'center' }); });
+      }));
+      else if (o.open) li.appendChild(el('p', { 'class': 'help' }, 'No longer offered for new uploads.'));
+      ul.appendChild(li);
+    });
+    sec.appendChild(ul);
     return sec;
   }
 
@@ -2598,7 +2642,7 @@
       var name = d.description || 'File #' + d.id;
       if (d.link) { var a = el('a', { href: d.link, target: '_blank', rel: 'noopener' }, name); a.appendChild(el('span', { 'class': 'visually-hidden' }, ' (opens in Google Drive, new tab)')); li.appendChild(a); }
       else li.appendChild(el('span', {}, name));
-      li.appendChild(el('span', { 'class': 'help' }, (d.checklist ? 'Checklist file · ' : '') + 'File #' + d.id));
+      li.appendChild(el('span', { 'class': 'help' }, (d.checklist ? 'Checklist file · ' : d.optional ? 'Optional file · ' : '') + 'File #' + d.id));
       ul.appendChild(li);
     });
     sec.appendChild(ul);
@@ -2898,7 +2942,8 @@
     sources: 'Where the money comes from. The allotment feeds the dashboard meters.',
     purposes: 'What a request is for. Each purpose has its own checklist below.',
     statuses: 'Where a request stands. FOR EVALUATION (INITIAL) is where every new request starts, so it stays on.',
-    checklist: 'The documents each fund purpose needs. A new item gets the next number for its purpose. Adding or switching off an item changes only requests logged after it; older requests keep their own list.'
+    checklist: 'The documents each fund purpose needs. A new item gets the next number for its purpose. Adding or switching off an item changes only requests logged after it; older requests keep their own list.',
+    optional: 'Documents any request may add once its status is RELEASED FROM BOE or APPROVED FOR SAA. They are never counted as missing. The name becomes part of the file name, so keep it short. Switching one off stops new uploads; files already uploaded stay.'
   };
 
   function renderChoices() {
@@ -3068,7 +3113,7 @@
     var nid = 'ca-' + list.key;
     var f = el('div', { 'class': 'field' });
     f.appendChild(el('label', { 'for': nid }, 'New ' + list.one));
-    var name = el('input', { id: nid, 'class': 'caps', maxlength: '160', autocomplete: 'off', required: '' });
+    var name = el('input', { id: nid, 'class': 'caps', maxlength: String(list.max || 160), autocomplete: 'off', required: '' });
     f.appendChild(name);
     form.appendChild(f);
     var amt = null;
