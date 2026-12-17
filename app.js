@@ -1475,6 +1475,7 @@
     { key: 'id', label: 'No.', cls: 'num', sort: 'id' },
     { key: 'received', label: 'Received', cls: 'date', sort: 'received' },
     { key: 'project', label: 'Project', sort: 'purpose' },
+    { key: 'equipment', label: 'Equipment' }, // D-141: the units this request would fund
     { key: 'total', label: 'Amount requested', cls: 'num', sort: 'total' },
     { key: 'status', label: 'Status', sort: 'status' },
     { key: 'missing', label: 'Missing documents', cls: 'num', sort: 'missing' }
@@ -1609,6 +1610,10 @@
       c = cell('Project');
       c.v.appendChild(el('span', { 'class': 'main' }, r.project || 'Project not read yet'));
       c.v.appendChild(el('span', { 'class': 'sub' }, [r.purpose, r.source].filter(Boolean).join(' · ') || 'Purpose not set'));
+      tr.appendChild(c.td);
+      c = cell('Equipment');
+      if (r.equipment) { c.v.classList.add('unit-list'); String(r.equipment).split(', ').forEach(function (u, i) { if (i) c.v.appendChild(document.createTextNode(', ')); c.v.appendChild(el('span', {}, u)); }); }
+      else c.v.textContent = '–';
       tr.appendChild(c.td);
       c = cell('Amount requested', 'num'); c.v.textContent = peso(r.total);
       if (r.evaluated !== null && r.evaluated !== undefined) c.v.appendChild(el('span', { 'class': 'sub' }, 'Evaluated ' + peso(r.evaluated)));
@@ -1791,6 +1796,7 @@
       if (pair.firstChild) region.appendChild(pair);
       if (f.checklist) region.appendChild(checklistBlock(f, region));
       region.appendChild(allotmentBlock(f, region));
+      if (f.read && (f.read.tables.length || f.read.details.length)) region.appendChild(readBlock(f)); // D-141
       // D-128: the history is asked for after the page shows (an older back office still sends it with the page)
       region.appendChild(f.history && !f.history.later ? historyBlock(f.history) : historyLater(f.id));
       if (after) { try { after(f); } catch (ignore) { /* the page itself loaded fine */ } }
@@ -1984,7 +1990,7 @@
 
   function allotmentBlock(f, region) {
     var a = f.allotment;
-    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'allot-title' });
+    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'allot-title', id: 'allotment' });
     sec.appendChild(el('h2', { id: 'allot-title' }, 'Allotment by work item'));
     if (sentBack(f) && (a.rows.length || (f.evaluated !== null && f.evaluated !== undefined))) {
       var read = f.lastReadDocId !== null && f.lastReadDocId !== undefined ? ', read from file #' + f.lastReadDocId : '';
@@ -2087,7 +2093,7 @@
     }));
     if (f.aiReady && file) {
       var readLabel = newer ? 'Read the newer file with AI' : byHand ? 'Read the file with AI' : 'Read the file again with AI';
-      var read = el('button', { type: 'button', 'class': newer || byHand ? 'btn primary' : 'btn', 'data-auto-read': '' }, readLabel);
+      var read = el('button', { type: 'button', 'class': newer || byHand ? 'btn primary' : 'btn' }, readLabel);
       read.addEventListener('click', function () {
         read.disabled = true; read.setAttribute('aria-busy', 'true'); read.textContent = 'Reading…';
         msg.classList.remove('error');
@@ -2307,21 +2313,6 @@
     });
     sec.appendChild(form);
     return sec;
-  }
-
-  // Right after a program of work is uploaded, the AI starts reading it by itself (D-092).
-  // Nothing is saved: the person still checks and edits the lines, then saves.
-  function autoRead(f, region) {
-    var file = programFile(f), docs = f.documents || [];
-    // Only a newly uploaded program of work on a request that is not rejected, and never a file already read.
-    if (!f.aiReady || !f.workItems || !f.evaluation || !file || !docs.length || docs[0].id !== file.id) return;
-    if (!/PROGRAM/.test(String(file.description).toUpperCase()) || statusTone(f.status) === 'no' || f.lastReadDocId === file.id) return;
-    var b = $('[data-auto-read]', region);
-    if (!b || b.disabled) return;
-    var sec = b.closest('section');
-    if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'start', behavior: stillMotion() ? 'auto' : 'smooth' });
-    // A short pause so screen readers hear "The AI is reading…" from the new status line.
-    setTimeout(function () { if (!b.disabled && document.body.contains(b)) b.click(); }, 150);
   }
 
   // ---------- D-126: a preview of the file being checked, beside the lines (on a phone, above them) ----------
@@ -2776,7 +2767,7 @@
     var file = programFile(f);
     var msg = el('p', { 'class': 'help', role: 'status' });
     if (f.aiReady && file) {
-      var read = el('button', { type: 'button', 'class': 'btn primary', 'data-auto-read': '' }, 'Read with AI');
+      var read = el('button', { type: 'button', 'class': 'btn primary' }, 'Read with AI');
       read.addEventListener('click', function () {
         read.disabled = true; read.setAttribute('aria-busy', 'true'); read.textContent = 'Reading…';
         msg.classList.remove('error');
@@ -2817,10 +2808,11 @@
     var form = el('form', { novalidate: '' });
     if (p.fromAi) {
       var n = el('div', { 'class': 'notice warn ai-ready', tabindex: '-1', role: 'group', 'aria-labelledby': 'ai-ready-p' });
-      n.appendChild(el('p', { id: 'ai-ready-p' }, 'The AI read ' + (p.document || 'the program of work').toLowerCase() +
-        ' and found ' + p.lines.length + ' lines' + (p.dupa && p.dupa.length ? ' and ' + p.dupa.length + ' DUPA ' + (p.dupa.length === 1 ? 'entry' : 'entries') : '') +
-        '. Check every line against the file before saving; nothing is saved yet.'));
-      var file = programFile(f);
+      var tables = (p.tables || []).length;
+      n.appendChild(el('p', { id: 'ai-ready-p' }, 'The AI read ' + (p.pending ? 'the file you picked' : (p.document || 'the program of work').toLowerCase()) +
+        ' and found ' + p.lines.length + ' lines' + (tables ? ' and ' + tables + (tables === 1 ? ' table' : ' tables') : '') +
+        '. Check every line against the file before saving; nothing is saved yet.' + (p.pending ? ' The file is saved together with these details when you press Save.' : '')));
+      var file = p.pending ? null : programFile(f);
       if (file && file.link) { var a = el('a', { href: file.link, target: '_blank', rel: 'noopener' }, 'Open the file'); a.appendChild(el('span', { 'class': 'visually-hidden' }, ' (Google Drive, new tab)')); n.appendChild(a); }
       var hw = p.lines.filter(function (l) { return l.handwritten; }).length, ck = p.lines.filter(function (l) { return l.check; }).length;
       if (hw) n.appendChild(el('p', {}, hw + (hw === 1 ? ' line uses' : ' lines use') + ' handwritten evaluated figures.' + (ck ? ' ' + ck + (ck === 1 ? ' line is' : ' lines are') + ' marked "Check this line": compare those with the file first.' : '')));
@@ -2874,16 +2866,19 @@
     // On a change, what saving would do to the saved allotment, item by item.
     var cmp = p.update ? el('div', { 'class': 'allot-diff' }) : null;
     if (cmp) form.appendChild(cmp);
-    if (p.fromAi && p.dupa && p.dupa.length) form.appendChild(dupaTable(p.dupa, 'What the AI read from the DUPA', 'It is saved with the lines. Check it against the file too.'));
+    if (p.fromAi && ((p.tables || []).length || (p.details || []).length)) form.appendChild(readView(p, 'Everything else the AI read', 'The facts and tables of the file, as laid out on it. They are saved with the lines. Check them against the file too.'));
+    else if (p.fromAi && p.dupa && p.dupa.length) form.appendChild(dupaTable(p.dupa, 'What the AI read from the DUPA', 'It is saved with the lines. Check it against the file too.'));
     var msg = el('p', { 'class': 'help', role: 'status' });
     form.appendChild(msg);
     var acts = el('div', { 'class': 'actions' });
-    var save = el('button', { type: 'submit', 'class': 'btn primary' }, 'Save the allotment');
+    var saveWord = p.pending ? 'Save the file and the details' : 'Save the allotment';
+    var save = el('button', { type: 'submit', 'class': 'btn primary' }, saveWord);
     var cancel = el('button', { type: 'button', 'class': 'btn' }, 'Cancel');
     acts.appendChild(save); acts.appendChild(cancel); form.appendChild(acts);
     // D-126: the file the lines come from, beside them (the one the AI read, or the newest program of work).
-    var shown = p.documentId ? (f.documents || []).filter(function (d) { return d.id === p.documentId; })[0] || { id: p.documentId, link: '' } : programFile(f);
-    wrap.appendChild(withPreview(form, shown ? docPreview({ documentId: shown.id, link: shown.link }, 'Program of work file #' + shown.id) : null));
+    var shown = p.pending ? null : p.documentId ? (f.documents || []).filter(function (d) { return d.id === p.documentId; })[0] || { id: p.documentId, link: '' } : programFile(f);
+    wrap.appendChild(withPreview(form, p.pending ? docPreview({ file: p.pending.picked }, 'The file you picked, not saved yet')
+      : shown ? docPreview({ documentId: shown.id, link: shown.link }, 'Program of work file #' + shown.id) : null));
 
     var count = 0, sumNow = 0;
     function money(v) { var t = String(v || '').replace(/[₱,\s]/g, ''); return /^-?\d{1,12}(\.\d{1,2})?$/.test(t) ? Number(t) : null; }
@@ -3007,6 +3002,7 @@
     (p.lines && p.lines.length ? p.lines : [null]).forEach(function (l) { addLine(l); });
     add.addEventListener('click', function () { var r = addLine(null); refresh(); $('select', r).focus(); });
     cancel.addEventListener('click', function () {
+      if (p.pending) { loadFund(region); return; } // nothing was saved: the page goes back as it was
       var start = back ? back() : allotmentStart(f, region, sec);
       sec.replaceChild(start, wrap);
       var first = $('button', start); if (first) first.focus();
@@ -3037,17 +3033,33 @@
       }
       if (problem) { msg.textContent = problem[1]; msg.classList.add('error'); problem[0].focus(); return; }
       save.disabled = true; save.setAttribute('aria-busy', 'true'); save.textContent = 'Saving…';
-      call('saveAllotment', { fundId: f.id, documentId: p.documentId, dupa: p.fromAi ? p.dupa || [] : undefined,
-        fromAi: !!p.fromAi, lines: lines, update: !!p.update, baseline: f.allotStamp || '', operation: readOp() || undefined }).then(function (r) {
+      // D-141: a picked file is saved first (it ticks its checklist item), then the details that point at it.
+      var fileFirst = p.pending && !p.saved ? p.pending.save().then(function (r) {
+        p.saved = r; p.documentId = r.documentId;
+        if (r.documentId) keepFew(LOCAL_FILES, r.documentId, p.pending.picked); // D-126: shown later without fetching it back
+        store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
+      }) : Promise.resolve();
+      fileFirst.then(function () {
+        return call('saveAllotment', { fundId: f.id, documentId: p.documentId, details: p.fromAi ? p.details || [] : undefined, tables: p.fromAi ? p.tables || [] : undefined,
+          fromAi: !!p.fromAi, lines: lines, update: !!p.update, baseline: f.allotStamp || '', operation: readOp() || undefined });
+      }).then(function (r) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, LIST_KEY, null);
         var bench = r.benchmarks === 'added' ? ' Dredging benchmarks saved.' : r.benchmarks === 'changed' ? ' Dredging benchmarks updated.' : '';
-        toast((r.update ? 'Allotment updated: ' + r.changed + ' changed, ' + r.added + ' new, ' + r.removed + ' set INACTIVE. Every change is in the history.'
+        toast((p.saved ? 'Saved as ' + p.saved.file + '. ' : '') + (r.update ? 'Allotment updated: ' + r.changed + ' changed, ' + r.added + ' new, ' + r.removed + ' set INACTIVE. Every change is in the history.'
           : 'Allotment saved: ' + r.lines + ' work ' + (r.lines === 1 ? 'item' : 'items') + '.') + bench);
         loadFund(region);
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
-        save.disabled = false; save.removeAttribute('aria-busy'); save.textContent = 'Save the allotment';
-        msg.textContent = niceError(err); msg.classList.add('error');
+        save.disabled = false; save.removeAttribute('aria-busy');
+        if (p.pending && p.saved) {
+          save.textContent = 'Save the details';
+          msg.textContent = 'The file is saved as ' + p.saved.file + ', but the details are not: ' + niceError(err) + ' Press Save the details again.';
+        } else {
+          save.textContent = saveWord;
+          if (p.pending) forgetSent(p.pending.picked, err);
+          msg.textContent = niceError(err);
+        }
+        msg.classList.add('error');
         msg.setAttribute('tabindex', '-1'); msg.focus();
       });
     });
@@ -3083,13 +3095,8 @@
     return li;
   }
   function programNote(f) {
-    return f.aiReady ? 'With its DUPA, as one file. The AI reads it after the upload and shows the work items for you to check.'
-      : 'With its DUPA, as one file. Its work items are typed under Allotment by work item.';
-  }
-  // After the program of work is uploaded: keep the file for the preview, then let the AI start reading (D-092).
-  function programDone(r, picked, region) {
-    if (r.documentId && picked) keepFew(LOCAL_FILES, r.documentId, picked.type ? picked : new Blob([picked], { type: fileKind(picked) })); // D-126
-    loadFund(region, function (nf) { autoRead(nf, region); });
+    return f.aiReady ? 'With its DUPA, as one file. The AI reads it first; the file is saved only when you have checked the reading and press Save.'
+      : 'With its DUPA, as one file. You type its work items first; the file is saved with them when you press Save.';
   }
   function checklistBlock(f, region) {
     var items = f.checklist || [], docs = f.documents || [], o = f.optional;
@@ -3107,7 +3114,19 @@
     }
 
     var done = items.filter(function (c) { return c.status === 'ACCOMPLISHED'; }).length;
-    var gc = docGroup(sec, 'dg-check', 'Checklist' + (f.purpose ? ' for ' + f.purpose : ''), items.length
+    // D-141: a REJECTED request has no checklist any more; files already in stay listed.
+    if (f.checklistClosed) {
+      var gx = docGroup(sec, 'dg-check', 'Checklist', 'This request is ' + f.status + ', so its checklist is closed and no document counts as missing. ' +
+        'Files uploaded before stay listed. Add a reply or memo under Other documents.');
+      var kept = items.filter(function (c) { return c.files.length; });
+      if (kept.length) {
+        var ox = el('ul', { 'class': 'doc-rows' });
+        kept.forEach(function (c) { ox.appendChild(docRow({ key: 'ck-' + c.elementId, no: c.no === null ? '•' : c.no, name: c.item, files: c.files })); });
+        gx.appendChild(ox);
+      }
+      items = [];
+    }
+    var gc = f.checklistClosed ? null : docGroup(sec, 'dg-check', 'Checklist' + (f.purpose ? ' for ' + f.purpose : ''), items.length
       ? fmt(done) + ' of ' + fmt(items.length) + ' documents are in. Uploading a file marks its item ACCOMPLISHED.'
       : 'This request has no checklist. Its fund purpose needs no documents.');
     if (items.length) {
@@ -3117,11 +3136,13 @@
           key: 'ck-' + c.elementId, no: c.no === null ? '•' : c.no, name: c.item, files: c.files,
           cls: c.status === 'ACCOMPLISHED' ? 'is-done' : 'is-missing', note: c.program ? programNote(f) : '',
           chip: c.status ? el('span', { 'class': 'chip ' + (c.status === 'ACCOMPLISHED' ? 'ok' : 'wait') }, c.status) : null,
-          act: uploadAct('ck-' + c.elementId, c.files.length > 0, function (sent) {
+          // D-141: the program of work is read first and saved only with its checked details
+          act: c.program ? programAct(f, region, 'ck-' + c.elementId, c.files.length > 0, function (sent) {
+            return call('checklistUpload', { fundId: f.id, elementId: c.elementId, row: c.row, file: sent });
+          }) : uploadAct('ck-' + c.elementId, c.files.length > 0, function (sent) {
             return call('checklistUpload', { fundId: f.id, elementId: c.elementId, row: c.row, file: sent });
           }, function (r, picked) {
             toast('Saved as ' + r.file + '. ' + c.item + ' is ACCOMPLISHED.');
-            if (c.program) { programDone(r, picked, region); return; }
             loadFund(region, function () { var h = $('#ck-' + c.elementId); if (h) h.scrollIntoView({ block: 'center' }); });
           })
         }));
@@ -3137,9 +3158,9 @@
       var up = el('ul', { 'class': 'doc-rows' });
       up.appendChild(docRow({ key: 'dr-program', name: 'EVALUATED PROGRAM OF WORK', files: loose,
         note: f.programRow ? programNote(f) : 'Uploaded with an evaluation before this item moved to the checklist. Newer copies go on the checklist item.',
-        act: f.programRow && f.canEvaluate ? uploadAct('dr-program', loose.length > 0, function (sent) {
+        act: f.programRow && f.canEvaluate && !f.checklistClosed ? programAct(f, region, 'dr-program', loose.length > 0, function (sent) {
           return call('programUpload', { fundId: f.id, file: sent });
-        }, function (r, picked) { toast('Saved as ' + r.file + '.'); programDone(r, picked, region); }) : null }));
+        }) : null }));
       gp.appendChild(up);
     }
 
@@ -3310,6 +3331,114 @@
       });
     });
     return row;
+  }
+
+  // D-141: the evaluated program of work is READ before it is saved. Picking the file sends it to the AI
+  // (or, with no AI key, opens the typing form); the file, its checklist tick and the checked details
+  // are saved together when the person presses Save. Nothing is saved before that.
+  function programAct(f, region, key, hasFiles, saveFile) {
+    // No work items to check against (ITEM_CATALOG empty): the file is simply uploaded, as any other item.
+    if (!f.workItems || !f.workItems.length) return uploadAct(key, hasFiles, saveFile, function (r) { toast('Saved as ' + r.file + '.'); loadFund(region); });
+    var row = el('div', { 'class': 'check-act' });
+    var pick = el('label', { 'class': 'btn upl' });
+    var input = el('input', { type: 'file', 'class': 'visually-hidden', accept: '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg',
+      'aria-describedby': key + ' ' + key + '-m' });
+    var idle = f.aiReady ? (hasFiles ? 'Read a newer copy' : 'Read the file') : (hasFiles ? 'Add a newer copy' : 'Add the file');
+    var word = el('span', {}, idle);
+    pick.appendChild(input); pick.appendChild(word);
+    row.appendChild(pick);
+    var msg = el('span', { 'class': 'help', id: key + '-m', role: 'status' });
+    row.appendChild(msg);
+    function reset() { input.disabled = false; input.value = ''; pick.classList.remove('is-busy'); word.textContent = idle; }
+    function open(p, picked, kind) {
+      p.pending = { picked: picked, save: function () { return sendFile(picked, kind).then(saveFile); } };
+      p.update = !!((f.allotment && f.allotment.rows.length) || f.details);
+      var sec = $('#allotment', region);
+      if (!sec) return;
+      while (sec.lastChild && sec.lastChild !== sec.firstChild) sec.removeChild(sec.lastChild);
+      var ed = allotmentEditor(f, region, p, sec);
+      sec.appendChild(ed);
+      showEditor(ed);
+      reset(); msg.textContent = 'Check the reading under Allotment by work item, then save.';
+    }
+    input.addEventListener('change', function () {
+      var picked = input.files && input.files[0];
+      if (!picked) return;
+      var kind = fileKind(picked);
+      var bad = !UPLOAD_TYPES[kind] ? 'Attach a PDF, PNG or JPG file.' : picked.size > UPLOAD_MAX ? UPLOAD_TOO_BIG : !picked.size ? 'This file is empty.' : '';
+      msg.classList.toggle('error', !!bad);
+      if (bad) { msg.textContent = bad; input.value = ''; return; }
+      if (!f.aiReady) { open({ fromAi: false, lines: [] }, picked, kind); return; }
+      input.disabled = true; pick.classList.add('is-busy'); word.textContent = 'Reading…';
+      msg.textContent = 'Sending ' + picked.name + ' to the AI…';
+      sendFile(picked, kind, function (share) { msg.textContent = 'Sending ' + picked.name + ', ' + percent(share) + '…'; }).then(function (sent) {
+        msg.textContent = 'The AI is reading ' + picked.name + '. This can take up to a minute; nothing is saved yet. You can switch tabs meanwhile: this tab\'s title shows \u2713 Done when it is ready.';
+        return call('readProgram', { fundId: f.id, file: sent });
+      }).then(function (p) { open(p, picked, kind); }).catch(function (err) {
+        if (isAuthError(err)) { setToken(''); start(); return; }
+        forgetSent(picked, err);
+        reset();
+        msg.textContent = niceError(err) + ' '; msg.classList.add('error');
+        var hand = el('button', { type: 'button', 'class': 'linkish' }, 'Type the work items instead');
+        hand.addEventListener('click', function () { msg.textContent = ''; msg.classList.remove('error'); open({ fromAi: false, lines: [] }, picked, kind); });
+        msg.appendChild(hand);
+      });
+    });
+    return row;
+  }
+
+  // D-141: what the AI read besides the lines: the labelled facts of the heading and every table, laid out as in the file.
+  function readView(read, title, note) {
+    var box = el('div', { 'class': 'read-view' });
+    if (title) box.appendChild(el('h3', {}, title));
+    if (note) box.appendChild(el('p', { 'class': 'help' }, note));
+    if (read.details && read.details.length) {
+      var dl = el('dl', { 'class': 'read-facts' });
+      read.details.forEach(function (d) {
+        var w = el('div');
+        w.appendChild(el('dt', {}, d.label));
+        w.appendChild(el('dd', {}, d.value));
+        dl.appendChild(w);
+      });
+      box.appendChild(dl);
+    }
+    (read.tables || []).forEach(function (t, n) {
+      var d = el('details', { 'class': 'read-table' });
+      if (n === 0) d.open = true;
+      var flagged = (t.check || []).length;
+      d.appendChild(el('summary', {}, t.title + ' (' + fmt(t.rows.length) + (t.rows.length === 1 ? ' row' : ' rows') + (flagged ? ', ' + fmt(flagged) + ' to check' : '') + ')'));
+      var tab = el('table', { 'class': 'ledger list read-t' });
+      tab.appendChild(el('caption', { 'class': 'visually-hidden' }, t.title));
+      var hr = el('tr');
+      t.columns.forEach(function (c) { hr.appendChild(el('th', { scope: 'col' }, c || ' ')); });
+      var th = el('thead'); th.appendChild(hr); tab.appendChild(th);
+      var tb = el('tbody');
+      t.rows.forEach(function (r, i) {
+        var tr = el('tr');
+        var unsure = (t.check || []).indexOf(i) >= 0;
+        if (unsure) tr.classList.add('check');
+        r.forEach(function (v, j) {
+          var td = el('td', {}, v || '');
+          if (j === 0 && unsure) td.appendChild(el('span', { 'class': 'chip wait' }, 'Check'));
+          tr.appendChild(td);
+        });
+        tb.appendChild(tr);
+      });
+      tab.appendChild(tb);
+      var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t.title + ', table, scrolls sideways' });
+      wrap.appendChild(tab);
+      d.appendChild(wrap);
+      box.appendChild(d);
+    });
+    if (read.leftOut) box.appendChild(el('p', { 'class': 'notice warn' }, fmt(read.leftOut) + (read.leftOut === 1 ? ' more table did' : ' more tables did') + ' not fit in the sheet cell. ' + (read.leftOut === 1 ? 'It is' : 'They are') + ' only in the file.'));
+    return box;
+  }
+  function readBlock(f) {
+    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'read-title', id: 'details' });
+    sec.appendChild(el('h2', { id: 'read-title' }, 'Details from the program of work'));
+    var from = f.lastReadDocId !== null && f.lastReadDocId !== undefined ? ' file #' + f.lastReadDocId : ' the evaluated program of work';
+    sec.appendChild(readView(f.read, '', 'Read by the AI from' + from + ' and kept in EVALUATION_DETAILS when the allotment was saved. Open a table to see it.'));
+    return sec;
   }
 
   // D-128: the change history comes after the page is on screen, so a long log never holds up the request.
