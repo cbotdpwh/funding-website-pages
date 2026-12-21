@@ -98,7 +98,7 @@
   }
   function isAuthError(err) { return /AUTH:/.test(String((err && err.message) || err)); }
   // D-127: saves carry a once-key, so sending one again after its answer was lost never saves it twice.
-  var ONCE_ACTIONS = ['saveRequest', 'evaluate', 'saveAllotment', 'saveSaa', 'checklistUpload', 'optionalUpload', 'programUpload', 'decide', 'updateUser', 'requestRole', 'addChoice', 'setChoiceStatus', 'askChange', 'decideChange', 'refreshAnswers'];
+  var ONCE_ACTIONS = ['saveRequest', 'evaluate', 'saveAllotment', 'saveSaa', 'checklistUpload', 'optionalUpload', 'programUpload', 'decide', 'updateUser', 'requestRole', 'addChoice', 'setChoiceStatus', 'askChange', 'decideChange', 'editRemarks', 'refreshAnswers'];
   // Long work: when it ends while the person is on another tab, this tab's title says so.
   var LONG_ACTIONS = ONCE_ACTIONS.concat(['readProgram', 'readRequest']);
   var NO_RETRY = ['uploadStart', 'uploadChunk', 'signOut', 'simStart', 'simSeed', 'simStep', 'simFinish'];
@@ -469,12 +469,13 @@
     c = cell('Request'); c.v.appendChild(el('a', { href: url('fund', { id: r.fundId }) }, 'Request #' + r.fundId)); tr.appendChild(c.td);
     c = cell('Change');
     c.v.appendChild(el('span', { 'class': 'ch-label' }, r.label));
-    var move = el('span', { 'class': 'ch-move' });
-    move.appendChild(el('span', { 'class': 'ch-from' }, changeValue(r, r.from)));
-    move.appendChild(el('span', { 'aria-hidden': 'true' }, ' → '));
-    move.appendChild(el('span', { 'class': 'visually-hidden' }, ' to '));
-    move.appendChild(el('span', { 'class': 'ch-to' }, changeValue(r, r.to)));
-    c.v.appendChild(move);
+    c.v.appendChild(changeMove(r, r.from, r.to));
+    // D-143: a status request can carry a fund source change with it; both are decided together.
+    if (r.to && r.sourceTo) {
+      c.v.appendChild(el('span', { 'class': 'ch-label' }, 'Fund source'));
+      c.v.appendChild(changeMove(r, r.sourceFrom, r.sourceTo));
+    }
+    if (r.closing && r.status === 'Pending') c.v.appendChild(el('span', { 'class': 'sub warn-text' }, 'Closes the request for good'));
     if (r.field === 'fund_purpose' && r.status === 'Pending' && r.checklistFiles) {
       c.v.appendChild(el('span', { 'class': 'sub warn-text' }, fmt(r.checklistFiles) + (r.checklistFiles === 1 ? ' checklist file' : ' checklist files') + ' will be deleted from the request'));
     }
@@ -491,6 +492,14 @@
     tr.appendChild(c.td);
     return tr;
   }
+  function changeMove(r, from, to) {
+    var move = el('span', { 'class': 'ch-move' });
+    move.appendChild(el('span', { 'class': 'ch-from' }, changeValue(r, from)));
+    move.appendChild(el('span', { 'aria-hidden': 'true' }, ' → '));
+    move.appendChild(el('span', { 'class': 'visually-hidden' }, ' to '));
+    move.appendChild(el('span', { 'class': 'ch-to' }, changeValue(r, to)));
+    return move;
+  }
   function changeButtons(cellEl, r, region) {
     cellEl.textContent = '';
     var wrap = el('div', { 'class': 'actions' });
@@ -506,20 +515,34 @@
     cellEl.textContent = '';
     var box = el('div', { 'class': 'confirm' });
     var what = r.label.toLowerCase() + ' of request #' + r.fundId;
-    var q = decision === 'APPROVE' ? 'Change the ' + what + ' to ' + changeValue(r, r.to) + '?' : 'Deny the change to the ' + what + '?';
+    var target = r.to ? changeValue(r, r.to) : changeValue(r, r.sourceTo);
+    if (r.to && r.sourceTo) target += ' and its fund source to ' + r.sourceTo;
+    var q = decision === 'APPROVE' ? 'Change the ' + what + ' to ' + target + '?' : 'Deny the change to the ' + what + '?';
     box.appendChild(el('p', { id: 'cq-' + r.changeId }, q));
+    var closingApprove = decision === 'APPROVE' && r.closing;
+    if (closingApprove) {
+      // D-145: a closed request stays closed; only the owner can reopen it.
+      var parts = ['Request #' + r.fundId + ' closes for good.'];
+      if (r.evaluated !== null && r.evaluated !== undefined) parts.push('Its evaluated amount of ' + peso(r.evaluated) + ' stops counting as allotted.');
+      if (r.saa) parts.push('It keeps SAA number ' + r.saa + ' as history.');
+      parts.push('Only the owner can reopen it.');
+      box.appendChild(el('p', { 'class': 'help warn-text', id: 'cw-' + r.changeId }, parts.join(' ')));
+    }
     if (decision === 'APPROVE' && r.field === 'fund_purpose') {
       box.appendChild(el('p', { 'class': 'help warn-text', id: 'cw-' + r.changeId }, (r.checklistFiles
         ? 'All ' + fmt(r.checklistFiles) + (r.checklistFiles === 1 ? ' file' : ' files') + ' uploaded in its checklist will be deleted. '
         : '') + 'The checklist starts again with the new purpose’s documents, all MISSING.'));
     }
-    var yes = el('button', { type: 'button', 'class': 'btn primary', 'aria-describedby': 'cq-' + r.changeId + (decision === 'APPROVE' && r.field === 'fund_purpose' ? ' cw-' + r.changeId : '') }, decision === 'APPROVE' ? 'Yes, approve' : 'Yes, deny');
+    var warned = decision === 'APPROVE' && (r.field === 'fund_purpose' || r.closing);
+    var yes = el('button', { type: 'button', 'class': 'btn primary', 'aria-describedby': 'cq-' + r.changeId + (warned ? ' cw-' + r.changeId : '') }, decision === 'APPROVE' ? 'Yes, approve' : 'Yes, deny');
     var no = el('button', { type: 'button', 'class': 'btn', 'data-cancel': '' }, 'Cancel');
     var msg = el('p', { 'class': 'help', role: 'status' });
     box.appendChild(yes); box.appendChild(no); box.appendChild(msg);
     cellEl.appendChild(box);
-    yes.focus();
-    no.addEventListener('click', function () { changeButtons(cellEl, r, region); var b = $('button', cellEl); if (b) b.focus(); });
+    var stopWait = null;
+    if (closingApprove) { stopWait = countdownButton(yes, 'Yes, approve'); msg.textContent = 'The approve button turns on after ' + CLOSE_WAIT_S + ' seconds.'; no.focus(); }
+    else yes.focus();
+    no.addEventListener('click', function () { if (stopWait) stopWait(); changeButtons(cellEl, r, region); var b = $('button', cellEl); if (b) b.focus(); });
     yes.addEventListener('click', function () {
       yes.disabled = true; no.disabled = true; yes.setAttribute('aria-busy', 'true'); yes.textContent = 'Saving…';
       call('decideChange', r.changeId, decision).then(function (res) {
@@ -1798,7 +1821,7 @@
       region.appendChild(allotmentBlock(f, region));
       if (f.read && (f.read.tables.length || f.read.details.length)) region.appendChild(readBlock(f)); // D-141
       // D-128: the history is asked for after the page shows (an older back office still sends it with the page)
-      region.appendChild(f.history && !f.history.later ? historyBlock(f.history) : historyLater(f.id));
+      region.appendChild(f.history && !f.history.later ? historyBlock(f.history, f) : historyLater(f));
       if (after) { try { after(f); } catch (ignore) { /* the page itself loaded fine */ } }
     }).catch(function (e) {
       ld.stop();
@@ -2238,11 +2261,50 @@
   }
   function percent(share) { return Math.min(99, Math.round(share * 100)) + '%'; }
   // D-136: the status is recorded on its own. The evaluated program of work is uploaded on its checklist item.
+  // D-143 to D-146: only the moves the status path allows are offered; a USER's change waits for an admin;
+  // an admin confirms (closing moves after a 3-second wait); remarks go with every change.
+  var CLOSE_WAIT_S = 3;
+  function countdownButton(btn, label) {
+    // The button stays off for a few seconds, so a closing move is never one hurried click.
+    var left = CLOSE_WAIT_S;
+    btn.disabled = true; btn.setAttribute('aria-disabled', 'true');
+    btn.textContent = label + ' (' + left + ')';
+    var timer = setInterval(function () {
+      left--;
+      if (!btn.isConnected) { clearInterval(timer); return; }
+      if (left > 0) { btn.textContent = label + ' (' + left + ')'; return; }
+      clearInterval(timer);
+      btn.disabled = false; btn.removeAttribute('aria-disabled'); btn.textContent = label;
+    }, 1000);
+    return function () { clearInterval(timer); };
+  }
+  var KIND_HELP = { forward: 'Optional: anything the next person should know.', back: 'Required: say what the evaluator must look at again.',
+    close: 'Required: say why the request is closed. A closed request stays closed; a resubmission comes in as a new request.',
+    reopen: 'Required: say why the request is reopened.' };
   function evaluateBlock(f, region) {
     var ev = f.evaluation;
     var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'eval-title', id: 'evaluation' });
     sec.appendChild(el('h2', { id: 'eval-title' }, 'Evaluation status'));
-    sec.appendChild(el('p', { 'class': 'help' }, 'Record where this request stands now. The evaluated program of work is not attached here: upload it in the checklist below.'));
+    var direct = f.approvesDirectly !== false;
+    var moves = f.statusMoves || f.choices.statuses.map(function (c) { return { id: c.id, name: c.name, kind: 'forward', source: c.source }; });
+    var w = f.statusWaiting;
+    if (w) {
+      var note = el('div', { 'class': 'notice', role: 'status' });
+      note.appendChild(el('p', {}, 'Waiting for an admin: ' + (w.to ? 'status ' + (w.from || '–') + ' → ' + w.to : 'fund source ' + (w.sourceFrom || '–') + ' → ' + w.sourceTo) +
+        (w.to && w.sourceTo ? ', fund source ' + w.sourceTo : '') + '. Asked by ' + w.askedBy + ' on ' + w.requested + '.'));
+      if (w.reason) note.appendChild(el('p', { 'class': 'help' }, 'Remarks: ' + w.reason));
+      if (direct && w.userId !== f.meId) note.appendChild(el('a', { href: url('approvals', { kind: 'changes', id: w.changeId }) }, 'Approve or deny change request #' + w.changeId));
+      sec.appendChild(note);
+      if (!direct) return sec; // one status request waits at a time
+    }
+    if (!moves.length) {
+      sec.appendChild(el('p', { 'class': 'help' }, 'This request is ' + f.status + ', so it is closed. A closed request stays closed; a resubmission comes in as a new request. Only the owner can reopen it.'));
+      return sec;
+    }
+    sec.appendChild(el('p', { 'class': 'help' }, (direct
+      ? 'Record where this request stands now. You will be asked to confirm.'
+      : 'Choose where this request should stand. An admin approves or denies your change before it is saved.') +
+      ' The evaluated program of work is not attached here: upload it in the checklist below.'));
     var form = el('form', { 'class': 'fields', novalidate: '' });
     function selectField(id, label, list, value, help) {
       var d = el('div', { 'class': 'field' });
@@ -2255,32 +2317,52 @@
       form.appendChild(el('p', { 'class': 'help', id: id + '-h' }, help || ''));
       return sel;
     }
-    var st = selectField('e-status', 'Status', f.choices.statuses, ev ? ev.status : f.statusId, 'Where this request stands.');
-    // D-114: the server says, per status, whether the fund source may be asked ('ask') or is needed
-    // ('need', from FOR SIGNATURE OF SECTION CHIEFS on). Other statuses leave the saved source alone.
+    var st = selectField('e-status', 'Next status (now ' + f.status + ')', moves, null, 'Only the moves the status path allows are listed: one stage forward, back to the evaluator, or closed.');
+    // D-114: the server says, per status, whether the fund source is needed ('need', from FOR SIGNATURE OF SECTION CHIEFS on).
     var src = selectField('e-source', 'Fund source', f.choices.sources, ev && ev.source, '');
     var srcHelp = $('#e-source-h', form);
     var srcBox = [src.parentNode, srcHelp];
     var SOURCE_HELP = { ask: 'Optional for now: where the money will come from, if you already know.',
       need: 'Where the money comes from. It is needed from FOR SIGNATURE OF SECTION CHIEFS on.' };
-    function sourceRule() {
-      var c = f.choices.statuses.filter(function (x) { return String(x.id) === st.value; })[0];
-      return (c && c.source) || '';
-    }
-    function showSource() {
-      var rule = sourceRule();
+    var rmBox = el('div', { 'class': 'field' });
+    rmBox.appendChild(el('label', { 'for': 'e-remarks' }, 'Remarks'));
+    var rm = el('textarea', { id: 'e-remarks', rows: '3', maxlength: '300', 'aria-describedby': 'e-remarks-h' });
+    rmBox.appendChild(rm); form.appendChild(rmBox);
+    var rmHelp = el('p', { 'class': 'help', id: 'e-remarks-h' }, KIND_HELP.forward);
+    form.appendChild(rmHelp);
+    function chosen() { return moves.filter(function (x) { return String(x.id) === st.value; })[0] || null; }
+    function sourceRule() { var c = chosen(); return (c && c.source) || ''; }
+    var gapBox = el('div', { 'class': 'notice warn', hidden: '' });
+    form.appendChild(gapBox);
+    function gaps() { var c = chosen(); return (c && c.kind === 'forward' && f.statusGaps && f.statusGaps[c.id]) || []; }
+    function showChoice() {
+      var rule = sourceRule(), c = chosen();
       srcBox.forEach(function (n) { n.hidden = !rule; });
       if (rule === 'need') src.setAttribute('required', ''); else src.removeAttribute('required');
       if (rule && !srcHelp.classList.contains('error')) srcHelp.textContent = SOURCE_HELP[rule];
+      var kind = c ? c.kind : 'forward';
+      var need = kind !== 'forward';
+      if (need) rm.setAttribute('required', ''); else rm.removeAttribute('required');
+      if (!rmHelp.classList.contains('error')) rmHelp.textContent = KIND_HELP[kind] || KIND_HELP.forward;
+      var g = gaps();
+      gapBox.textContent = '';
+      gapBox.hidden = !g.length;
+      if (g.length) {
+        gapBox.appendChild(el('p', {}, c.name + ' needs more first:'));
+        var ul = el('ul'); g.forEach(function (x) { ul.appendChild(el('li', {}, x.charAt(0).toUpperCase() + x.slice(1) + '.')); });
+        gapBox.appendChild(ul);
+      }
       return rule;
     }
-    showSource();
-    st.addEventListener('change', showSource);
+    showChoice();
+    st.addEventListener('change', showChoice);
     var msg = el('p', { 'class': 'help', role: 'status' });
     form.appendChild(msg);
     var acts = el('div', { 'class': 'actions' });
-    var btn = el('button', { type: 'submit', 'class': 'btn primary' }, 'Save status');
+    var BTN = direct ? 'Save status' : 'Send for approval';
+    var btn = el('button', { type: 'submit', 'class': 'btn primary' }, BTN);
     acts.appendChild(btn); form.appendChild(acts);
+    var confirmBox = null, stopCount = null;
 
     function mark(input, text) {
       var help = $('#' + input.id + '-h', form);
@@ -2291,25 +2373,56 @@
     }
     var helpText = {};
     [src, st].forEach(function (i) { helpText[i.id] = $('#' + i.id + '-h', form).textContent; });
-    form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      msg.textContent = ''; msg.classList.remove('error');
-      [src, st].forEach(function (i) { $('#' + i.id + '-h', form).textContent = helpText[i.id]; mark(i, ''); });
-      var rule = showSource();
-      var bad = (!st.value && mark(st, 'Choose a status.')) ||
-        (rule === 'need' && !src.value && mark(src, 'Choose a fund source. It is needed from FOR SIGNATURE OF SECTION CHIEFS on.'));
-      if (bad) { bad.focus(); return; }
-      btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'Saving…';
-      call('evaluate', { fundId: f.id, fundSource: rule && src.value ? Number(src.value) : null, fundStatus: Number(st.value), file: null }).then(function () {
+    function closeConfirm() { if (stopCount) stopCount(); stopCount = null; if (confirmBox) confirmBox.remove(); confirmBox = null; btn.hidden = false; }
+    function send(rule) {
+      btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = direct ? 'Saving…' : 'Sending…';
+      call('evaluate', { fundId: f.id, fundSource: rule && src.value ? Number(src.value) : null, fundStatus: Number(st.value), remarks: rm.value.trim(), file: null }).then(function (res) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
-        toast('Status saved.');
+        toast(res && res.pending ? 'Sent for approval as change request #' + res.changeId + '. An admin approves or denies it.' : 'Status saved and logged.');
         loadFund(region);
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
-        btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = 'Save status';
+        closeConfirm();
+        btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = BTN;
         msg.textContent = niceError(err); msg.classList.add('error');
         msg.setAttribute('tabindex', '-1'); msg.focus();
       });
+    }
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (confirmBox) return;
+      msg.textContent = ''; msg.classList.remove('error');
+      [src, st].forEach(function (i) { $('#' + i.id + '-h', form).textContent = helpText[i.id]; mark(i, ''); });
+      rmHelp.classList.remove('error'); rm.setAttribute('aria-invalid', 'false');
+      var rule = showChoice(), c = chosen();
+      var bad = (!st.value && mark(st, 'Choose a status.')) ||
+        (rule === 'need' && !src.value && mark(src, 'Choose a fund source. It is needed from FOR SIGNATURE OF SECTION CHIEFS on.')) ||
+        (c && c.kind !== 'forward' && !rm.value.trim() && mark(rm, 'Write the remarks: ' + KIND_HELP[c.kind].replace(/^Required: /, '')));
+      if (bad) { bad.focus(); return; }
+      if (gaps().length) { gapBox.setAttribute('tabindex', '-1'); gapBox.focus(); return; }
+      if (!direct) { send(rule); return; }
+      // An admin or the owner confirms; a closing move waits 3 seconds before Confirm works.
+      var closing = c.kind === 'close';
+      confirmBox = el('div', { 'class': 'confirm', role: 'group', 'aria-labelledby': 'e-confirm-q' });
+      confirmBox.appendChild(el('p', { id: 'e-confirm-q' }, 'Change request #' + f.id + ' from ' + f.status + ' to ' + c.name + '?'));
+      if (closing) {
+        confirmBox.appendChild(el('p', { 'class': 'help warn-text', id: 'e-confirm-w' }, 'This closes the request for good' +
+          (f.evaluated ? ': its evaluated ' + peso(f.evaluated) + ' is no longer counted as allotted or on its way' : '') +
+          (f.saa ? ', and SAA control number ' + f.saa + ' stays only as history' : '') + '. Only the owner can reopen it.'));
+      }
+      var yes = el('button', { type: 'button', 'class': 'btn primary', 'aria-describedby': 'e-confirm-q' + (closing ? ' e-confirm-w' : '') }, 'Confirm');
+      var no = el('button', { type: 'button', 'class': 'btn' }, 'Cancel');
+      var wait = el('p', { 'class': 'help', 'aria-live': 'polite' }, closing ? 'The Confirm button turns on after ' + CLOSE_WAIT_S + ' seconds.' : '');
+      confirmBox.appendChild(yes); confirmBox.appendChild(no); confirmBox.appendChild(wait);
+      acts.appendChild(confirmBox);
+      btn.hidden = true;
+      if (closing) {
+        stopCount = countdownButton(yes, 'Confirm');
+        setTimeout(function () { if (wait.isConnected) wait.textContent = 'You can confirm now.'; }, CLOSE_WAIT_S * 1000);
+      }
+      no.focus();
+      no.addEventListener('click', function () { closeConfirm(); btn.focus(); });
+      yes.addEventListener('click', function () { if (yes.disabled) return; yes.disabled = true; no.disabled = true; send(rule); });
     });
     sec.appendChild(form);
     return sec;
@@ -3442,7 +3555,8 @@
   }
 
   // D-128: the change history comes after the page is on screen, so a long log never holds up the request.
-  function historyLater(fundId) {
+  function historyLater(f) {
+    var fundId = f.id;
     var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'hist-title', 'aria-busy': 'true' });
     var head = el('h2', { id: 'hist-title', tabindex: '-1' }, 'Change history');
     sec.appendChild(head);
@@ -3454,7 +3568,7 @@
         if (!sec.isConnected) return;
         // Keyboard focus inside the section (on Try again) moves to the new heading, not to the top of the page.
         var hadFocus = sec.contains(document.activeElement);
-        var full = historyBlock(h);
+        var full = historyBlock(h, f);
         sec.replaceWith(full);
         if (hadFocus) { var h2 = $('#hist-title', full); h2.setAttribute('tabindex', '-1'); h2.focus(); }
       }).catch(function (e) {
@@ -3479,13 +3593,91 @@
     return sec;
   }
 
-  function historyBlock(h) {
+  // D-144: every status update with its remarks. The writer, an admin or the owner can correct the remarks; each edit is logged.
+  function statusLogTable(h, f) {
+    var box = el('div', { 'class': 'status-log' });
+    box.appendChild(el('h3', { id: 'slog-title' }, 'Status updates'));
+    var t = el('table', { 'class': 'ledger list' });
+    t.appendChild(el('caption', { 'class': 'visually-hidden' }, 'Status updates of this request with their remarks, newest first'));
+    var hr = el('tr');
+    ['When', 'Status', 'Remarks', 'By'].forEach(function (x, i) { hr.appendChild(el('th', { scope: 'col', 'class': i === 0 ? 'date' : '' }, x)); });
+    var thead = el('thead'); thead.appendChild(hr); t.appendChild(thead);
+    var tb = el('tbody');
+    var canAll = isAdmin(state.session);
+    h.statusLog.forEach(function (r) {
+      var tr = el('tr'), c;
+      c = cell('When', 'date'); c.v.textContent = r.when || '–'; tr.appendChild(c.td);
+      c = cell('Status');
+      if (r.from) { c.v.appendChild(changeMove({}, r.from, r.to)); } else c.v.textContent = r.to;
+      tr.appendChild(c.td);
+      c = cell('Remarks');
+      var text = el('span', {}, r.remarks || 'No remarks');
+      if (!r.remarks) text.classList.add('muted');
+      c.v.appendChild(text);
+      if (canAll || (f && f.meId !== null && f.meId !== undefined && r.writerId === f.meId)) {
+        var edit = el('button', { type: 'button', 'class': 'linkish', 'aria-label': 'Edit the remarks of status update #' + r.id }, 'Edit');
+        var holder = c.v;
+        edit.addEventListener('click', function () { remarksEditor(holder, r, f, edit); });
+        c.v.appendChild(edit);
+      }
+      tr.appendChild(c.td);
+      c = cell('By');
+      c.v.appendChild(el('span', {}, r.by || '–'));
+      if (r.askedBy && r.askedBy !== r.by) c.v.appendChild(el('span', { 'class': 'sub' }, 'asked by ' + r.askedBy));
+      tr.appendChild(c.td);
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-labelledby': 'slog-title' }); wrap.appendChild(t);
+    box.appendChild(wrap);
+    return box;
+  }
+  function remarksEditor(holder, r, f, editBtn) {
+    var keep = Array.prototype.slice.call(holder.childNodes);
+    holder.textContent = '';
+    var id = 'rm-' + r.id;
+    var form = el('form', { 'class': 'remarks-edit' });
+    form.appendChild(el('label', { 'for': id }, 'Remarks of status update #' + r.id));
+    var ta = el('textarea', { id: id, maxlength: '300', rows: '3' });
+    ta.value = r.remarks || '';
+    if (r.needs) ta.required = true;
+    form.appendChild(ta);
+    if (r.needs) form.appendChild(el('p', { 'class': 'help' }, 'Required for this update, so it cannot be left empty.'));
+    var acts = el('div', { 'class': 'actions' });
+    var save = el('button', { type: 'submit', 'class': 'btn primary' }, 'Save remarks');
+    var cancel = el('button', { type: 'button', 'class': 'btn' }, 'Cancel');
+    acts.appendChild(save); acts.appendChild(cancel); form.appendChild(acts);
+    var msg = el('p', { 'class': 'help', role: 'status' }); form.appendChild(msg);
+    holder.appendChild(form);
+    ta.focus();
+    cancel.addEventListener('click', function () { holder.textContent = ''; keep.forEach(function (n) { holder.appendChild(n); }); editBtn.focus(); });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      save.disabled = true; cancel.disabled = true; save.setAttribute('aria-busy', 'true'); save.textContent = 'Saving…';
+      call('editRemarks', { historyId: r.id, remarks: ta.value }).then(function () {
+        toast('Remarks of status update #' + r.id + ' saved and logged.');
+        var sec = holder.closest('section');
+        var again = historyLater(f);
+        if (sec) sec.replaceWith(again);
+        var h2 = $('#hist-title', again); if (h2) h2.focus();
+      }).catch(function (err) {
+        if (isAuthError(err)) { setToken(''); start(); return; }
+        save.disabled = false; cancel.disabled = false; save.removeAttribute('aria-busy'); save.textContent = 'Save remarks';
+        msg.textContent = niceError(err); msg.classList.add('error');
+      });
+    });
+  }
+
+  function historyBlock(h, f) {
     var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'hist-title' });
     sec.appendChild(el('h2', { id: 'hist-title' }, 'Change history'));
+    var both = h.statusLog && h.statusLog.length;
+    if (both) sec.appendChild(statusLogTable(h, f));
     if (!h.rows.length) {
       sec.appendChild(el('p', { 'class': 'help' }, 'No changes are logged for this request yet.'));
       return sec;
     }
+    if (both) sec.appendChild(el('h3', { 'class': 'sub-head' }, 'Every change'));
     var t = el('table', { 'class': 'ledger list' });
     t.appendChild(el('caption', { 'class': 'visually-hidden' }, 'Changes to this request, newest first'));
     var hr = el('tr');
@@ -4635,7 +4827,7 @@
       return phase('Evaluate someone else\'s request (two on the same one)', ev).then(function () {
         var st = [];
         for (var u2 = 1; u2 <= n; u2++) if (first(next(u2))) st.push({ runId: run.runId, user: u2, op: 'status', fundId: first(next(u2)) });
-        return phase('Move it to RELEASED FROM FED', st);
+        return phase('Ask an admin to send it back (a status change waits for approval)', st);
       }).then(function () {
         var ck = [];
         for (var u3 = 1; u3 <= n; u3++) if (second(u3)) ck.push({ runId: run.runId, user: u3, op: 'checklist', fundId: second(u3) });
