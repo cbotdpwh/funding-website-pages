@@ -1133,3 +1133,20 @@ form.fields.wide .notice { max-width: none; }
   body:has(.review-split.has-preview:not(.preview-closed)) .container { max-width: none; }
   .review-split.has-preview { grid-template-columns: minmax(46rem, 1fr) minmax(0, 1.3fr); }
 }
+
+/* D-143/D-144: status remarks, the confirm box on the request page, the status updates table */
+.field textarea, .remarks-edit textarea { border: var(--rule-hair) solid var(--ink-muted); border-radius: var(--radius-input); background: var(--surface); color: var(--ink); font-size: var(--text-md); padding: var(--space-xs) var(--space-sm); width: 100%; max-width: 65ch; min-height: 88px; resize: vertical; }
+.field textarea:hover, .remarks-edit textarea:hover { border-color: var(--dpwh-navy); }
+.field textarea:focus-visible, .remarks-edit textarea:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.fund-block .confirm { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; margin-top: var(--space-sm); padding: var(--space-sm) var(--space-md); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-input); max-width: 65ch; }
+.fund-block .confirm p { flex-basis: 100%; }
+.status-log { margin-bottom: var(--space-md); }
+.status-log h3 { font-size: var(--text-md); margin-bottom: var(--space-xs); }
+.status-log .ch-move { display: block; overflow-wrap: anywhere; }
+.status-log td .linkish { margin-left: var(--space-xs); }
+.remarks-edit { display: grid; gap: var(--space-xs); }
+.remarks-edit .actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.ledger.changes .ch-label + .ch-move + .ch-label { margin-top: var(--space-xs); }
+button:disabled[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
+.fund-block h3.sub-head { font-size: var(--text-md); margin-bottom: var(--space-xs); }
+.notice .help { color: var(--ink); }
