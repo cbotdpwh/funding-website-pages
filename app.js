@@ -548,7 +548,7 @@
       call('decideChange', r.changeId, decision).then(function (res) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
         var extra = res && res.notMoved && res.notMoved.length ? ' ' + res.notMoved.length + ' file(s) could not be moved in Drive; they are off the request all the same.' : '';
-        toast('Change #' + r.changeId + (decision === 'APPROVE' ? ' approved. Request #' + r.fundId + ' is updated.' : ' denied.') + ' Saved and logged.' + extra);
+        toast('Change #' + r.changeId + (decision === 'APPROVE' ? ' approved. Request #' + r.fundId + ' is updated.' : ' denied.') + ' Saved and logged.' + extra + uploaderNote(res));
         loadChanges(region, true);
       }).catch(function (e) {
         if (isAuthError(e)) { setToken(''); start(); return; }
@@ -2278,6 +2278,12 @@
     }, 1000);
     return function () { clearInterval(timer); };
   }
+  // D-147: after a status change the person who uploaded the request is emailed; say so, or say to tell them by hand.
+  function uploaderNote(res) {
+    if (!res || !res.uploaderEmail) return '';
+    return res.uploaderEmail === 'SENT' ? ' The person who uploaded the request was emailed.'
+      : ' The email to the person who uploaded the request could not be sent, so please tell them yourself.';
+  }
   var KIND_HELP = { forward: 'Optional: anything the next person should know.', back: 'Required: say what the evaluator must look at again.',
     close: 'Required: say why the request is closed. A closed request stays closed; a resubmission comes in as a new request.',
     reopen: 'Required: say why the request is reopened.' };
@@ -2378,7 +2384,7 @@
       btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = direct ? 'Saving…' : 'Sending…';
       call('evaluate', { fundId: f.id, fundSource: rule && src.value ? Number(src.value) : null, fundStatus: Number(st.value), remarks: rm.value.trim(), file: null }).then(function (res) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
-        toast(res && res.pending ? 'Sent for approval as change request #' + res.changeId + '. An admin approves or denies it.' : 'Status saved and logged.');
+        toast(res && res.pending ? 'Sent for approval as change request #' + res.changeId + '. An admin approves or denies it.' : 'Status saved and logged.' + uploaderNote(res));
         loadFund(region);
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
