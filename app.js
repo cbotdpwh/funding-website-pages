@@ -2662,7 +2662,14 @@
       layout();
       pages.forEach(function (p) { near.observe(p.slot); far.observe(p.slot); });
     });
-    return { el: box, ready: ready, layout: layout };
+    // D-153: brings a page (and a spot on it, 0 to 100 down) into view.
+    function goTo(n, top) {
+      var p = pages[Math.min(n, pages.length) - 1];
+      if (!p) return;
+      var down = st.turn ? 0 : Math.max(0, (top || 0) - 8) / 100 * p.slot.offsetHeight;
+      box.scrollTop = p.slot.offsetTop - (parseFloat(getComputedStyle(box).paddingTop) || 0) + down;
+    }
+    return { el: box, ready: ready, layout: layout, goTo: goTo };
   }
   // A picture keeps its <img> (and its alt text); turning it only moves it inside a box of the turned size.
   function imageView(src, label, st) {
@@ -2723,7 +2730,12 @@
       return a;
     }
     // ----- the tools: rotate, zoom, full screen -----
-    var view = null;
+    var view = null, jump = null, waiting = null;
+    // D-153: the review shows a page of the file beside what was read from it. Asked for while the file is still loading, it waits.
+    box._goTo = function (n, top) {
+      if (box.classList.contains('is-closed')) toggle.click();
+      if (jump) jump(n, top); else waiting = [n, top];
+    };
     var tools = el('div', { 'class': 'doc-tools', role: 'group', 'aria-label': 'Preview tools' });
     function toolBtn(name, text) {
       var b = el('button', { type: 'button', 'class': 'btn doc-tool', 'aria-label': text, title: text });
@@ -2830,6 +2842,8 @@
       body.appendChild(open);
       if (resize) resize.observe(v.el);
       return v.ready.then(function () {
+        jump = function (n, top) { if (v.goTo) v.goTo(n, top); };
+        if (waiting) { jump(waiting[0], waiting[1]); waiting = null; }
         status.textContent = 'The preview has loaded.';
         status.classList.add('visually-hidden');
       });
@@ -2865,6 +2879,12 @@
     function browserViewer(url, open) {
       view = null;
       body.textContent = '';
+      jump = function (n) {
+        var fr = $('.doc-frame', body);
+        if (!fr) return;
+        fr.setAttribute('data-settled', String(Date.now() + FRAME_SETTLE_MS));
+        fr.src = url + '#page=' + n + '&view=FitH';
+      };
       status.textContent = 'The preview has loaded.';
       status.classList.add('visually-hidden');
       // Phones such as Android cannot show a PDF inside a page: they get a button that opens it instead.
@@ -2960,86 +2980,233 @@
     if (t.scrollIntoView) t.scrollIntoView({ block: 'center', behavior: stillMotion() ? 'auto' : 'smooth' });
   }
 
+  // D-153: what was read, laid out in the order of the file: page by page, from the top of each page down.
+  // Items whose place is not known come last; with no places at all (typed by hand) it is one plain list.
+  function fileOrder(f, p, opSrc) {
+    var parts = [], seen = {};
+    // Items of one kind on one page stay together (kind + page); tables stand alone.
+    function put(kind, at, item, alone) {
+      var page = at && at.page ? at.page : 0, top = page ? at.top || 0 : 0, key = kind + ':' + page;
+      var g = alone ? null : seen[key];
+      if (!g) {
+        g = { kind: kind, page: page, top: top, n: parts.length, items: [] };
+        parts.push(g);
+        if (!alone) seen[key] = g;
+      }
+      g.top = Math.min(g.top, top);
+      g.items.push(item);
+    }
+    if (p.fromAi) (p.details || []).forEach(function (d) { put('facts', d, d); });
+    if (f.operational) OP_FIELDS.forEach(function (fd) {
+      var v = opSrc[fd.key];
+      put('bench', v === null || v === undefined ? null : (opSrc.places || {})[fd.key], fd);
+    });
+    (p.lines && p.lines.length ? p.lines : [null]).forEach(function (l) { put('lines', l, l); });
+    if (p.fromAi) (p.tables || []).forEach(function (t) { put('table', t, t, true); });
+    // Typed by hand: the lines come first, as before.
+    var rank = p.fromAi ? { facts: 0, bench: 1, lines: 2, table: 3 } : { lines: 0, bench: 1 };
+    parts.sort(function (a, b) {
+      return (a.page || Infinity) === (b.page || Infinity) ? a.top - b.top || rank[a.kind] - rank[b.kind] || a.n - b.n : (a.page || Infinity) - (b.page || Infinity);
+    });
+    return parts;
+  }
+
   function allotmentEditor(f, region, p, sec, back) {
     var wrap = el('div', { 'class': 'allot-editor' });
     var form = el('form', { novalidate: '' });
+    var aiSummary = null, preview = null, anyway = false;
+    var printed = p.fromAi && p.evaluatedTotal !== null && p.evaluatedTotal !== undefined ? Number(p.evaluatedTotal) : null;
+    // A total that does not match means at least one line is wrong, and nobody knows which: no line starts ticked.
+    var printedOff = printed !== null && Math.abs((p.lines || []).reduce(function (t, l) { return t + (Number(l.amount) || 0); }, 0) - printed) >= 0.005;
+
+    // ----- the ticks: one per line, benchmark, group of facts and table -----
+    function ticks() { return $all('.tick input', form); }
+    function openTicks() { return ticks().filter(function (b) { return !b.checked; }); }
+    function setTick(b, by) {
+      b.checked = !!by;
+      b.parentNode.setAttribute('data-by', by);
+      $('.tick-state', b.parentNode).textContent = by === 'ai' ? 'Ticked by the AI' : by === 'you' ? 'Checked by you' : 'Not checked yet';
+    }
+    function tick(item, name, by, page, top) {
+      var lab = el('label', { 'class': 'tick' }), b = el('input', { type: 'checkbox' });
+      lab.appendChild(b);
+      lab.appendChild(el('span', { 'class': 'visually-hidden tick-name' }, name + ': '));
+      lab.appendChild(el('span', { 'class': 'tick-state' }));
+      setTick(b, by);
+      if (page) { b.setAttribute('data-page', String(page)); b.setAttribute('data-top', String(top || 0)); }
+      b.addEventListener('change', function (e) { e.stopPropagation(); setTick(b, b.checked ? 'you' : ''); paintBar(); });
+      // Correcting a figure means the person looked at it.
+      item.addEventListener('input', function (e) { if (e.target !== b && lab.getAttribute('data-by') !== 'you') { setTick(b, 'you'); paintBar(); } });
+      return lab;
+    }
+
+    // ----- the bar that stays in view: how far the check is, the total, Save -----
+    var bar = el('div', { 'class': 'check-bar' });
+    var barText = el('div', { 'class': 'check-count' });
+    var done = el('p', { role: 'status' }), barSum = el('p', { 'class': 'num' });
+    if (p.fromAi) barText.appendChild(done);
+    barText.appendChild(barSum);
+    bar.appendChild(barText);
+    var barActs = el('div', { 'class': 'actions' });
+    var nextBtn = el('button', { type: 'button', 'class': 'btn' }, 'Next to check');
+    if (p.fromAi) barActs.appendChild(nextBtn);
+    var saveWord = p.pending ? 'Save the file and the details' : 'Save the allotment';
+    var save = el('button', { type: 'submit', 'class': 'btn primary' }, saveWord);
+    barActs.appendChild(save);
+    bar.appendChild(barActs);
+    var msg = el('p', { 'class': 'help', role: 'status' });
+    bar.appendChild(msg);
+    form.appendChild(bar);
+    var badNow = 0;
+    function paintBar(bad) {
+      if (bad !== undefined) badNow = bad;
+      if (anyway) { anyway = false; save.textContent = saveWord; msg.textContent = ''; msg.classList.remove('error'); }
+      var all = ticks().length, left = openTicks().length;
+      var t = left ? (all - left) + ' of ' + all + ' checked' : 'All ' + all + ' checked';
+      if (done.textContent !== t) done.textContent = t;
+      nextBtn.setAttribute('aria-disabled', String(!left));
+      barSum.textContent = 'Total ' + peso(sumNow) + (badNow ? ', ' + badNow + ' without an amount' : printed === null ? '' : Math.abs(sumNow - printed) < 0.005 ? ', matches the file' : ', the file says ' + peso(printed));
+    }
+    nextBtn.addEventListener('click', function () {
+      var all = ticks(), from = nextBtn._last ? all.indexOf(nextBtn._last) : -1;
+      var to = all.slice(from + 1).concat(all.slice(0, from + 1)).filter(function (b) { return !b.checked; })[0];
+      if (!to) return;
+      nextBtn._last = to;
+      var shut = to.closest('details'); if (shut) shut.open = true;
+      to.focus({ preventScroll: true });
+      (to.closest('.line-row, .field') || to.closest('.read-item') || to).scrollIntoView({ block: 'center', behavior: stillMotion() ? 'auto' : 'smooth' });
+      if (preview && to.getAttribute('data-page')) preview._goTo(Number(to.getAttribute('data-page')), Number(to.getAttribute('data-top')));
+    });
+
     if (p.fromAi) {
       var n = el('div', { 'class': 'notice warn ai-ready', tabindex: '-1', role: 'group', 'aria-labelledby': 'ai-ready-p' });
-      var tables = (p.tables || []).length;
-      n.appendChild(el('p', { id: 'ai-ready-p' }, 'The AI read ' + (p.pending ? 'the file you picked' : (p.document || 'the program of work').toLowerCase()) +
-        ' and found ' + p.lines.length + ' lines' + (tables ? ' and ' + tables + (tables === 1 ? ' table' : ' tables') : '') +
-        '. Check every line against the file before saving; nothing is saved yet.' + (p.pending ? ' The file is saved together with these details when you press Save.' : '')));
+      var lead = el('p', { id: 'ai-ready-p' });
+      n.appendChild(lead);
+      aiSummary = function () {
+        var all = ticks().length, left = openTicks().length;
+        lead.textContent = 'The AI ticked ' + (all - left) + ' of ' + all + ' items it is sure of. ' +
+          (left ? 'Check the other ' + left + ' against the file, then save.' : 'Look them over against the file, then save.') + ' Nothing is saved yet.';
+      };
       var file = p.pending ? null : programFile(f);
       if (file && file.link) { var a = el('a', { href: file.link, target: '_blank', rel: 'noopener' }, 'Open the file'); a.appendChild(el('span', { 'class': 'visually-hidden' }, ' (Google Drive, new tab)')); n.appendChild(a); }
-      var hw = p.lines.filter(function (l) { return l.handwritten; }).length, ck = p.lines.filter(function (l) { return l.check; }).length;
-      if (hw) n.appendChild(el('p', {}, hw + (hw === 1 ? ' line uses' : ' lines use') + ' handwritten evaluated figures.' + (ck ? ' ' + ck + (ck === 1 ? ' line is' : ' lines are') + ' marked "Check this line": compare those with the file first.' : '')));
-      else if (ck) n.appendChild(el('p', {}, ck + (ck === 1 ? ' line is' : ' lines are') + ' marked "Check this line": compare those with the file first.'));
-      if (p.notes) n.appendChild(el('p', {}, 'AI note: ' + p.notes));
+      if (p.notes) {
+        var more = el('details', { 'class': 'ai-notes' });
+        more.appendChild(el('summary', {}, 'What the AI noted'));
+        more.appendChild(el('p', {}, p.notes));
+        n.appendChild(more);
+      }
       wrap.appendChild(n);
     }
-    // D-114: the evaluated total is not typed. It is the sum of the lines below, saved with them.
-    form.appendChild(el('p', { 'class': 'help' }, 'The evaluated total is the sum of these lines. It is saved with them.'));
-    var printed = p.fromAi && p.evaluatedTotal !== null && p.evaluatedTotal !== undefined ? Number(p.evaluatedTotal) : null;
 
-    var head = el('div', { 'class': 'line-row line-head', 'aria-hidden': 'true' });
-    ['Work item', 'What the line says', 'Quantity', 'Unit', 'Amount', ''].forEach(function (h) { head.appendChild(el('span', {}, h)); });
-    form.appendChild(head);
-    var list = el('div', { 'class': 'line-list' });
-    form.appendChild(list);
+    // ----- the items, in the order of the file -----
+    var opSrc = (p.fromAi && p.operation ? p.operation : f.operation) || {};
+    var ai = p.fromAi && p.operation ? p.operation : null;
+    var parts = fileOrder(f, p, opSrc), paged = parts.some(function (g) { return g.page; });
+    var H = paged ? 'h4' : 'h3', lineLists = [], pageBox = null, pageNow = -1;
     var add = el('button', { type: 'button', 'class': 'btn' }, 'Add a line');
-    form.appendChild(el('div', { 'class': 'actions' })).appendChild(add);
-    var sum = el('p', { 'class': 'notice', role: 'status' });
-    form.appendChild(sum);
+    function linesBlock(g) {
+      var box = el('div', { 'class': 'read-item' });
+      box.appendChild(el(H, {}, 'Work items'));
+      var list = el('div', { 'class': 'line-list' });
+      var head = el('div', { 'class': 'line-row line-head', 'aria-hidden': 'true' });
+      ['Work item', 'What the line says', 'Quantity', 'Unit', 'Amount'].forEach(function (h) { head.appendChild(el('span', {}, h)); });
+      list.appendChild(head);
+      box.appendChild(list);
+      lineLists.push({ el: list, lines: g.items, box: box });
+      return box;
+    }
     // D-125: the dredging benchmarks of an operational fund, from this same file. All five are optional.
-    var opBox = null;
-    if (f.operational) {
-      var opSrc = (p.fromAi && p.operation ? p.operation : f.operation) || {};
-      opBox = el('fieldset', { 'class': 'bench-fields' });
+    function benchBlock(g) {
+      var opBox = el('fieldset', { 'class': 'bench-fields read-item' });
       opBox.appendChild(el('legend', {}, 'Dredging benchmarks'));
-      opBox.appendChild(el('p', { 'class': 'help' }, (p.fromAi ? 'Read from this same file. ' : '') +
-        'Copy them as written on the evaluated program of work. Leave a box empty when the file does not state it: all five are optional.'));
+      opBox.appendChild(el('p', { 'class': 'help' }, p.fromAi && paged && !g.page ? 'The AI did not find these, or not where they are. Leave a box empty when the file does not state it.'
+        : 'Copy them as written on the evaluated program of work. Leave a box empty when the file does not state it.'));
       var grid = el('div', { 'class': 'bench-grid' });
-      OP_FIELDS.forEach(function (fd) {
+      g.items.forEach(function (fd) {
         var id = 'op-' + fd.key, d = el('div', { 'class': 'field' });
         d.appendChild(el('label', { 'for': id }, fd.field));
         var i = el('input', { id: id, 'data-op': fd.key, inputmode: fd.mode, autocomplete: 'off', maxlength: '16' });
-        if (opSrc[fd.key] !== null && opSrc[fd.key] !== undefined) i.value = String(opSrc[fd.key]);
+        var none = opSrc[fd.key] === null || opSrc[fd.key] === undefined;
+        if (!none) i.value = String(opSrc[fd.key]);
         d.appendChild(i);
-        var ai = p.fromAi && p.operation ? p.operation : null;
         var unsure = ai && (ai.check || []).indexOf(fd.key) >= 0, byHand = ai && (ai.handwritten || []).indexOf(fd.key) >= 0;
-        if (unsure || byHand) {
+        if (ai && (unsure || byHand || none)) {
           if (unsure) d.classList.add('check');
           i.setAttribute('aria-describedby', id + '-note');
-          d.appendChild(el('p', { 'class': 'bench-note', id: id + '-note' }, unsure ? 'Check this figure: the AI was not sure' + (byHand ? ' (handwritten).' : '.') : 'Taken from handwriting.'));
+          d.appendChild(el('p', { 'class': 'bench-note', id: id + '-note' }, unsure ? 'Check this figure: the AI was not sure' + (byHand ? ' (handwritten).' : '.') : none ? 'The AI found no figure.' : 'Taken from handwriting.'));
         }
+        var at = (opSrc.places || {})[fd.key] || {};
+        if (ai) d.appendChild(tick(d, fd.label, unsure || none ? '' : 'ai', at.page, at.top));
         i.addEventListener('input', function () { i.removeAttribute('aria-invalid'); });
         grid.appendChild(d);
       });
       opBox.appendChild(grid);
-      form.appendChild(opBox);
       // The comparison list follows the figures as they are typed, like the lines.
-      opBox.addEventListener('input', function () { refresh(); });
+      opBox.addEventListener('input', function (e) { if (e.target.hasAttribute('data-op')) refresh(); });
+      return opBox;
     }
+    function factsBlock(g) {
+      var box = el('div', { 'class': 'read-item' });
+      box.appendChild(el(H, {}, 'Facts in the heading'));
+      box.appendChild(factsList(g.items));
+      var unsure = g.items.filter(function (d) { return d.check; });
+      if (unsure.length) box.appendChild(el('p', { 'class': 'line-note' }, 'Check: the AI was not sure of ' + unsure.map(function (d) { return d.label; }).join(', ') + '.'));
+      box.appendChild(tick(box, 'Facts in the heading', unsure.length ? '' : 'ai', g.page, g.top));
+      return box;
+    }
+    function tableBlock(g) {
+      var t = g.items[0], unsure = (t.check || []).length > 0;
+      var box = el('div', { 'class': 'read-item' });
+      box.appendChild(readTable(t, unsure));
+      box.appendChild(tick(box, t.title, unsure ? '' : 'ai', g.page, g.top));
+      return box;
+    }
+    parts.forEach(function (g) {
+      if (!pageBox || g.page !== pageNow) {
+        pageNow = g.page;
+        pageBox = el('section', { 'class': 'page-group' });
+        if (paged) {
+          var hd = el('div', { 'class': 'file-page-head' }), hid = 'read-page-' + g.page;
+          pageBox.setAttribute('aria-labelledby', hid);
+          hd.appendChild(el('h3', { id: hid }, g.page ? 'Page ' + g.page + ' of the file' : 'Not placed on a page'));
+          if (g.page) {
+            var go = el('button', { type: 'button', 'class': 'btn quiet page-go' }, 'Show page ' + g.page);
+            go.addEventListener('click', function () {
+              if (!preview) return;
+              preview._goTo(g.page, 0);
+              // On a phone the preview sits above the form, so the page moves up to it.
+              if (!window.matchMedia('(min-width: 64rem)').matches) preview.scrollIntoView({ block: 'start', behavior: stillMotion() ? 'auto' : 'smooth' });
+            });
+            hd.appendChild(go);
+          }
+          pageBox.appendChild(hd);
+        }
+        form.appendChild(pageBox);
+      }
+      pageBox.appendChild(g.kind === 'lines' ? linesBlock(g) : g.kind === 'bench' ? benchBlock(g) : g.kind === 'facts' ? factsBlock(g) : tableBlock(g));
+    });
+    lineLists[lineLists.length - 1].box.appendChild(el('div', { 'class': 'actions' })).appendChild(add);
+    function allRows() { return $all('.line-row:not(.line-head)', form); }
+
+    // D-114: the evaluated total is not typed. It is the sum of the lines, saved with them.
+    var sum = el('p', { 'class': 'notice', role: 'status' });
+    form.appendChild(sum);
+    if (p.fromAi && p.dupa && p.dupa.length) form.appendChild(dupaTable(p.dupa, 'What the AI read from the DUPA', 'It is saved with the lines. Check it against the file too.'));
     // On a change, what saving would do to the saved allotment, item by item.
     var cmp = p.update ? el('div', { 'class': 'allot-diff' }) : null;
     if (cmp) form.appendChild(cmp);
-    if (p.fromAi && ((p.tables || []).length || (p.details || []).length)) form.appendChild(readView(p, 'Everything else the AI read', 'The facts and tables of the file, as laid out on it. They are saved with the lines. Check them against the file too.'));
-    else if (p.fromAi && p.dupa && p.dupa.length) form.appendChild(dupaTable(p.dupa, 'What the AI read from the DUPA', 'It is saved with the lines. Check it against the file too.'));
-    var msg = el('p', { 'class': 'help', role: 'status' });
-    form.appendChild(msg);
     var acts = el('div', { 'class': 'actions' });
-    var saveWord = p.pending ? 'Save the file and the details' : 'Save the allotment';
-    var save = el('button', { type: 'submit', 'class': 'btn primary' }, saveWord);
     var cancel = el('button', { type: 'button', 'class': 'btn' }, 'Cancel');
-    acts.appendChild(save); acts.appendChild(cancel); form.appendChild(acts);
+    acts.appendChild(cancel); form.appendChild(acts);
     // D-126: the file the lines come from, beside them (the one the AI read, or the newest program of work).
     var shown = p.pending ? null : p.documentId ? (f.documents || []).filter(function (d) { return d.id === p.documentId; })[0] || { id: p.documentId, link: '' } : programFile(f);
-    wrap.appendChild(withPreview(form, p.pending ? docPreview({ file: p.pending.picked }, 'The file you picked, not saved yet')
-      : shown ? docPreview({ documentId: shown.id, link: shown.link }, 'Program of work file #' + shown.id) : null));
+    preview = p.pending ? docPreview({ file: p.pending.picked }, 'The file you picked, not saved yet')
+      : shown ? docPreview({ documentId: shown.id, link: shown.link }, 'Program of work file #' + shown.id) : null;
+    wrap.appendChild(withPreview(form, preview));
 
     var count = 0, sumNow = 0;
     function money(v) { var t = String(v || '').replace(/[₱,\s]/g, ''); return /^-?\d{1,12}(\.\d{1,2})?$/.test(t) ? Number(t) : null; }
-    function addLine(l) {
+    function addLine(l, into) {
       count++;
       var row = el('div', { 'class': 'line-row' });
       // The unit cost read by the AI travels with its line, so the details JSON keeps it.
@@ -3056,27 +3223,39 @@
       }
       var rm = el('button', { type: 'button', 'class': 'btn quiet', 'aria-label': 'Remove line ' + count }, 'Remove');
       [sel, input('description', 'what the line says', l && l.description), input('quantity', 'quantity', l && l.quantity, 'decimal'),
-        input('unit', 'unit', l && l.unit), input('amount', 'amount in pesos', l && l.amount, 'decimal'), rm].forEach(function (x) {
+        input('unit', 'unit', l && l.unit), input('amount', 'amount in pesos', l && l.amount, 'decimal')].forEach(function (x) {
         var cellEl = el('div', { 'class': 'line-cell' }); cellEl.appendChild(x); row.appendChild(cellEl);
       });
       rm.addEventListener('click', function () {
         var next = row.nextElementSibling || row.previousElementSibling;
-        list.removeChild(row); refresh();
+        if (next && next.classList.contains('line-head')) next = null;
+        row.parentNode.removeChild(row); refresh();
         var focusTo = next ? $('select', next) : add; focusTo.focus();
       });
-      if (l && l.check) {
-        row.classList.add('check');
-        $all('select, input', row).forEach(function (x) { x.setAttribute('aria-describedby', 'line-note-' + count); });
-        row.appendChild(el('p', { 'class': 'line-note', id: 'line-note-' + count }, 'Check this line: the AI was not sure of a figure' + (l.handwritten ? ' (handwritten)' : '') + '.'));
+      var foot = el('div', { 'class': 'line-foot' });
+      var why = !l || !p.fromAi ? '' : l.check ? 'Check this line: the AI was not sure of a figure' + (l.handwritten ? ' (handwritten).' : '.')
+        : !l.itemId ? 'Check this line: pick its work item.'
+        : l.amount === null || l.amount === undefined ? 'Check this line: the AI found no amount.'
+        : l.off ? 'Check this line: the quantity times the unit cost does not give this amount.'
+        : printedOff ? 'The lines do not add up to the total on the file, so check this one too.' : '';
+      var note = why || (l && l.handwritten ? 'Taken from handwriting.' : '');
+      // A line the person adds by hand is their own, so it starts as checked by them.
+      if (p.fromAi) foot.appendChild(tick(row, 'Line ' + count, l ? (why ? '' : 'ai') : 'you', l && l.page, l && l.top));
+      if (note) {
+        if (why) row.classList.add('check');
+        $all('select, input[data-k]', row).forEach(function (x) { x.setAttribute('aria-describedby', 'line-note-' + count); });
+        foot.appendChild(el('p', { 'class': 'line-note', id: 'line-note-' + count }, note));
       }
+      foot.appendChild(rm);
+      row.appendChild(foot);
       row.addEventListener('input', refresh);
-      list.appendChild(row);
+      into.appendChild(row);
       return row;
     }
     function readOp() {
-      if (!opBox) return null;
+      if (!f.operational) return null;
       var o = {};
-      OP_FIELDS.forEach(function (fd) { o[fd.key] = $('[data-op="' + fd.key + '"]', opBox).value.trim(); });
+      OP_FIELDS.forEach(function (fd) { o[fd.key] = $('[data-op="' + fd.key + '"]', form).value.trim(); });
       return o;
     }
     // A benchmark as a number, null when blank, NaN when it is not a number of 0 or more with at most 2 decimals.
@@ -3086,7 +3265,7 @@
       return /^\d{1,10}(\.\d{1,2})?$/.test(t) && Number(t) <= 1e9 ? Number(t) : NaN;
     }
     function read() {
-      return $all('.line-row', list).map(function (r) {
+      return allRows().map(function (r) {
         var v = function (k) { return $('[data-k="' + k + '"]', r).value.trim(); };
         return { itemId: v('item') ? Number(v('item')) : null, description: v('description'), quantity: v('quantity'), unit: v('unit'), amount: v('amount'),
           unitCost: r.getAttribute('data-unit-cost') };
@@ -3094,18 +3273,21 @@
     }
     function refresh() {
       // Line numbers follow the screen order, so labels match the error messages after a Remove.
-      $all('.line-row', list).forEach(function (r, i) {
+      allRows().forEach(function (r, i) {
         var n = i + 1;
         $('select', r).setAttribute('aria-label', 'Line ' + n + ' work item');
         [['description', 'what the line says'], ['quantity', 'quantity'], ['unit', 'unit'], ['amount', 'amount in pesos']].forEach(function (k) {
           $('[data-k="' + k[0] + '"]', r).setAttribute('aria-label', 'Line ' + n + ' ' + k[1]);
         });
-        $('button', r).setAttribute('aria-label', 'Remove line ' + n);
+        $('.line-foot > button', r).setAttribute('aria-label', 'Remove line ' + n);
+        var tk = $('.tick', r);
+        if (tk) $('.tick-name', tk).textContent = 'Line ' + n + ': ';
       });
       var lines = read(), s = 0, bad = 0;
       lines.forEach(function (l) { var m = money(l.amount); if (m === null) bad++; else s += m; });
       s = Math.round(s * 100) / 100;
       sumNow = s;
+      paintBar(bad);
       // D-115: always a warning: the person checks the total against the file before saving.
       sum.className = 'notice warn';
       if (!lines.length) { sum.textContent = 'No lines yet. Add the work items of the program of work.'; return; }
@@ -3133,7 +3315,7 @@
         if (parts.length) items.push(['Changed', names[g.itemId], parts.join(', ')]);
       });
       f.allotment.rows.forEach(function (r) { if (!seen[r.itemId]) items.push(['INACTIVE', r.item, 'was ' + peso(r.amount) + '; the line stays in the sheet, marked INACTIVE']); });
-      if (opBox) {
+      if (f.operational) {
         var was = f.operation || {}, now = readOp();
         OP_FIELDS.forEach(function (fd) {
           var a = was[fd.key] === undefined ? null : was[fd.key], b = opNum(now[fd.key]);
@@ -3156,8 +3338,8 @@
       });
       cmp.appendChild(ul);
     }
-    (p.lines && p.lines.length ? p.lines : [null]).forEach(function (l) { addLine(l); });
-    add.addEventListener('click', function () { var r = addLine(null); refresh(); $('select', r).focus(); });
+    lineLists.forEach(function (g) { g.lines.forEach(function (l) { addLine(l, g.el); }); });
+    add.addEventListener('click', function () { var r = addLine(null, lineLists[lineLists.length - 1].el); refresh(); $('select', r).focus(); });
     cancel.addEventListener('click', function () {
       if (p.pending) { loadFund(region); return; } // nothing was saved: the page goes back as it was
       var start = back ? back() : allotmentStart(f, region, sec);
@@ -3165,23 +3347,25 @@
       var first = $('button', start); if (first) first.focus();
     });
     refresh();
+    if (aiSummary) aiSummary();
 
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       msg.textContent = ''; msg.classList.remove('error');
+      var goAhead = anyway;
       var lines = read();
       var problem = null;
       lines.forEach(function (l, i) {
         if (problem) return;
-        var r = $all('.line-row', list)[i];
+        var r = allRows()[i];
         if (!l.itemId) problem = [$('select', r), 'Line ' + (i + 1) + ' needs a work item.'];
         else if (money(l.amount) === null) problem = [$('[data-k="amount"]', r), 'Line ' + (i + 1) + ' needs an amount in pesos.'];
       });
       if (!problem && !lines.length) problem = [add, 'Add at least one line.'];
       if (!problem && sumNow < 0) problem = [add, 'The lines add up to less than zero. Check the deduction lines.'];
-      if (!problem && opBox) {
+      if (!problem && f.operational) {
         OP_FIELDS.some(function (fd) {
-          var i = $('[data-op="' + fd.key + '"]', opBox), n = opNum(i.value);
+          var i = $('[data-op="' + fd.key + '"]', form), n = opNum(i.value);
           if (n !== n) problem = [i, fd.label + ' must be a number of 0 or more (at most 2 decimals), or left empty.'];
           else if (n !== null && fd.whole && n !== Math.floor(n)) problem = [i, fd.label + ' must be a whole number of days.'];
           if (problem) i.setAttribute('aria-invalid', 'true');
@@ -3189,6 +3373,15 @@
         });
       }
       if (problem) { msg.textContent = problem[1]; msg.classList.add('error'); problem[0].focus(); return; }
+      // D-153: a line nobody ticked is a reminder, not a lock: a second press saves anyway.
+      var left = openTicks();
+      if (left.length && !goAhead) {
+        msg.textContent = left.length + ' not checked yet: ' + left.slice(0, 3).map(function (b) { return $('.tick-name', b.parentNode).textContent.replace(/: $/, ''); }).join(', ') +
+          (left.length > 3 ? ' and ' + (left.length - 3) + ' more' : '') + '. Check them against the file, or press "Save anyway".';
+        msg.classList.add('error');
+        anyway = true; save.textContent = 'Save anyway';
+        return;
+      }
       save.disabled = true; save.setAttribute('aria-busy', 'true'); save.textContent = 'Saving…';
       // D-141: a picked file is saved first (it ticks its checklist item), then the details that point at it.
       var fileFirst = p.pending && !p.saved ? p.pending.save().then(function (r) {
@@ -3546,47 +3739,53 @@
   }
 
   // D-141: what the AI read besides the lines: the labelled facts of the heading and every table, laid out as in the file.
+  function factsList(details) {
+    var dl = el('dl', { 'class': 'read-facts' });
+    details.forEach(function (d) {
+      var w = el('div');
+      w.appendChild(el('dt', {}, d.label));
+      w.appendChild(el('dd', {}, d.value));
+      dl.appendChild(w);
+    });
+    return dl;
+  }
+  function readTable(t, open) {
+    var d = el('details', { 'class': 'read-table' });
+    d.open = open;
+    var flagged = (t.check || []).length;
+    d.appendChild(el('summary', {}, t.title + ' (' + fmt(t.rows.length) + (t.rows.length === 1 ? ' row' : ' rows') + (flagged ? ', ' + fmt(flagged) + ' to check' : '') + ')'));
+    var tab = el('table', { 'class': 'ledger list read-t' });
+    tab.appendChild(el('caption', { 'class': 'visually-hidden' }, t.title));
+    var hr = el('tr');
+    t.columns.forEach(function (c) { hr.appendChild(el('th', { scope: 'col' }, c || ' ')); });
+    var th = el('thead'); th.appendChild(hr); tab.appendChild(th);
+    var tb = el('tbody');
+    t.rows.forEach(function (r, i) {
+      var tr = el('tr');
+      var unsure = (t.check || []).indexOf(i) >= 0;
+      if (unsure) tr.classList.add('check');
+      r.forEach(function (v, j) {
+        var td = el('td', {}, v || '');
+        if (j === 0 && unsure) td.appendChild(el('span', { 'class': 'chip wait' }, 'Check'));
+        tr.appendChild(td);
+      });
+      tb.appendChild(tr);
+    });
+    tab.appendChild(tb);
+    var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t.title + ', table, scrolls sideways' });
+    wrap.appendChild(tab);
+    d.appendChild(wrap);
+    return d;
+  }
   function readView(read, title, note) {
     var box = el('div', { 'class': 'read-view' });
     if (title) box.appendChild(el('h3', {}, title));
     if (note) box.appendChild(el('p', { 'class': 'help' }, note));
     if (read.details && read.details.length) {
-      var dl = el('dl', { 'class': 'read-facts' });
-      read.details.forEach(function (d) {
-        var w = el('div');
-        w.appendChild(el('dt', {}, d.label));
-        w.appendChild(el('dd', {}, d.value));
-        dl.appendChild(w);
-      });
-      box.appendChild(dl);
+      box.appendChild(factsList(read.details));
     }
     (read.tables || []).forEach(function (t, n) {
-      var d = el('details', { 'class': 'read-table' });
-      if (n === 0) d.open = true;
-      var flagged = (t.check || []).length;
-      d.appendChild(el('summary', {}, t.title + ' (' + fmt(t.rows.length) + (t.rows.length === 1 ? ' row' : ' rows') + (flagged ? ', ' + fmt(flagged) + ' to check' : '') + ')'));
-      var tab = el('table', { 'class': 'ledger list read-t' });
-      tab.appendChild(el('caption', { 'class': 'visually-hidden' }, t.title));
-      var hr = el('tr');
-      t.columns.forEach(function (c) { hr.appendChild(el('th', { scope: 'col' }, c || ' ')); });
-      var th = el('thead'); th.appendChild(hr); tab.appendChild(th);
-      var tb = el('tbody');
-      t.rows.forEach(function (r, i) {
-        var tr = el('tr');
-        var unsure = (t.check || []).indexOf(i) >= 0;
-        if (unsure) tr.classList.add('check');
-        r.forEach(function (v, j) {
-          var td = el('td', {}, v || '');
-          if (j === 0 && unsure) td.appendChild(el('span', { 'class': 'chip wait' }, 'Check'));
-          tr.appendChild(td);
-        });
-        tb.appendChild(tr);
-      });
-      tab.appendChild(tb);
-      var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t.title + ', table, scrolls sideways' });
-      wrap.appendChild(tab);
-      d.appendChild(wrap);
-      box.appendChild(d);
+      box.appendChild(readTable(t, n === 0));
     });
     if (read.leftOut) box.appendChild(el('p', { 'class': 'notice warn' }, fmt(read.leftOut) + (read.leftOut === 1 ? ' more table did' : ' more tables did') + ' not fit in the sheet cell. ' + (read.leftOut === 1 ? 'It is' : 'They are') + ' only in the file.'));
     return box;

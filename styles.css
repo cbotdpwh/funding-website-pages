@@ -886,6 +886,8 @@ ul.doc-rows .row-no { display: none; }
 
 /* request page: allotment review editor (slice 3 PR 3) */
 .allot-editor { display: grid; gap: var(--space-sm); }
+/* minmax(0, 1fr): a wide table the AI read scrolls in its own box; it must never stretch the form under the file preview (D-152). */
+.allot-editor form, .read-view { grid-template-columns: minmax(0, 1fr); }
 .allot-editor form { display: grid; gap: var(--space-sm); }
 .allot-editor .field { max-width: 20rem; }
 .line-list { display: grid; gap: var(--space-xs); }
@@ -956,7 +958,8 @@ html.doc-full-open { overflow: hidden; }
   .review-split.has-preview > :not(.doc-side) { grid-column: 1; grid-row: 1; }
   .review-split.has-preview.preview-closed { grid-template-columns: minmax(0, 1fr); }
   .review-split.preview-closed > .doc-side, .review-split.preview-closed > :not(.doc-side) { grid-column: 1; grid-row: auto; position: static; }
-  .doc-frame, .doc-view { height: calc(100vh - 13rem); min-height: 26rem; }
+  /* The panel stops above the floating menu, so the menu never covers the page being compared (D-152). */
+  .doc-frame, .doc-view { height: calc(100vh - 19rem); min-height: 22rem; }
 }
 /* D-125: dredging benchmarks of an operational fund */
 .bench { display: grid; gap: var(--space-2xs); margin-top: var(--space-md); }
@@ -979,7 +982,7 @@ html.doc-full-open { overflow: hidden; }
 /* The lines lay out as a table once their own column is wide enough (D-126: beside the file preview it is narrower than the screen). */
 .allot-editor form { container: lines / inline-size; }
 @container lines (min-width: 44rem) {
-  .line-row { grid-template-columns: minmax(8rem, 1.3fr) minmax(8rem, 2fr) 6rem 5rem 9rem 5rem; border: 0; padding: 0; background: transparent; align-items: center; }
+  .line-row { grid-template-columns: minmax(9rem, 1.3fr) minmax(9rem, 1.6fr) 6rem 4.5rem 9rem; border: 0; padding: 0; background: transparent; align-items: center; }
   .line-row .line-cell:first-child, .line-row .line-cell:nth-child(2) { grid-column: auto; }
   .line-head { display: grid; font-size: var(--text-sm); color: var(--ink-muted); font-weight: 600; }
   .line-head span:nth-child(3), .line-head span:nth-child(5) { text-align: right; }
@@ -1150,3 +1153,25 @@ form.fields.wide .notice { max-width: none; }
 button:disabled[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 .fund-block h3.sub-head { font-size: var(--text-md); margin-bottom: var(--space-xs); }
 .notice .help { color: var(--ink); }
+
+/* D-153: checking a reading against the file, in the order of the file. The bar with the count, the total and Save stays in view. */
+.check-bar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2xs) var(--space-sm); padding: var(--space-xs) 0; background: var(--canvas); border-bottom: var(--rule-hair) solid var(--border); }
+.check-count p { font-size: var(--text-sm); max-width: none; }
+.check-count p:first-child { font-size: var(--text-md); font-weight: 600; }
+.check-bar .actions { margin: 0; }
+.check-bar > .help { flex-basis: 100%; margin: 0; }
+.check-bar > .help:empty { display: none; }
+.check-bar [aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
+.allot-editor form :is(input, select, summary, .btn) { scroll-margin-top: var(--space-2xl); }
+.page-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-md); padding-bottom: var(--space-md); }
+.file-page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs); border-bottom: var(--rule-hair) solid var(--border); }
+.read-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); min-width: 0; }
+.read-item h4, .read-item > h3 { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--dpwh-navy-deep); }
+.line-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-sm); }
+.line-foot > .btn { margin-left: auto; }
+.tick { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 44px; font-size: var(--text-sm); cursor: pointer; justify-self: start; }
+.line-row .tick input, .bench-grid .tick input, .tick input { width: 20px; height: 20px; min-height: 0; flex: none; margin: 0; accent-color: var(--dpwh-navy); }
+.tick[data-by="you"] .tick-state { font-weight: 600; }
+.tick[data-by="ai"] .tick-state { color: var(--ink-muted); }
+.line-row.check .tick[data-by="ai"] .tick-state { color: var(--ink); }
+.ai-notes summary { cursor: pointer; min-height: 44px; align-content: center; }
