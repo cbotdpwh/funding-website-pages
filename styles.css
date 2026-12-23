@@ -564,7 +564,7 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
 
 @media print {
   body { background: var(--surface); }
-  .dock, .account, .btn, .actions, .tabs, .parts, .skeleton, .toolbar, .pager .actions, .toasts { display: none !important; }
+  .dock, .account, .btn, .actions, .tabs, .parts, .short-forms:not([open]), .skeleton, .toolbar, .pager .actions, .toasts { display: none !important; }
   .frame-top { color: var(--ink); border-bottom: 2px solid var(--ink); }
   .window { margin: 0; border-radius: 0; min-height: 0; }
   .tile.tone-dark { background: var(--surface); color: var(--ink); border: 1px solid var(--ink); --art-fill: var(--surface); --art-line: var(--ink); }
@@ -890,6 +890,14 @@ th.num .sorter { flex-direction: row-reverse; }
 .parts ul { display: flex; flex-wrap: wrap; gap: 0 var(--space-md); margin: 0; padding: 0; list-style: none; }
 .parts a { display: inline-flex; align-items: center; min-height: 44px; color: var(--dpwh-navy); font-size: var(--text-sm); font-weight: 500; }
 .parts a:hover { text-decoration-thickness: 2px; }
+.parts + .short-forms { margin-top: calc(-1 * var(--space-lg)); }
+/* D-161: the key to the short forms on this page */
+.short-forms { margin-bottom: var(--space-md); }
+.short-forms summary { width: fit-content; padding-block: var(--space-sm); border-radius: var(--radius-input); color: var(--dpwh-navy); font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
+.short-forms summary:hover { text-decoration: underline; text-underline-offset: 0.16em; }
+.short-forms dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); gap: var(--space-2xs) var(--space-lg); margin: 0; padding: var(--space-sm) var(--space-md); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-panel); font-size: var(--text-sm); }
+.short-forms dl > div { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); gap: var(--space-xs); }
+.short-forms dt { font-weight: 600; } .short-forms dd { margin: 0; color: var(--ink-muted); }
 .fund-block > h2:focus { outline: none; }
 .fund-block > h2:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .fund-block { display: grid; gap: var(--space-sm); margin-bottom: var(--space-xl); }
