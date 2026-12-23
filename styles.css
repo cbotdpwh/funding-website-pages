@@ -1,5 +1,5 @@
 /* Hallmark · shape: app screen · system: locked, DESIGN.md (DPWH v1.0 + amendments D-064, D-069) for palette, type, shape
- * frame: charcoal outer frame, the app sits in a rounded white window (D-069) · nav: floating pill dock at the bottom; the current page's cream pill slides between pages
+ * frame: charcoal outer frame, the app sits in a rounded white window (D-069) · nav: floating pill dock at the bottom, a full-width bar on phones (D-162); the current page's cream pill slides between pages
  * signature: numbered dashboard cards (dark and cream) with isometric line art drawn in, one orange accent · states: loading, empty, error, full, signed out, not allowed
  * axes: light/grotesk-sans/cool · posture: calm · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P2 H2 E2 S2 R2 V2 · weakest: S, the dashboard shows zeros until requests are logged in slice 3 */
@@ -60,7 +60,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body { overflow-x: clip; }
 html { scrollbar-color: var(--ink-muted) var(--frame); scroll-padding-top: var(--space-3xl); scroll-padding-bottom: calc(var(--space-3xl) + var(--space-xl)); }
-body { margin: 0; background: var(--frame); color: var(--on-frame); font-family: var(--font-body); font-size: var(--text-md); line-height: 1.5; -webkit-font-smoothing: antialiased; caret-color: var(--dpwh-navy); }
+body { margin: 0; padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); background: var(--frame); color: var(--on-frame); font-family: var(--font-body); font-size: var(--text-md); line-height: 1.5; -webkit-font-smoothing: antialiased; caret-color: var(--dpwh-navy); }
 ::selection { background: var(--dpwh-blue-soft); color: var(--ink); }
 :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 0.16em; }
@@ -98,12 +98,14 @@ button, input, select, textarea { font: inherit; }
 
 /* ---- floating menu: a dark pill at the bottom; the cream pill slides to the page you open ---- */
 .dock { position: fixed; z-index: 15; left: 50%; bottom: max(var(--space-md), env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: calc(100vw - 2 * var(--space-sm)); padding: var(--space-2xs); border-radius: 999px; background: var(--frame-2); box-shadow: 0 0 0 1px var(--frame-line), var(--shadow-dock); view-transition-name: dock; }
-.dock .nav { display: flex; gap: var(--space-3xs); margin: 0; padding: 0; list-style: none; }
-.dock .nav a { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 44px; padding-inline: var(--space-md); border-radius: 999px; white-space: nowrap; text-decoration: none; color: var(--on-frame-muted); font-size: var(--text-sm); font-weight: 500; transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
-.dock .nav a .icon { width: 18px; height: 18px; }
-.dock .nav a:hover { color: var(--on-frame); background: var(--frame-hover); }
-.dock .nav a[aria-current="page"] { color: var(--cream-ink); font-weight: 600; background: var(--cream); box-shadow: inset 0 -2px 0 var(--accent); view-transition-name: dock-current; }
-/* D-155: an admin's seven doors on a tablet held upright, and on the smallest phones */
+.dock .nav, .dock .more-list { display: flex; gap: var(--space-3xs); margin: 0; padding: 0; list-style: none; }
+.dock .nav :is(a, button) { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 44px; padding-inline: var(--space-md); border-radius: 999px; white-space: nowrap; text-decoration: none; color: var(--on-frame-muted); font-size: var(--text-sm); font-weight: 500; transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
+.dock .nav .icon { width: 18px; height: 18px; }
+.dock .nav :is(a, button):hover { color: var(--on-frame); background: var(--frame-hover); }
+.dock .nav :is(a, button)[aria-current] { color: var(--cream-ink); font-weight: 600; background: var(--cream); box-shadow: inset 0 -2px 0 var(--accent); view-transition-name: dock-current; }
+.dock .nav button { border: 0; background: none; cursor: pointer; }
+@media (min-width: 48rem) { .dock .more, .dock .more-list { display: contents; } .dock .nav .more-btn { display: none; } } /* "More" is for phones (D-162); here the admin pages stand in the row */
+/* D-155: an admin's seven doors on a tablet held upright */
 @media (min-width: 48rem) and (max-width: 57.99rem) { .dock .nav a { padding-inline: var(--space-sm); gap: var(--space-2xs); } }
 .chip { display: inline-flex; align-items: center; min-height: 24px; padding-inline: var(--space-sm); border-radius: var(--radius-chip); font-size: var(--text-xs); font-weight: 500; background: var(--surface-alt); color: var(--ink); border: var(--rule-hair) solid var(--border); }
 .chip.ok { background: var(--pastel-mint); color: var(--ok-ink); border-color: var(--pastel-mint-line); }
@@ -544,10 +546,22 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
   .account { margin-left: 0; width: 100%; }
   .window { margin-inline: var(--space-xs); border-radius: 20px; }
   main { padding-block: var(--space-xl) 112px; }
-  .dock { bottom: max(var(--space-sm), env(safe-area-inset-bottom)); }
-  .dock .nav a { flex-direction: column; justify-content: center; gap: var(--space-3xs); min-height: 52px; min-width: 48px; padding-inline: var(--space-3xs); font-size: var(--text-xs); }
-  .dock .nav a .icon { width: 20px; height: 20px; }
-  .toasts { bottom: 84px; }
+  /* D-162: on phones the menu is a bar across the whole bottom edge, so every place keeps its word. Each place is as wide as
+   * its own word plus an equal share of the space left over; env() keeps the words above an iPhone's home line. */
+  .dock { left: 0; right: 0; bottom: 0; transform: none; max-width: none; border-radius: 0; padding: var(--space-2xs) max(var(--space-xs), env(safe-area-inset-right)) calc(var(--space-2xs) + env(safe-area-inset-bottom)) max(var(--space-xs), env(safe-area-inset-left)); }
+  .dock .nav { justify-content: center; }
+  .dock .nav > li { flex: 1 1 auto; max-width: 8rem; }
+  .dock .nav > li > :is(a, button) { display: flex; flex-direction: column; justify-content: center; gap: var(--space-3xs); width: 100%; min-height: 52px; padding-inline: var(--space-3xs); border-radius: var(--radius-panel); font-size: var(--text-xs); }
+  .dock .nav > li > :is(a, button) .icon { width: 20px; height: 20px; }
+  /* the admin pages open as a small list above "More" */
+  .dock .more, .dock .more-btn { position: relative; }
+  .dock .more-btn { z-index: 1; } /* above the shadow of its list */
+  .dock .more-list { display: none; position: absolute; right: 0; bottom: calc(100% + var(--space-sm)); min-width: 11rem; padding: var(--space-2xs); border-radius: var(--radius-card); background: var(--frame-2); box-shadow: 0 0 0 1px var(--frame-line), var(--shadow-dock); }
+  .dock .more-btn[aria-expanded="true"] + .more-list { display: grid; }
+  .dock .more-btn[aria-expanded="true"]:not([aria-current]) { color: var(--on-frame); background: var(--frame-hover); }
+  .dock .more-list a { display: flex; gap: var(--space-sm); min-height: 48px; border-radius: var(--radius-panel); }
+  .dock .more-list a[aria-current] { view-transition-name: none; } /* the pill that slides is the one on "More" */
+  .toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
   .ledger thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .ledger:not(.compact), .ledger:not(.compact) tbody, .ledger:not(.compact) tr, .ledger:not(.compact) td { display: block; width: 100%; }
   .ledger:not(.compact) caption { display: block; }
@@ -1167,16 +1181,6 @@ form.fields.wide .notice { max-width: none; }
 .line-row.check { border-color: var(--pastel-peach-line); background: var(--tint-peach); border-radius: var(--radius-panel); }
 .line-row .line-note { grid-column: 1 / -1; margin: 0; font-size: var(--text-sm); color: var(--wait-ink); }
 @container lines (min-width: 44rem) { .line-row.check { box-shadow: 0 0 0 var(--space-2xs) var(--tint-peach), 0 0 0 calc(var(--space-2xs) + 1px) var(--pastel-peach-line); border-radius: var(--radius-input); } }
-@media (max-width: 30rem) {
-  /* admins have seven places (D-095): on narrow phones only the current one keeps its
-   * word under the icon, so all seven fit; the words stay for screen readers */
-  .dock .nav:has(> li[data-admin-only]:not([hidden])) a:not([aria-current="page"]) span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .dock .nav:has(> li[data-admin-only]:not([hidden])) a:not([aria-current="page"]) { min-width: 44px; }
-}
-/* D-155: seven icons and one word on small phones (375 and 320 px) */
-@media (max-width: 26rem) { .dock .nav:has(> li[data-admin-only]:not([hidden])) a:not([aria-current="page"]) { min-width: 40px; } }
-@media (max-width: 23rem) { .dock .nav:has(> li[data-admin-only]:not([hidden])) a:not([aria-current="page"]) { min-width: 36px; } }
-@media (min-width: 23.01rem) and (max-width: 47.99rem) { .dock .nav a[aria-current="page"] { padding-inline: var(--space-xs); } } /* the word stays clear of the pill's round ends */
 /* The whole front page fits on one screen on a computer (Chaste, 2026-12-13, D-099):
  * the window is exactly the screen's height, the two rows of tiles share what is
  * left, and the drawings and spacing shrink with the screen's height. */
