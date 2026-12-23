@@ -31,7 +31,7 @@
       search: (q.get('q') || '').slice(0, 80),
       status: /^\d{1,3}$/.test(q.get('st') || '') ? q.get('st') : '',
       purpose: /^\d{1,3}$/.test(q.get('pu') || '') ? q.get('pu') : '',
-      sort: ['id', 'received', 'total', 'status', 'missing', 'purpose'].indexOf(q.get('sort')) >= 0 ? q.get('sort') : 'id',
+      sort: ['id', 'received', 'total', 'status', 'missing', 'purpose', 'waiting'].indexOf(q.get('sort')) >= 0 ? q.get('sort') : 'id',
       dir: q.get('dir') === 'asc' ? 'asc' : 'desc',
       page: /^\d{1,5}$/.test(q.get('pg') || '') ? Number(q.get('pg')) : 1
     },
@@ -1528,6 +1528,12 @@
     return 'wait';
   }
 
+  // D-154: how long a request has stood at its status. Approved and closed requests wait for nobody, so nothing is said.
+  function stageDays(n) {
+    if (n === null || n === undefined) return '';
+    return n === 0 ? 'In this stage since today' : fmt(n) + (n === 1 ? ' day' : ' days') + ' in this stage';
+  }
+
   function renderRequests() {
     var body = $('#requests-body');
     var s = state.session;
@@ -1557,7 +1563,7 @@
     var status = field('r-status', 'Status', el('select', { id: 'r-status', name: 'st' }));
     var purpose = field('r-purpose', 'Purpose', el('select', { id: 'r-purpose', name: 'pu' }));
     [status, purpose].forEach(function (sel) { sel.appendChild(el('option', { value: '' }, 'All')); });
-    var SORTS = [['id:desc', 'Newest first'], ['id:asc', 'Oldest first'], ['total:desc', 'Largest amount'], ['total:asc', 'Smallest amount'], ['missing:desc', 'Most missing documents'], ['received:desc', 'Latest received']];
+    var SORTS = [['id:desc', 'Newest first'], ['id:asc', 'Oldest first'], ['waiting:desc', 'Longest waiting'], ['total:desc', 'Largest amount'], ['total:asc', 'Smallest amount'], ['missing:desc', 'Most missing documents'], ['received:desc', 'Latest received']];
     var sortSel = field('r-sort', 'Sort', el('select', { id: 'r-sort', name: 'sort' }));
     var nowSort = BOOT.list.sort + ':' + BOOT.list.dir;
     SORTS.forEach(function (o) { sortSel.appendChild(el('option', { value: o[0] }, o[1])); });
@@ -1644,7 +1650,9 @@
       c = cell('Amount requested', 'num'); c.v.textContent = peso(r.total);
       if (r.evaluated !== null && r.evaluated !== undefined) c.v.appendChild(el('span', { 'class': 'sub' }, 'Evaluated ' + peso(r.evaluated)));
       tr.appendChild(c.td);
-      c = cell('Status'); c.v.appendChild(el('span', { 'class': 'chip dot ' + statusTone(r.status) }, r.status)); tr.appendChild(c.td);
+      c = cell('Status'); c.v.appendChild(el('span', { 'class': 'chip dot ' + statusTone(r.status) }, r.status));
+      if (stageDays(r.days)) c.v.appendChild(el('span', { 'class': 'sub' }, stageDays(r.days)));
+      tr.appendChild(c.td);
       c = cell('Missing documents', 'num'); c.v.textContent = fmt(r.missing); if (r.missing) c.td.classList.add('warn'); tr.appendChild(c.td);
       frag.appendChild(tr);
     });
@@ -1858,7 +1866,14 @@
       d.appendChild(dd);
       dl.appendChild(d);
     }
-    fact('Status', el('span', { 'class': 'chip dot ' + statusTone(f.status) }, f.status));
+    var stands = el('div');
+    stands.appendChild(el('span', { 'class': 'chip dot ' + statusTone(f.status) }, f.status));
+    if (f.waiting) { // D-154
+      var wait = el('span', { 'class': 'sub' }, stageDays(f.waiting.days));
+      if (f.waiting.days) { wait.appendChild(document.createTextNode(', ')); wait.appendChild(el('span', {}, 'since ' + f.waiting.since)); }
+      stands.appendChild(wait);
+    }
+    fact('Status', stands);
     fact('Amount requested', peso(f.requestTotal));
     fact(sentBack(f) && f.evaluated !== null && f.evaluated !== undefined ? 'Evaluated total (previous evaluation)' : 'Evaluated total', peso(f.evaluated));
     fact('Purpose', f.purpose);
