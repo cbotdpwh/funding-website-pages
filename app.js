@@ -448,6 +448,7 @@
       }
       var t = changesShell();
       res.rows.forEach(function (r) { $('tbody', t).appendChild(changeRow(r, region)); });
+      tableRoles(t);
       var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-label': 'Change requests, table, scrolls sideways' });
       wrap.appendChild(t);
       region.appendChild(wrap);
@@ -1617,8 +1618,30 @@
     sel.value = chosen;
   }
 
+  // D-156: unit names one by one, so F16-71 never breaks at its dash. The list shows the first three;
+  // the request page shows them all, after a press when there are many.
+  function unitsInto(box, text, most) {
+    var all = String(text || '').split(', ').filter(Boolean);
+    box.classList.add('unit-list');
+    if (!all.length) { box.textContent = '–'; return; }
+    function put(list) { list.forEach(function (u, i) { if (i) box.appendChild(document.createTextNode(', ')); box.appendChild(el('span', {}, u)); }); }
+    var rest = all.length - most;
+    put(rest > 1 ? all.slice(0, most) : all); // "and 1 more" would take as much room as the unit itself
+    return rest > 1 ? { rest: rest, showAll: function () { box.textContent = ''; put(all); } } : null;
+  }
+
+  // On phones and tablets these tables are laid out as slips; some screen readers then stop calling them
+  // tables, so the parts are named outright (like barTable).
+  function tableRoles(t) {
+    t.setAttribute('role', 'table');
+    [['thead, tbody', 'rowgroup'], ['tr', 'row'], ['th', 'columnheader'], ['td', 'cell']].forEach(function (p) {
+      $all(p[0], t).forEach(function (x) { x.setAttribute('role', p[1]); });
+    });
+    return t;
+  }
+
   function requestsTable(res) {
-    var t = el('table', { 'class': 'ledger list' });
+    var t = el('table', { 'class': 'ledger list requests' });
     t.appendChild(el('caption', { 'class': 'visually-hidden' }, 'Funding requests, page ' + res.page + ' of ' + res.pages));
     var hr = el('tr');
     RCOLS.forEach(function (c) {
@@ -1644,8 +1667,9 @@
       c.v.appendChild(el('span', { 'class': 'sub' }, [r.purpose, r.source].filter(Boolean).join(' · ') || 'Purpose not set'));
       tr.appendChild(c.td);
       c = cell('Equipment');
-      if (r.equipment) { c.v.classList.add('unit-list'); String(r.equipment).split(', ').forEach(function (u, i) { if (i) c.v.appendChild(document.createTextNode(', ')); c.v.appendChild(el('span', {}, u)); }); }
-      else c.v.textContent = '–';
+      var more = unitsInto(c.v, r.equipment, 3);
+      if (more) c.v.appendChild(document.createTextNode(' and ' + fmt(more.rest) + ' more'));
+      if (!r.equipment) c.td.classList.add('none');
       tr.appendChild(c.td);
       c = cell('Amount requested', 'num'); c.v.textContent = peso(r.total);
       if (r.evaluated !== null && r.evaluated !== undefined) c.v.appendChild(el('span', { 'class': 'sub' }, 'Evaluated ' + peso(r.evaluated)));
@@ -1658,7 +1682,7 @@
     });
     tb.appendChild(frag);
     t.appendChild(tb);
-    return t;
+    return tableRoles(t);
   }
 
   function pager(res) {
@@ -1833,6 +1857,7 @@
       if (f.read && (f.read.tables.length || f.read.details.length)) region.appendChild(readBlock(f)); // D-141
       // D-128: the history is asked for after the page shows (an older back office still sends it with the page)
       region.appendChild(f.history && !f.history.later ? historyBlock(f.history, f) : historyLater(f));
+      region.insertBefore(fundParts(f, region), region.firstChild.nextSibling); // under the facts
       if (after) { try { after(f); } catch (ignore) { /* the page itself loaded fine */ } }
     }).catch(function (e) {
       ld.stop();
@@ -1879,9 +1904,42 @@
     fact('Purpose', f.purpose);
     fact('Fund source', f.source);
     fact('Received', f.received);
+    if (f.equipment !== undefined) fact('Equipment', unitsFact(f.equipment)); // D-156 (an older back office does not send it)
     fact('Missing documents', fmt(f.missing));
     if (f.saa) fact('SAA control number', f.saa);
     return dl;
+  }
+
+  function unitsFact(text) {
+    var box = el('div'), names = box.appendChild(el('div')), more = unitsInto(names, text, 6);
+    if (more) {
+      var b = el('button', { type: 'button', 'class': 'linkish' }, 'Show ' + fmt(more.rest) + ' more');
+      b.addEventListener('click', function () { more.showAll(); names.setAttribute('tabindex', '-1'); names.focus(); b.remove(); });
+      box.appendChild(b);
+    }
+    return box;
+  }
+
+  // D-156: the parts of a long request page, like the tabs of a folder. Only parts that are on this page.
+  function fundParts(f, region) {
+    var nav = el('nav', { 'class': 'parts', 'aria-label': 'On this page' });
+    var ul = nav.appendChild(el('ul'));
+    [['evaluation', 'Status'], ['changes', 'Change a detail'], ['checklist', 'Documents' + (f.missing ? ' (' + fmt(f.missing) + ' missing)' : '')],
+      ['allotment', 'Allotment'], ['details', 'Read from the file'], ['history', 'History']].forEach(function (p) {
+      var part = $('#' + p[0], region);
+      if (!part) return;
+      var a = el('a', { href: '#' + p[0] }, p[1]);
+      a.addEventListener('click', function (e) {
+        e.preventDefault(); // the address keeps the request only, so Back still leads to the list
+        var now = $('#' + p[0], region), h = now && $('h2', now); // looked up again: a saved part is drawn anew
+        if (!h) return;
+        h.setAttribute('tabindex', '-1');
+        h.focus({ preventScroll: true });
+        now.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      });
+      ul.appendChild(el('li')).appendChild(a);
+    });
+    return nav;
   }
 
   // ---------- Ask for a change (D-132) ----------
@@ -3816,7 +3874,7 @@
   // D-128: the change history comes after the page is on screen, so a long log never holds up the request.
   function historyLater(f) {
     var fundId = f.id;
-    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'hist-title', 'aria-busy': 'true' });
+    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'hist-title', 'aria-busy': 'true', id: 'history' });
     var head = el('h2', { id: 'hist-title', tabindex: '-1' }, 'Change history');
     sec.appendChild(head);
     var status = el('p', { 'class': 'help', role: 'status' }, 'Looking up the changes to this request…');
@@ -3928,7 +3986,7 @@
   }
 
   function historyBlock(h, f) {
-    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'hist-title' });
+    var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'hist-title', id: 'history' });
     sec.appendChild(el('h2', { id: 'hist-title' }, 'Change history'));
     var both = h.statusLog && h.statusLog.length;
     if (both) sec.appendChild(statusLogTable(h, f));
