@@ -1634,7 +1634,8 @@
 
   // D-161: the full words, as Chaste gave them. GLOSSARY.md says the same (a test compares the two).
   var SHORT_FORMS = [['FED', 'Floating Equipment Division'], ['BOE', 'Bureau of Equipment'], ['SAA', 'Sub-allotment Advice'],
-    ['MOOE', 'Maintenance and Other Operating Expenses'], ['OSEC', 'Office of the Secretary'], ['DPCN', 'DPWH Property Code Number'],
+    ['MOOE', 'Maintenance and Other Operating Expenses'], ['DBA', 'Dredging by Administration'], ['OKB', 'Oplan Kontra Baha'],
+    ['OSEC', 'Office of the Secretary'], ['DPCN', 'DPWH Property Code Number'],
     ['DUPA', 'Detailed unit price analysis']];
   // A closed line, like the key of a map: it opens to the short forms that are on this page now, and no others.
   // region: where to look for them. Returns the line, or null when there is nothing to explain.
@@ -4647,6 +4648,8 @@
     if (!L.aiReady) f1.appendChild(el('p', { 'class': 'help' }, 'AI reading switches on once the AI key is added. Until then, the details are typed from the letter.'));
     sec1.appendChild(f1);
     region.appendChild(sec1);
+    var forms = shortForms(region); // under the purpose, where DBA and OKB have to be told apart
+    if (forms) f1.insertBefore(forms, date.closest('.field'));
 
     function checkFile() {
       var picked = file.files && file.files[0], kind = fileKind(picked);
