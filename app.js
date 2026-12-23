@@ -1454,6 +1454,8 @@
     }
     grid.appendChild(ec);
     figs.appendChild(grid);
+    var forms = shortForms(body); // with the fund sources in the filters
+    if (forms) figs.insertBefore(forms, grid);
   }
 
   function dashboardLoading() {
@@ -1630,6 +1632,37 @@
     return rest > 1 ? { rest: rest, showAll: function () { box.textContent = ''; put(all); } } : null;
   }
 
+  // D-161: the full words, as Chaste gave them. GLOSSARY.md says the same (a test compares the two).
+  var SHORT_FORMS = [['FED', 'Floating Equipment Division'], ['BOE', 'Bureau of Equipment'], ['SAA', 'Sub-allotment Advice'],
+    ['MOOE', 'Maintenance and Other Operating Expenses'], ['OSEC', 'Office of the Secretary'], ['DPCN', 'DPWH Property Code Number'],
+    ['DUPA', 'Detailed unit price analysis']];
+  // A closed line, like the key of a map: it opens to the short forms that are on this page now, and no others.
+  // region: where to look for them. Returns the line, or null when there is nothing to explain.
+  function shortForms(region) {
+    function here(skip) {
+      var walk = document.createTreeWalker(region, NodeFilter.SHOW_TEXT), words = [];
+      for (var n; (n = walk.nextNode());) if (!skip || !skip.contains(n)) words.push(n.data);
+      var text = words.join(' ');
+      return SHORT_FORMS.filter(function (f) { return new RegExp('\\b' + f[0] + '\\b').test(text); });
+    }
+    if (!here().length) return null;
+    var box = el('details', { 'class': 'short-forms' });
+    box.appendChild(el('summary', {}, 'What the short forms mean'));
+    var dl = box.appendChild(el('dl'));
+    box.open = !!state.formsOpen; // stays open when a filter or fresh figures draw the page again
+    box.addEventListener('toggle', function () {
+      state.formsOpen = box.open;
+      if (!box.open) return;
+      dl.textContent = ''; // looked up again: the change history arrives later than the page
+      here(box).forEach(function (f) {
+        var row = dl.appendChild(el('div'));
+        row.appendChild(el('dt', {}, f[0]));
+        row.appendChild(el('dd', {}, f[1]));
+      });
+    });
+    return box;
+  }
+
   // On phones and tablets these tables are laid out as slips; some screen readers then stop calling them
   // tables, so the parts are named outright (like barTable).
   function tableRoles(t) {
@@ -1798,6 +1831,8 @@
     wrap.appendChild(requestsTable(res));
     $all('tbody tr', wrap).forEach(function (tr, i) { if (i < 12) tr.style.setProperty('--r', String(i)); });
     region.appendChild(wrap);
+    var forms = shortForms($('#requests-body')); // with the names in the Status filter
+    if (forms) region.insertBefore(forms, wrap);
     region.appendChild(pager(res));
   }
 
@@ -1857,7 +1892,9 @@
       if (f.read && (f.read.tables.length || f.read.details.length)) region.appendChild(readBlock(f)); // D-141
       // D-128: the history is asked for after the page shows (an older back office still sends it with the page)
       region.appendChild(f.history && !f.history.later ? historyBlock(f.history, f) : historyLater(f));
-      region.insertBefore(fundParts(f, region), region.firstChild.nextSibling); // under the facts
+      var parts = region.insertBefore(fundParts(f, region), region.firstChild.nextSibling); // under the facts
+      var forms = shortForms(region);
+      if (forms) region.insertBefore(forms, parts.nextSibling);
       if (after) { try { after(f); } catch (ignore) { /* the page itself loaded fine */ } }
     }).catch(function (e) {
       ld.stop();
@@ -2263,7 +2300,7 @@
     var input = el('input', { id: 's-no', 'class': 'caps', autocomplete: 'off', maxlength: '60', required: '', 'aria-describedby': 's-no-h' });
     input.value = f.saa || '';
     d.appendChild(input); form.appendChild(d);
-    var help = f.saa ? 'Saved. Change it only to correct a mistake; the old number stays in the history.' + (direct ? '' : ' An admin approves your correction first.') : 'Type it as written on the SAA. Letters, numbers, spaces and - / . # ( ) only.';
+    var help = f.saa ? 'Saved. Change it only to correct a mistake; the old number stays in the history.' + (direct ? '' : ' An admin approves your correction first.') : 'Type it as written on the SAA (Sub-allotment Advice). Letters, numbers, spaces and - / . # ( ) only.';
     var h = el('p', { 'class': 'help', id: 's-no-h' }, help);
     form.appendChild(h);
     var msg = el('p', { 'class': 'help', role: 'status', id: 's-no-msg' });
@@ -4860,7 +4897,7 @@
     addRow.appendChild(dpcn); addRow.appendChild(addBtn); addRow.appendChild(dl);
     eqField.appendChild(addRow);
     form.appendChild(eqField);
-    var eqHelp = el('p', { 'class': 'help', id: 'n-dpcn-h' }, 'Type a unit’s DPCN, such as F16-60, and press Add. Add every unit the request names.');
+    var eqHelp = el('p', { 'class': 'help', id: 'n-dpcn-h' }, 'The DPCN is the unit’s DPWH Property Code Number, such as F16-60. Type it and press Add, for every unit the request names.');
     dpcn._help = eqHelp.textContent; dpcn._h = eqHelp;
     form.appendChild(eqHelp);
     var chosen = [];
