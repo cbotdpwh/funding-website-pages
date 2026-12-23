@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
   <link rel="icon" type="image/png" href="dpwh-seal-96.png">
-  <link rel="stylesheet" href="styles.css?v=5866434">
+  <link rel="stylesheet" href="styles.css?v=0ce825b">
   <!-- coming from a panel or menu click: keep the page hidden until its loading screen is up (D-099) -->
   <!-- never shown inside another site's frame (a trick to make people click without seeing what they click) -->
   <script>if (window.top !== window.self) document.documentElement.style.display = 'none';</script>
@@ -68,7 +68,7 @@
     <section data-page="requests" hidden>
       <div class="page-head">
         <h1>Funding requests</h1>
-        <p>Every request logged on this site, newest first. Search and filters run on the server, so the list stays quick with thousands of requests.</p>
+        <p>Every request logged on this site. Search by project, purpose, status or number, then open a request to work on it.</p>
       </div>
       <div id="requests-body"></div>
     </section>
@@ -207,11 +207,11 @@
     </form>
   </template>
 
-  <script src="config.js?v=5866434"></script>
-  <script src="loader.js?v=5866434"></script>
-  <script src="app.js?v=5866434"></script>
+  <script src="config.js?v=0ce825b"></script>
+  <script src="loader.js?v=0ce825b"></script>
+  <script src="app.js?v=0ce825b"></script>
   <!-- If the site's program never started (a file failed to arrive, or the browser kept a broken copy),
-       say so with a Reload button instead of leaving a blank page. "?v=5866434" becomes the release tag when published. -->
+       say so with a Reload button instead of leaving a blank page. "?v=0ce825b" becomes the release tag when published. -->
   <script>
   window.addEventListener('load', function () {
     if (window.FW_STARTED) return;
