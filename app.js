@@ -170,7 +170,18 @@
   }
   document.addEventListener('input', capsField);
   document.addEventListener('compositionend', capsField); // typing with an input method ends without an input event in some browsers
+  // "More" in the phone's menu (D-162): opens the admin pages above the bar. A choice, Escape or a tap elsewhere closes it.
+  function wireMore() {
+    var btn = $('.dock .more-btn'), box = btn && btn.closest('.more');
+    if (!btn) return; // a browser may still hold the page from before "More"
+    var open = function (on) { btn.setAttribute('aria-expanded', String(on)); };
+    btn.addEventListener('click', function () { open(btn.getAttribute('aria-expanded') !== 'true'); });
+    document.addEventListener('click', function (e) { if (!btn.contains(e.target)) open(false); });
+    box.addEventListener('focusout', function (e) { if (e.relatedTarget && !box.contains(e.relatedTarget)) open(false); });
+    box.addEventListener('keydown', function (e) { if (e.key === 'Escape' && btn.getAttribute('aria-expanded') === 'true') { open(false); btn.focus(); } });
+  }
   function wireNav() {
+    wireMore();
     $all('[data-nav]').forEach(function (a) { a.setAttribute('href', url(a.getAttribute('data-nav'))); });
     $all('[data-home]').forEach(function (a) { a.setAttribute('href', BOOT.baseUrl); }); // the seal: your own landing page
     showPage(BOOT.page);
@@ -198,6 +209,9 @@
     $all('.dock a[data-nav]').forEach(function (a) {
       if (a.getAttribute('data-nav') === here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
+    // On phones the admin pages sit behind "More" (D-162), so "More" is marked while you are on one of them.
+    var more = $('.dock .more-btn');
+    if (more && $('.dock .more-list a[aria-current]')) more.setAttribute('aria-current', 'true'); else if (more) more.removeAttribute('aria-current');
   }
 
   function paintAccount() {
