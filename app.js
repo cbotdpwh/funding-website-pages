@@ -475,6 +475,8 @@
       c.v.appendChild(el('span', { 'class': 'ch-label' }, 'Fund source'));
       c.v.appendChild(changeMove(r, r.sourceFrom, r.sourceTo));
     }
+    if (r.field === 'fund_status' && r.status === 'Pending' && !r.closing && r.evaluated !== null && r.evaluated !== undefined) c.v.appendChild(el('span', { 'class': 'sub' }, 'Evaluated amount ' + peso(r.evaluated)));
+    if (r.over && r.status === 'Pending') c.v.appendChild(el('span', { 'class': 'sub warn-text' }, 'Puts ' + (r.overSource || 'the fund source') + ' ' + peso(r.over) + ' over its total allotment'));
     if (r.closing && r.status === 'Pending') c.v.appendChild(el('span', { 'class': 'sub warn-text' }, 'Closes the request for good'));
     if (r.field === 'fund_purpose' && r.status === 'Pending' && r.checklistFiles) {
       c.v.appendChild(el('span', { 'class': 'sub warn-text' }, fmt(r.checklistFiles) + (r.checklistFiles === 1 ? ' checklist file' : ' checklist files') + ' will be deleted from the request'));
@@ -533,7 +535,8 @@
         ? 'All ' + fmt(r.checklistFiles) + (r.checklistFiles === 1 ? ' file' : ' files') + ' uploaded in its checklist will be deleted. '
         : '') + 'The checklist starts again with the new purpose’s documents, all MISSING.'));
     }
-    var warned = decision === 'APPROVE' && (r.field === 'fund_purpose' || r.closing);
+    if (decision === 'APPROVE' && r.over) box.appendChild(el('p', { 'class': 'help warn-text', id: 'cw-' + r.changeId }, 'This puts ' + (r.overSource || 'the fund source') + ' ' + peso(r.over) + ' over its total allotment.'));
+    var warned = decision === 'APPROVE' && (r.field === 'fund_purpose' || r.closing || r.over);
     var yes = el('button', { type: 'button', 'class': 'btn primary', 'aria-describedby': 'cq-' + r.changeId + (warned ? ' cw-' + r.changeId : '') }, decision === 'APPROVE' ? 'Yes, approve' : 'Yes, deny');
     var no = el('button', { type: 'button', 'class': 'btn', 'data-cancel': '' }, 'Cancel');
     var msg = el('p', { 'class': 'help', role: 'status' });
@@ -548,7 +551,7 @@
       call('decideChange', r.changeId, decision).then(function (res) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
         var extra = res && res.notMoved && res.notMoved.length ? ' ' + res.notMoved.length + ' file(s) could not be moved in Drive; they are off the request all the same.' : '';
-        toast('Change #' + r.changeId + (decision === 'APPROVE' ? ' approved. Request #' + r.fundId + ' is updated.' : ' denied.') + ' Saved and logged.' + extra + uploaderNote(res));
+        toast('Change #' + r.changeId + (decision === 'APPROVE' ? ' approved. Request #' + r.fundId + ' is updated.' : ' denied.') + ' Saved and logged.' + extra + overNote(res) + uploaderNote(res));
         loadChanges(region, true);
       }).catch(function (e) {
         if (isAuthError(e)) { setToken(''); start(); return; }
@@ -2025,7 +2028,7 @@
         sec.appendChild(emptyBox('inbox', 'No allotment yet', 'The amounts per work item appear here once this request is evaluated and its program of work is read.'));
         return sec;
       }
-      sec.appendChild(allotmentStart(f, region, sec));
+      sec.appendChild(amountHold(f) ? el('p', { 'class': 'notice' }, amountHold(f)) : allotmentStart(f, region, sec));
       return sec;
     }
     var note;
@@ -2099,8 +2102,14 @@
   }
 
   // A saved allotment can be changed: from a newer program of work read by the AI, or by hand (D-054).
+  // D-150: the evaluated amount is open only while the request is being evaluated and no status request waits.
+  function amountHold(f) {
+    if (f.amountLock) return f.amountLock.charAt(0).toUpperCase() + f.amountLock.slice(1);
+    return f.statusWaiting ? 'A status request waits for an admin, so the evaluated amount and program of work stay as they are until it is decided.' : '';
+  }
   function allotmentChange(f, region, sec) {
     var box = el('div', { 'class': 'allot-change' });
+    if (amountHold(f)) { box.appendChild(el('p', { 'class': 'notice' }, amountHold(f))); return box; }
     var file = programFile(f);
     var wasRead = f.lastReadDocId !== null && f.lastReadDocId !== undefined;
     var newer = file && wasRead && file.id > f.lastReadDocId;
@@ -2166,18 +2175,27 @@
     var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'saa-title' });
     sec.appendChild(el('h2', { id: 'saa-title' }, 'SAA control number'));
     if (!f.canEvaluate) { sec.appendChild(el('p', {}, f.saa || 'Not typed yet.')); return sec; }
+    var direct = !f.saa || f.approvesDirectly !== false, w = f.saaWaiting; // D-150: a user's correction waits for an admin
+    if (w) {
+      var note = el('div', { 'class': 'notice', role: 'status' });
+      note.appendChild(el('p', {}, 'Waiting for an admin: ' + w.from + ' → ' + w.to + '. Asked by ' + w.askedBy + ' on ' + w.requested + '.'));
+      if (direct && w.userId !== f.meId) note.appendChild(el('a', { href: url('approvals', { kind: 'changes', id: w.changeId }) }, 'Approve or deny change request #' + w.changeId));
+      sec.appendChild(note);
+      if (!direct) return sec;
+    }
+    var BTN = !f.saa ? 'Save SAA control number' : direct ? 'Save the correction' : 'Send for approval';
     var form = el('form', { 'class': 'fields', novalidate: '' });
     var d = el('div', { 'class': 'field' });
     d.appendChild(el('label', { 'for': 's-no' }, 'SAA control number'));
     var input = el('input', { id: 's-no', 'class': 'caps', autocomplete: 'off', maxlength: '60', required: '', 'aria-describedby': 's-no-h' });
     input.value = f.saa || '';
     d.appendChild(input); form.appendChild(d);
-    var help = f.saa ? 'Saved. Change it only to correct a mistake; the old number stays in the history.' : 'Type it as written on the SAA. Letters, numbers, spaces and - / . # ( ) only.';
+    var help = f.saa ? 'Saved. Change it only to correct a mistake; the old number stays in the history.' + (direct ? '' : ' An admin approves your correction first.') : 'Type it as written on the SAA. Letters, numbers, spaces and - / . # ( ) only.';
     var h = el('p', { 'class': 'help', id: 's-no-h' }, help);
     form.appendChild(h);
     var msg = el('p', { 'class': 'help', role: 'status', id: 's-no-msg' });
     form.appendChild(msg);
-    var btn = el('button', { type: 'submit', 'class': 'btn primary' }, f.saa ? 'Save the correction' : 'Save SAA control number');
+    var btn = el('button', { type: 'submit', 'class': 'btn primary' }, BTN);
     form.appendChild(el('div', { 'class': 'actions' })).appendChild(btn);
     form.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -2192,11 +2210,12 @@
       btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'Saving…';
       call('saveSaa', { fundId: f.id, saaCtrlNumber: v }).then(function (r) {
         store(sessionStorage, LIST_KEY, null);
-        toast('SAA control number saved: ' + r.saaCtrlNumber + '.');
+        if (r.pending) { store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); } // the Approvals count changed
+        toast(r.pending ? 'Sent for approval as change request #' + r.changeId + '. An admin approves or denies it.' : 'SAA control number saved: ' + r.saaCtrlNumber + '.');
         loadFund(region);
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
-        btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = f.saa ? 'Save the correction' : 'Save SAA control number';
+        btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = BTN;
         msg.textContent = niceError(err); msg.classList.add('error');
         msg.setAttribute('tabindex', '-1'); msg.focus();
       });
@@ -2279,6 +2298,7 @@
     return function () { clearInterval(timer); };
   }
   // D-147: after a status change the person who uploaded the request is emailed; say so, or say to tell them by hand.
+  function overNote(res) { return res && res.over ? ' The fund source is now ' + peso(res.over) + ' over its total allotment.' : ''; }
   function uploaderNote(res) {
     if (!res || !res.uploaderEmail) return '';
     return res.uploaderEmail === 'SENT' ? ' The person who uploaded the request was emailed.'
@@ -2287,6 +2307,7 @@
   var KIND_HELP = { forward: 'Optional: anything the next person should know.', back: 'Required: say what the evaluator must look at again.',
     close: 'Required: say why the request is closed. A closed request stays closed; a resubmission comes in as a new request.',
     reopen: 'Required: say why the request is reopened.' };
+  var OVER_HELP = 'Required: say why it is approved over the fund’s total allotment.';
   function evaluateBlock(f, region) {
     var ev = f.evaluation;
     var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'eval-title', id: 'evaluation' });
@@ -2310,7 +2331,7 @@
     sec.appendChild(el('p', { 'class': 'help' }, (direct
       ? 'Record where this request stands now. You will be asked to confirm.'
       : 'Choose where this request should stand. An admin approves or denies your change before it is saved.') +
-      ' The evaluated program of work is not attached here: upload it in the checklist below.'));
+      (f.amountLock ? '' : ' The evaluated program of work is not attached here: upload it in the checklist below.')));
     var form = el('form', { 'class': 'fields', novalidate: '' });
     function selectField(id, label, list, value, help) {
       var d = el('div', { 'class': 'field' });
@@ -2325,7 +2346,7 @@
     }
     var st = selectField('e-status', 'Next status (now ' + f.status + ')', moves, null, 'Only the moves the status path allows are listed: one stage forward, back to the evaluator, or closed.');
     // D-114: the server says, per status, whether the fund source is needed ('need', from FOR SIGNATURE OF SECTION CHIEFS on).
-    var src = selectField('e-source', 'Fund source', f.choices.sources, ev && ev.source, '');
+    var src = selectField('e-source', 'Fund source', f.choices.sources.filter(function (s) { return String(s.name).trim().toUpperCase() !== 'N/A'; }), ev && ev.source, '');
     var srcHelp = $('#e-source-h', form);
     var srcBox = [src.parentNode, srcHelp];
     var SOURCE_HELP = { ask: 'Optional for now: where the money will come from, if you already know.',
@@ -2340,6 +2361,17 @@
     function sourceRule() { var c = chosen(); return (c && c.source) || ''; }
     var gapBox = el('div', { 'class': 'notice warn', hidden: '' });
     form.appendChild(gapBox);
+    // D-150: approving past a fund's total is allowed (a fund can be topped up), but with remarks and never unseen.
+    var overBox = el('p', { 'class': 'notice warn', hidden: '' });
+    form.appendChild(overBox);
+    function over() {
+      var c = chosen(), b = c && f.budget && /APPROVED/.test(c.name) && f.budget[src.value];
+      return b && f.evaluated ? Math.max(0, Math.round((b.approved + f.evaluated - b.allotment) * 100) / 100) : 0;
+    }
+    function overText() {
+      var s = src.options[src.selectedIndex];
+      return 'Approving this puts ' + (s ? s.text : 'the fund source') + ' ' + peso(over()) + ' over its total allotment of ' + peso(f.budget[src.value].allotment) + '.';
+    }
     function gaps() { var c = chosen(); return (c && c.kind === 'forward' && f.statusGaps && f.statusGaps[c.id]) || []; }
     function showChoice() {
       var rule = sourceRule(), c = chosen();
@@ -2347,9 +2379,11 @@
       if (rule === 'need') src.setAttribute('required', ''); else src.removeAttribute('required');
       if (rule && !srcHelp.classList.contains('error')) srcHelp.textContent = SOURCE_HELP[rule];
       var kind = c ? c.kind : 'forward';
-      var need = kind !== 'forward';
+      var past = over(), need = kind !== 'forward' || past > 0;
+      overBox.hidden = !past;
+      overBox.textContent = past ? overText() + ' You can still go on, but the remarks must say why.' : '';
       if (need) rm.setAttribute('required', ''); else rm.removeAttribute('required');
-      if (!rmHelp.classList.contains('error')) rmHelp.textContent = KIND_HELP[kind] || KIND_HELP.forward;
+      if (!rmHelp.classList.contains('error')) rmHelp.textContent = past ? OVER_HELP : KIND_HELP[kind] || KIND_HELP.forward;
       var g = gaps();
       gapBox.textContent = '';
       gapBox.hidden = !g.length;
@@ -2362,6 +2396,7 @@
     }
     showChoice();
     st.addEventListener('change', showChoice);
+    src.addEventListener('change', showChoice);
     var msg = el('p', { 'class': 'help', role: 'status' });
     form.appendChild(msg);
     var acts = el('div', { 'class': 'actions' });
@@ -2384,7 +2419,7 @@
       btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = direct ? 'Saving…' : 'Sending…';
       call('evaluate', { fundId: f.id, fundSource: rule && src.value ? Number(src.value) : null, fundStatus: Number(st.value), remarks: rm.value.trim(), file: null }).then(function (res) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
-        toast(res && res.pending ? 'Sent for approval as change request #' + res.changeId + '. An admin approves or denies it.' : 'Status saved and logged.' + uploaderNote(res));
+        toast(res && res.pending ? 'Sent for approval as change request #' + res.changeId + '. An admin approves or denies it.' : 'Status saved and logged.' + overNote(res) + uploaderNote(res));
         loadFund(region);
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
@@ -2403,7 +2438,8 @@
       var rule = showChoice(), c = chosen();
       var bad = (!st.value && mark(st, 'Choose a status.')) ||
         (rule === 'need' && !src.value && mark(src, 'Choose a fund source. It is needed from FOR SIGNATURE OF SECTION CHIEFS on.')) ||
-        (c && c.kind !== 'forward' && !rm.value.trim() && mark(rm, 'Write the remarks: ' + KIND_HELP[c.kind].replace(/^Required: /, '')));
+        (c && c.kind !== 'forward' && !rm.value.trim() && mark(rm, 'Write the remarks: ' + KIND_HELP[c.kind].replace(/^Required: /, ''))) ||
+        (over() && !rm.value.trim() && mark(rm, 'Write the remarks: ' + OVER_HELP.replace(/^Required: /, '')));
       if (bad) { bad.focus(); return; }
       if (gaps().length) { gapBox.setAttribute('tabindex', '-1'); gapBox.focus(); return; }
       if (!direct) { send(rule); return; }
@@ -2416,7 +2452,9 @@
           (f.evaluated ? ': its evaluated ' + peso(f.evaluated) + ' is no longer counted as allotted or on its way' : '') +
           (f.saa ? ', and SAA control number ' + f.saa + ' stays only as history' : '') + '. Only the owner can reopen it.'));
       }
-      var yes = el('button', { type: 'button', 'class': 'btn primary', 'aria-describedby': 'e-confirm-q' + (closing ? ' e-confirm-w' : '') }, 'Confirm');
+      var past = over();
+      if (past) confirmBox.appendChild(el('p', { 'class': 'help warn-text', id: 'e-confirm-w' }, overText()));
+      var yes = el('button', { type: 'button', 'class': 'btn primary', 'aria-describedby': 'e-confirm-q' + (closing || past ? ' e-confirm-w' : '') }, 'Confirm');
       var no = el('button', { type: 'button', 'class': 'btn' }, 'Cancel');
       var wait = el('p', { 'class': 'help', 'aria-live': 'polite' }, closing ? 'The Confirm button turns on after ' + CLOSE_WAIT_S + ' seconds.' : '');
       confirmBox.appendChild(yes); confirmBox.appendChild(no); confirmBox.appendChild(wait);
@@ -3214,6 +3252,7 @@
     return li;
   }
   function programNote(f) {
+    if (amountHold(f)) return amountHold(f);
     return f.aiReady ? 'With its DUPA, as one file. The AI reads it first; the file is saved only when you have checked the reading and press Save.'
       : 'With its DUPA, as one file. You type its work items first; the file is saved with them when you press Save.';
   }
@@ -3256,7 +3295,7 @@
           cls: c.status === 'ACCOMPLISHED' ? 'is-done' : 'is-missing', note: c.program ? programNote(f) : '',
           chip: c.status ? el('span', { 'class': 'chip ' + (c.status === 'ACCOMPLISHED' ? 'ok' : 'wait') }, c.status) : null,
           // D-141: the program of work is read first and saved only with its checked details
-          act: c.program ? programAct(f, region, 'ck-' + c.elementId, c.files.length > 0, function (sent) {
+          act: c.program && amountHold(f) ? null : c.program ? programAct(f, region, 'ck-' + c.elementId, c.files.length > 0, function (sent) {
             return call('checklistUpload', { fundId: f.id, elementId: c.elementId, row: c.row, file: sent });
           }) : uploadAct('ck-' + c.elementId, c.files.length > 0, function (sent) {
             return call('checklistUpload', { fundId: f.id, elementId: c.elementId, row: c.row, file: sent });
@@ -3277,7 +3316,7 @@
       var up = el('ul', { 'class': 'doc-rows' });
       up.appendChild(docRow({ key: 'dr-program', name: 'EVALUATED PROGRAM OF WORK', files: loose,
         note: f.programRow ? programNote(f) : 'Uploaded with an evaluation before this item moved to the checklist. Newer copies go on the checklist item.',
-        act: f.programRow && f.canEvaluate && !f.checklistClosed ? programAct(f, region, 'dr-program', loose.length > 0, function (sent) {
+        act: f.programRow && f.canEvaluate && !f.checklistClosed && !amountHold(f) ? programAct(f, region, 'dr-program', loose.length > 0, function (sent) {
           return call('programUpload', { fundId: f.id, file: sent });
         }) : null }));
       gp.appendChild(up);
