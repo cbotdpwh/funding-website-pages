@@ -3,7 +3,7 @@
   if (!window.FWMotion) return; // motion.js did not arrive: index.html then says so, with a Reload button
   var TOKEN_KEY = 'fw_id_token';
   var SESSION_KEY = 'fw_session';
-  var DASH_KEY = 'fw_dashboard';
+  var DASH_KEY = 'fw_dashboard2'; // a new name whenever the dashboard's answer changes shape, so a copy saved before is never drawn
   var HOME_KEY = 'fw_home_figures';
   var LIST_KEY = 'fw_requests'; // the last few request pages seen, so going back shows them at once
   var CLIENT_KEY = 'fw_client_id';
@@ -934,7 +934,7 @@
       [0, 1, 2, 3].forEach(function (i) { coin(26, 16, i * 5, 13, 5, i === 3); });
       return s;
     },
-    // a crawler excavator with an orange bucket: documents needed per unit (D-080)
+    // a crawler excavator with an orange bucket: the projects at work (D-080, D-181)
     excavator: function () {
       var s = [];
       // a straight arm piece from a to b (points on the x-z side), h thick, on y from y0 to y0 + t
@@ -1136,13 +1136,16 @@
     // (every fund source, D-080: the dashboard itself starts on the newest one)
     var saved = null; try { saved = JSON.parse(store(sessionStorage, HOME_KEY) || 'null'); } catch (e) {}
     paintHomeFigures(saved);
-    call('dashboard', { fs: 'all' }).then(function (d) { store(sessionStorage, HOME_KEY, JSON.stringify(d)); paintHomeFigures(d); }, function () {});
+    call('dashboard', { fs: 'all' }).then(function (d) { keepFigures(HOME_KEY, d); paintHomeFigures(d); }, function () {});
   }
+
+  // Figures kept in this tab for the next look. An answer for staff that comes in after signing out is not kept (D-181).
+  function keepFigures(key, d) { if (d && (!d.staff || token())) store(sessionStorage, key, JSON.stringify(d)); }
 
   // ---------- dashboard (D-080) ----------
   // A funding overview after Chaste's reference picture: four figure cards,
   // then funds by region, funding in motion, what we fund, documents still
-  // missing and documents per equipment. Filters live in the web address.
+  // missing and projects missing documents (D-181). Filters live in the web address.
   // Peso amounts come from the server for signed-in staff only (Q-045).
   function pesoShort(n) {
     if (n === null || n === undefined || n === '') return '–';
@@ -1283,7 +1286,7 @@
     var mine = state.dashAsk = (state.dashAsk || 0) + 1;
     dashCall().then(function (d) {
       if (mine !== state.dashAsk) return; // a newer pick is on its way
-      if (isDefaultDash()) store(sessionStorage, DASH_KEY, JSON.stringify(d));
+      if (isDefaultDash()) keepFigures(DASH_KEY, d);
       renderDashboard(d, false);
     }, function (e) {
       if (mine !== state.dashAsk) return;
@@ -1345,6 +1348,7 @@
   }
   function setPane(p, on) {
     p.classList.toggle('open', on);
+    p.classList.toggle('joined', on);
     $('h2 button', p).setAttribute('aria-expanded', String(on));
     $('.pane-cue span', p).textContent = on ? 'Close' : 'Details';
     p.nextElementSibling.hidden = !on;
@@ -1357,20 +1361,10 @@
   }
   // p: the pane to open, or null to close the open one. quiet: put back after a redraw, so nothing moves.
   function openPane(grid, p, quiet) {
-    var was = $('.pane.open', grid), top = p && p.getBoundingClientRect().top;
-    if (was) setPane(was, false);
+    var was = $('.pane.open', grid);
     state.dashPane = p ? $('h2 button', p).id : null; // stays open when a filter or fresh figures draw the page again
-    if (!p) return;
-    setPane(p, true);
-    joinPane(p);
-    if (quiet) return;
-    // a drawer closing above must not move the pane that was pressed
-    window.scrollBy({ top: p.getBoundingClientRect().top - top, behavior: 'instant' });
-    var d = p.nextElementSibling;
-    FWMotion.move(d, [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
-    // bring the drawer into view, but never push its pane off the top
-    var over = d.getBoundingClientRect().bottom - (window.innerHeight - 88), room = p.getBoundingClientRect().top - 12;
-    if (over > 0 && room > 0) window.scrollBy({ top: Math.min(over, room), behavior: stillMotion() ? 'instant' : 'smooth' });
+    var change = function () { if (was) setPane(was, false); if (p) { setPane(p, true); joinPane(p); } };
+    if (quiet) change(); else FWMotion.morph(grid, was, p, change);
   }
   // Horizontal bars as a real table (a screen reader reads the figures; the
   // bars are drawing only). series: [{ key, label, cls, text(v), exact(v) }].
@@ -1387,7 +1381,8 @@
     rows.forEach(function (r, i) {
       var tr = el('tr', { role: 'row' });
       tr.style.setProperty('--r', String(i));
-      tr.appendChild(el('th', { scope: 'row', role: 'rowheader' }, labelOf(r)));
+      var name = labelOf(r), th1 = tr.appendChild(el('th', { scope: 'row', role: 'rowheader' }, name.nodeType ? null : name));
+      if (name.nodeType) th1.appendChild(name);
       series.forEach(function (sr) {
         var v = r[sr.key] || 0;
         var td = el('td', { title: sr.label + ': ' + sr.exact(v), role: 'cell' });
@@ -1419,6 +1414,7 @@
     if (animate === undefined) animate = !state.dashShown;
     if (stillMotion()) animate = false;
     state.dashShown = true;
+    state.dashStaff = !!data.staff;
     body.setAttribute('aria-busy', 'false');
     if (!data.options || data.fundedRequests === undefined) return; // figures saved by an older version of the site: wait for fresh ones
     syncDash(data.filters);
@@ -1552,22 +1548,38 @@
 
     // Documents to upload (called Ready for review before D-178): checklist documents still missing
     pane(grid, { id: 'd-docs', no: '04', tone: 'plain', title: 'Documents to upload', fig: figure('figure', data.checklistMissing, animate), art: 'checklist',
-      say: data.checklistMissing ? 'still missing from the checklists' : 'Every checklist document is in',
-      more: [data.checklistMissing ? 'A request is ready for review once every document on its checklist is in. This adds up the ones still missing on all of them.' : 'Nothing missing: every checklist document is in.',
-        staff && data.checklistMissing ? el('a', { 'class': 'more', href: url('requests', { sort: 'missing' }) }, 'See the requests missing documents') : null] });
+      say: data.checklistMissing ? 'still missing from the checklists' : 'No open request misses documents',
+      more: [data.checklistMissing ? 'A request is ready for review once every document on its checklist is in. This adds up the ones still missing on all of them.' : 'Closed requests are left out.',
+        staff && data.checklistMissing ? seeMissing() : null] });
 
-    // Units missing documents (called Documents per equipment before D-178; some documents are needed per unit, Q-048)
-    var units = data.byEquipment.length, unitsMissing = Math.max(units, data.equipmentWithMissing || 0);
-    pane(grid, { id: 'd-equip', no: '05', tone: 'cream', title: 'Units missing documents', fig: figure('figure', unitsMissing, animate), art: 'excavator',
-      say: unitsMissing === 1 ? 'unit on requests with documents missing' : unitsMissing ? 'units on requests with documents missing' : data.equipmentLinked ? 'No unit has missing documents' : 'No equipment linked yet',
-      more: units ? ['Documents still missing on the requests for each unit. A request for two units counts for both.', unitsMissing > units ? 'Shown here: the ' + fmt(units) + ' units missing the most.' : null]
-        : [data.equipmentLinked ? 'No unit has missing documents.' : 'No equipment is linked to these requests yet.'],
-      chart: units ? [barTable('Missing documents per unit', 'Unit (DPCN)', data.byEquipment, function (r) { return r.dpcn; },
-          [{ key: 'missing', label: 'Missing documents', cls: 'unit', text: function (v) { return fmt(v) + ' missing'; }, exact: function (v) { return fmt(v) + (v === 1 ? ' document' : ' documents') + ' missing on its requests'; } }], 'short')] : null });
+    // Projects missing documents (D-181; per piece of equipment before that). A guest gets the number, never the names.
+    var lacking = data.projectsMissing, listed = data.byProject || [];
+    pane(grid, { id: 'd-projects', no: '05', tone: 'cream', title: 'Projects missing documents', fig: figure('figure', lacking, animate), art: 'excavator',
+      say: !data.projectsTotal ? 'No project yet' : lacking ? 'of ' + count(data.projectsTotal, 'project', 'projects') : 'No open request misses documents',
+      more: [lacking ? 'A project counts once, even when several of its requests miss documents. Closed requests are left out.' : data.projectsTotal ? 'Closed requests are left out.' : 'A project appears here with its first request.',
+        data.noProjectMissing ? count(data.noProjectMissing, 'request', 'requests') + ' without a project ' + (data.noProjectMissing === 1 ? 'misses ' : 'miss ') + count(data.noProjectDocs, 'document', 'documents') + ' and ' + (data.noProjectMissing === 1 ? 'is' : 'are') + ' not counted here.' : null,
+        lacking && !staff ? 'The names of the projects are shown to signed-in staff.' : null, staff && lacking ? seeMissing() : null],
+      chart: listed.length ? projectList() : null });
     var forms = shortForms(body); // with the fund sources in the filters
     if (forms) figs.appendChild(forms);
     again(); // last, when the page has its full height again, so it does not jump
 
+    // the five projects missing the most, and all of them (up to the 25 that are sent) at a press
+    function projectList() {
+      var box = el('div'), draw = function () {
+        var rows = state.allProjects ? listed : listed.slice(0, 5);
+        box.textContent = '';
+        box.appendChild(el('p', { 'class': 'chart-title' }, lacking > rows.length ? 'The ' + fmt(rows.length) + ' projects missing the most' : 'Most missing first'));
+        box.appendChild(barTable('Missing documents per project', 'Project', rows, projectLabel,
+          [{ key: 'missing', label: 'Missing documents', cls: 'unit', text: function (v) { return fmt(v) + ' missing'; }, exact: function (v) { return count(v, 'document', 'documents') + ' missing on its requests'; } }], 'stack'));
+        if (listed.length <= 5) return;
+        var b = box.appendChild(el('button', { type: 'button', 'class': 'btn all-rows', id: 'all-projects', 'aria-expanded': String(!!state.allProjects) }, state.allProjects ? 'Show only the first 5' : lacking > listed.length ? 'Show the first ' + fmt(listed.length) + ' projects' : 'Show all ' + fmt(lacking) + ' projects'));
+        b.addEventListener('click', function () { state.allProjects = !state.allProjects; draw(); $('#all-projects').focus({ preventScroll: true }); });
+      };
+      draw();
+      return [box];
+    }
+    function seeMissing() { return el('a', { 'class': 'more', href: url('requests', { sort: 'missing' }) }, 'See the requests missing documents'); }
     function exact(name, v) { var p = el('p', { 'class': 'exact' }, name + ' '); p.appendChild(el('b', {}, peso(v))); return p; }
     function again() {
       fitFigures(grid);
@@ -1575,6 +1587,18 @@
       if (b) openPane(grid, b.closest('.pane'), true);
       if (focused && document.getElementById(focused)) document.getElementById(focused).focus({ preventScroll: true });
     }
+  }
+  // A project's title with the requests that miss something, each one press away (D-181)
+  function projectLabel(r) {
+    var f = document.createDocumentFragment(), more = r.requests - r.funds.length;
+    f.appendChild(document.createTextNode((r.project || 'Project #' + r.id) + ' '));
+    var on = f.appendChild(el('span', { 'class': 'on' }));
+    r.funds.forEach(function (q, i) { // with several requests each says how many it misses, so it is clear which to open first
+      on.appendChild(el('a', { href: url('fund', { id: q.id }) }, (i ? '' : 'Request ') + '#' + q.id + (r.requests > 1 ? ' (' + fmt(q.missing) + ' missing)' : '')));
+      on.appendChild(document.createTextNode(' '));
+    });
+    if (more > 0) on.appendChild(document.createTextNode('and ' + fmt(more) + ' more'));
+    return f;
   }
   // Funds by fund source (staff): total, allotted, left, and what is on its way (D-110)
   function sourceTable(rows) {
@@ -1622,7 +1646,7 @@
     return dashCall().then(function (d) {
       if (mine !== state.dashAsk) return null; // a filter was picked meanwhile; its answer wins
       var fresh = JSON.stringify(d);
-      if (isDefaultDash()) store(sessionStorage, DASH_KEY, fresh);
+      if (isDefaultDash()) keepFigures(DASH_KEY, d);
       return cached && fresh === raw ? null : d;
     }, function (e) {
       if (mine !== state.dashAsk) return null;
@@ -2281,6 +2305,7 @@
     return hit ? hit.v : null;
   }
   function listSave(args, res) {
+    if (!token()) return; // signed out while the list was on its way
     var k = JSON.stringify(args);
     store(sessionStorage, LIST_KEY, JSON.stringify([{ k: k, v: res }].concat(listAll().filter(function (x) { return x.k !== k; })).slice(0, 8)));
   }
@@ -5929,6 +5954,10 @@
       delete s.siteToken;
       var changed = !sameRights(s, cached);
       state.session = s;
+      if (!isMember(s)) { // no longer staff: what this tab remembered as staff goes at once, not when the next answer comes (D-181)
+        [DASH_KEY, HOME_KEY, LIST_KEY].forEach(function (k) { store(sessionStorage, k, null); });
+        if (BOOT.page === 'dashboard' && state.dashStaff) { state.dashStaff = false; dashboardLoading(); }
+      }
       // No page in the address and the fresh check points somewhere else: switch there (no reload).
       if (BOOT.auto && landing(s) !== BOOT.page) {
         showPage(landing(s)); changed = true;
@@ -5993,6 +6022,17 @@
     else s.seen = true;
     sync();
   }
+
+  // The browser may bring a page back from its memory exactly as it was (the Back button). If somebody else sits here now,
+  // or nobody is signed in any more, it is hidden and read afresh, so nothing of the person before stays on the screen.
+  window.addEventListener('pageshow', function (e) {
+    if (!e.persisted) return;
+    var now = GUEST, was = state.session;
+    if (token()) { try { now = JSON.parse(store(sessionStorage, SESSION_KEY) || 'null'); } catch (err) { now = null; } }
+    if (now && was && (now.email || '') === (was.email || '')) return;
+    document.documentElement.style.visibility = 'hidden';
+    location.reload();
+  });
 
   wireNav();
   eagleLoop();
