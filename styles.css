@@ -184,7 +184,9 @@ legend { font-size: var(--text-sm); font-weight: 600; margin-bottom: var(--space
 .choice:has(input:checked) span { color: var(--ink); }
 
 /* ---- filters ---- */
-.tabs { display: flex; gap: var(--space-2xs); margin-bottom: var(--space-md); border-bottom: var(--rule-hair) solid var(--border); overflow-x: auto; }
+.tabs { display: flex; gap: var(--space-2xs); margin-bottom: var(--space-md); border-bottom: var(--rule-hair) solid var(--border); overflow: auto hidden; scrollbar-width: none; } /* D-179: never a scroll bar; on a very narrow screen the row still slides sideways */
+.tabs::-webkit-scrollbar { display: none; }
+.tabs a:focus-visible { outline-offset: -2px; }
 .tabs a { display: inline-flex; align-items: center; min-height: var(--control); padding-inline: var(--space-sm); text-decoration: none; color: var(--ink-muted); font-weight: 500; font-size: var(--text-sm); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs a:hover { color: var(--ink); }
 .tabs a[aria-current="true"], .tabs a[aria-current="page"] { color: var(--dpwh-navy-deep); font-weight: 600; border-bottom-color: var(--accent); }
@@ -256,8 +258,7 @@ body[data-view="home"] main { padding-bottom: var(--space-2xl); }
 
 /* ---- dashboard figures (D-072): plain cards in the darker pastel tints ---- */
 /* ---- dashboard (D-080): after Chaste's reference, in our tokens ----
- * Four figure cards, then a bento grid: funds by region (wide), funding in
- * motion (dark), what we fund, documents still missing, documents per unit.
+ * Figure panes and the status strip; since D-178 each pane opens a drawer with its details.
  * Chart colours checked with the dataviz validator (CVD and normal-vision
  * separation pass; the warm bar is under 3:1 on white, so every bar carries
  * its value as text and the figures sit in a real table). */
@@ -285,80 +286,97 @@ body[data-view="home"] main { padding-bottom: var(--space-2xl); }
 .dash-hint { color: var(--ink-muted); font-size: var(--text-sm); margin: 0 0 var(--space-sm); }
 #dash-figures { transition: opacity var(--dur-base) var(--ease-out); }
 #dash-figures.updating { opacity: 0.5; }
-.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-sm); margin: 0 0 var(--space-sm); }
-.kpis.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.kpi { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: baseline; gap: var(--space-3xs) var(--space-xs); padding: var(--space-sm) var(--space-md); border-radius: var(--radius-card); overflow: hidden;
-  animation: card-in 560ms var(--ease-out) calc(var(--n, 0) * 90ms) backwards; transition: transform var(--dur-grow) var(--ease-smooth), box-shadow var(--dur-grow) var(--ease-smooth); }
-.kpi:hover, .dcard:hover { transform: scale(1.02); box-shadow: var(--shadow-lift); z-index: 1; }
-.kpi.tone-dark, .dcard.tone-dark { background: var(--frame-2); color: var(--on-frame); --art-fill: var(--frame-2); --art-line: var(--art-line-dark); }
-.kpi.tone-cream, .dcard.tone-cream { background: var(--cream); color: var(--cream-ink); --art-fill: var(--cream); --art-line: var(--cream-ink); }
-.kpi > :not(.kpi-no, .kpi-label, .art) { grid-column: 1 / -1; }
-.kpi .art { position: absolute; top: var(--space-sm); right: var(--space-md); width: 5rem; max-height: 4rem; }
-.kpi-label { font-size: var(--text-md); font-weight: 600; color: inherit; }
-.kpi .figure { font-size: clamp(1.625rem, 1.2rem + 0.8vw, 2rem); font-weight: 700; line-height: 1.1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.kpi .note, .kpi .trend { font-size: var(--text-sm); }
-.note-group { display: grid; gap: var(--space-3xs); }
-.tone-cream .trend.up .icon { color: var(--approved); }
-.tone-cream .trend.down .icon { color: var(--caution); }
+/* D-178: panes. Each shows its name, one big figure and a few words; pressing it opens a drawer under its row with the rest,
+   joined to the pane like the tab of a folder to its sheet. The drawer follows its pane in the page, so it is read right after it;
+   "dense" lets the next panes fill up the row above the open drawer. */
+.panes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-flow: row dense; gap: var(--pane-gap); --pane-gap: var(--space-sm); }
+.panes.guest > .pane:is(:nth-child(1), :nth-child(3)) { grid-column: span 2; }
+.pane { --bg: var(--surface); --line: var(--border); --art-fill: var(--bg); --art-line: var(--ink); --quiet: var(--ink-muted); }
+.pane, .pane-more { --strong: var(--ink); background: var(--bg); color: var(--strong); border: var(--rule-hair) solid var(--line); border-radius: var(--radius-card); }
+.tone-dark:is(.pane, .pane-more) { --bg: var(--frame-2); --line: var(--frame-2); --quiet: var(--on-frame-muted); --art-line: var(--art-line-dark); --strong: var(--on-frame); }
+.tone-cream:is(.pane, .pane-more) { --bg: var(--cream); --line: var(--cream); --quiet: var(--cream-muted); --art-line: var(--cream-ink); --strong: var(--cream-ink); }
+.tone-plain:is(.pane, .pane-more) { --bg: var(--surface); --line: var(--border-strong); --quiet: var(--ink-muted); }
+.pane { position: relative; container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; align-items: baseline; gap: var(--space-3xs) var(--space-xs); padding: var(--space-sm) var(--space-md) var(--space-md); box-shadow: var(--shadow-panel);
+  animation: card-in 560ms var(--ease-out) calc(var(--n, 0) * 70ms) backwards; transition: transform var(--dur-grow) var(--ease-smooth), box-shadow var(--dur-grow) var(--ease-smooth); }
+.pane.full { grid-column: 1 / -1; }
+.pane:not(.open):hover { transform: scale(1.02); box-shadow: var(--shadow-lift); z-index: 1; }
+.pane.full:not(.open):hover { transform: scale(1.005); }
+.pane > :not(.kpi-no, .pane-cue) { grid-column: 1 / -1; }
+.pane h2 { font-size: var(--text-lg); font-weight: 700; letter-spacing: -0.015em; line-height: 1.25; color: inherit; }
+.pane h2 button { appearance: none; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pane h2 button::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: calc(var(--radius-card) - 1px); } /* the whole pane is the button */
+.pane h2 button:focus-visible { outline: none; }
+.pane h2 button:focus-visible::after { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.tone-dark h2 button:focus-visible::after { outline-color: var(--accent); outline-offset: -5px; }
+.panes + .empty { margin-top: var(--space-sm); }
+.pane > .kpi-no { grid-area: 1 / 1; }
+.pane-cue { grid-area: 1 / 2; display: inline-flex; align-items: center; gap: var(--space-2xs); font-size: var(--text-sm); font-weight: 600; color: var(--strong); }
+.pane-cue::after { content: ""; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform var(--dur-base) var(--ease-out); }
+.pane.open .pane-cue::after { transform: translateY(2px) rotate(-135deg); }
+.pane:hover .pane-cue span { text-decoration: underline; text-underline-offset: 0.2em; }
+/* the figure is as big as its pane and its own length (--len, the longest of its row) allow; the drawing stands beside it only where there is room, else it drops out of sight */
+.pane-fig { --size: clamp(1rem, min(165cqi / var(--len, 7), 1.6rem + 8.5cqi), 3.25rem); --h: calc(var(--size) * 1.12); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; height: var(--h); overflow: hidden; }
+.pane.full ~ .pane .pane-fig { --size: clamp(1rem, min(165cqi / var(--len, 7), 1.2rem + 7cqi), 2.5rem); } /* the four at the top matter most, so they are the biggest */
+.pane .figure { font-size: var(--size); font-weight: 700; line-height: 1.12; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pane .figure.words { letter-spacing: -0.02em; font-size: calc(var(--size) * 0.75); line-height: var(--h); }
+.pane .art { flex: none; width: auto; max-width: 6rem; height: calc(var(--h) * 0.9); }
+.pane .say b { font-weight: 600; color: var(--strong); }
+.pane .say { font-size: var(--text-sm); color: var(--quiet); overflow-wrap: anywhere; }
+.pane .kmeter { align-self: end; }
+.pane-more { grid-column: 1 / -1; display: grid; gap: var(--space-sm) var(--space-xl); padding: var(--space-md) var(--space-md) var(--space-lg); box-shadow: var(--shadow-panel); }
+@media (min-width: 64rem) { .pane-more:has(> .pane-chart) { grid-template-columns: minmax(14rem, 22rem) minmax(0, 1fr); } .pane-more:not(:has(> .pane-chart)) > .pane-notes { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); align-items: baseline; gap: var(--space-xl); } /* words alone stand side by side: a low drawer over the whole row */ }
+/* the join: the pane's own colour runs down into its drawer; at the edge of the page both share one straight side */
+.pane-more.at-start { border-start-start-radius: 0; }
+.pane-more.at-end { border-start-end-radius: 0; }
+.pane.open { z-index: 2; border-end-start-radius: 0; border-end-end-radius: 0; border-bottom-color: transparent; box-shadow: none; }
+.pane.open::before { content: ""; position: absolute; z-index: 0; top: calc(100% - 2px); left: -1px; right: -1px; background: var(--bg); border-inline: var(--rule-hair) solid var(--line); height: calc(var(--pane-gap) + 4px); }
+.pane-notes { display: grid; align-content: start; gap: var(--space-xs); min-width: 0; font-size: var(--text-md); }
+.pane-notes p { max-width: 60ch; }
+.pane-notes .exact { color: var(--quiet); }
+.pane-notes .exact b { color: var(--strong); font-weight: 700; font-variant-numeric: tabular-nums; }
+.pane-chart { min-width: 0; }
 .kmeter { display: block; height: 8px; border-radius: 4px; overflow: hidden; margin-top: var(--space-2xs); }
 .kmeter > span { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; transform-origin: left center; animation: grow 800ms var(--ease-out) 420ms both; }
 .tone-dark .kmeter { background: var(--track-dark); }
 .tone-dark .kmeter > span { background: var(--cream); }
 .tone-cream .kmeter { background: var(--track-cream); }
 .tone-cream .kmeter > span { background: var(--chart-eval); }
-
-.bento { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--space-sm); }
-.dcard { position: relative; grid-column: span 4; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: baseline; gap: var(--space-3xs) var(--space-xs); padding: var(--space-sm) var(--space-md) var(--space-md); border-radius: var(--radius-card); background: var(--surface); color: var(--ink); border: var(--rule-hair) solid var(--border); box-shadow: var(--shadow-panel);
-  animation: card-in 560ms var(--ease-out) calc((var(--n, 0) + 3) * 90ms) backwards; transition: transform var(--dur-grow) var(--ease-smooth), box-shadow var(--dur-grow) var(--ease-smooth); }
-.dcard { --art-fill: var(--surface); --art-line: var(--ink); }
-.dcard > :not(.kpi-no, h2, .art) { grid-column: 1 / -1; }
-.dcard.wide { grid-column: span 7; }
-.dcard.side { grid-column: span 5; }
-.dcard.full { grid-column: 1 / -1; }
 /* Where every request stands (D-110): one count per status, in work order */
-#dash-figures > .dcard.full { margin: 0 0 var(--space-sm); }
 .stand { list-style: none; margin: var(--space-2xs) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11.5rem, 45%), 1fr)); gap: var(--space-xs); }
 /* six across on computers: the work order (FOR EVALUATION to APPROVED FOR SAA) fills the first row */
 @media (min-width: 64rem) { .stand { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (min-width: 85rem) { .stand b { font-size: 1.75rem; } }
 .stand li { display: flex; align-items: center; gap: var(--space-xs); padding: var(--space-2xs) var(--space-sm); min-height: 44px; border-radius: var(--radius-input); background: var(--frame); border: var(--rule-hair) solid var(--frame-line); animation: rise 420ms var(--ease-out) calc(300ms + var(--r, 0) * 45ms) backwards; }
-.stand b { flex: none; min-width: 1.25ch; font-size: var(--text-xl); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--on-frame); }
+.stand b { flex: none; min-width: 1.25ch; font-size: 1.5rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--on-frame); }
 .stand span { min-width: 0; font-size: var(--text-xs); line-height: 1.35; color: var(--on-frame-muted); }
-@media (max-width: 30rem) { .stand { grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); } .stand li { min-height: 34px; } } /* one line per status, never a word cut in two */
+@media (max-width: 30rem) { .stand { grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); } .stand li { min-height: 34px; } .stand b { font-size: var(--text-xl); } } /* one line per status, never a word cut in two */
 .stand li.attn { border-color: var(--accent); }
 .stand li.attn b { color: var(--pastel-peach); }
 .stand li.zero b { color: var(--on-frame-muted); font-weight: 500; }
 /* Funds by source (D-110): a small real table */
-.srcs { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-.srcs th, .srcs td { padding: var(--space-xs) var(--space-2xs); border-bottom: var(--rule-hair) solid var(--border); text-align: left; vertical-align: top; }
-.srcs thead th { font-weight: 600; color: var(--cream-muted); }
+.srcs { --rule: var(--border); width: 100%; max-width: 56rem; border-collapse: collapse; font-size: var(--text-sm); }
+.tone-dark .srcs { --rule: var(--rule-dark); }
+.srcs th, .srcs td { padding: var(--space-xs) var(--space-2xs); border-bottom: var(--rule-hair) solid var(--rule); text-align: left; vertical-align: top; }
+.srcs thead th { font-weight: 600; color: var(--quiet); }
 .srcs .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.srcs tbody th { font-weight: 600; }
+.srcs tbody th { font-weight: 600; overflow-wrap: anywhere; }
 .srcs tbody td.num { font-weight: 700; }
-.srcs .way { display: block; white-space: nowrap; font-weight: 500; color: var(--cream-muted); }
+.srcs .way { display: block; font-weight: 500; color: var(--quiet); }
 .srcs td.over { color: var(--color-error); }
+.tone-dark .srcs td.over { color: var(--pastel-rose); }
 .srcs tbody tr { animation: rise 420ms var(--ease-out) calc(300ms + var(--r, 0) * 45ms) backwards; }
-/* D-155, D-170: on phones, and where the cards stand four in a row, the source's name takes a line of its own, so the three amounts always fit */
-@media (max-width: 30rem), (min-width: 85rem) {
-  .srcs, .srcs thead, .srcs tbody { display: block; }
-  .srcs tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: var(--rule-hair) solid var(--border); }
-  .srcs th, .srcs td { border-bottom: 0; }
-  .srcs thead th:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .srcs tbody th { grid-column: 1 / -1; padding-bottom: 0; overflow-wrap: anywhere; }
-  .srcs th.num, .srcs td.num { text-align: left; white-space: normal; }
+/* D-155, D-178: on phones the source's name takes a line of its own and each amount too, so the exact pesos always fit */
+@media (max-width: 30rem) {
+  .srcs, .srcs tbody, .srcs tr { display: block; }
+  .srcs thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .srcs tr { padding-block: var(--space-xs); border-bottom: var(--rule-hair) solid var(--rule); }
+  .srcs th, .srcs td { display: block; padding: var(--space-3xs) 0; border-bottom: 0; }
+  .srcs td.num { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--space-sm); }
+  .srcs td.num::before { content: attr(data-label); font-weight: 400; color: var(--quiet); }
 }
-.dcard.tone-dark, .dcard.tone-cream { border-color: transparent; }
-.dcard h2 { font-size: var(--text-lg); font-weight: 700; letter-spacing: -0.015em; color: inherit; }
-.dcard .sub { font-size: var(--text-sm); color: var(--ink-muted); margin-bottom: var(--space-2xs); max-width: 90ch; }
-.tone-dark .sub { color: var(--on-frame-muted); }
-.tone-cream .sub, .tone-cream .foot-note { color: var(--cream-muted); }
-.dcard.has-art h2, .dcard.has-art > .sub { padding-right: 4.5rem; }
-.dcard .art { position: absolute; top: var(--space-xs); right: var(--space-sm); width: 4.5rem; max-height: 3.5rem; }
-.dcard .figure { font-size: clamp(1.625rem, 1.2rem + 0.8vw, 2rem); font-weight: 700; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-.dcard.docs .art { width: 6rem; max-height: 4.75rem; }
-.dcard .more { margin-top: auto; font-size: var(--text-sm); font-weight: 600; color: var(--dpwh-navy); align-self: end; width: fit-content; min-height: var(--control); display: inline-flex; align-items: center; }
-.dcard .more::after { content: "\2192"; margin-left: var(--space-xs); transition: transform 260ms var(--ease-out); }
-.dcard .more:hover::after { transform: translateX(4px); }
-.foot-note { font-size: var(--text-sm); color: var(--ink-muted); margin-top: var(--space-xs); }
+.pane-more .more { font-size: var(--text-sm); font-weight: 600; color: var(--dpwh-navy); width: fit-content; min-height: var(--control); display: inline-flex; align-items: center; }
+.pane-more .more::after { content: "\2192"; margin-left: var(--space-xs); transition: transform 260ms var(--ease-out); }
+.pane-more .more:hover::after { transform: translateX(4px); }
 .legend { display: flex; flex-wrap: wrap; gap: var(--space-md); list-style: none; padding: 0; margin: 0 0 var(--space-xs); font-size: var(--text-sm); color: var(--ink-muted); }
 .legend li { display: inline-flex; align-items: center; gap: var(--space-xs); }
 .legend .sw { width: 12px; height: 12px; border-radius: 3px; background: var(--chart-req); }
@@ -391,13 +409,7 @@ body[data-view="home"] main { padding-bottom: var(--space-2xl); }
 .flow .attn .dot, .flow .attn .fbar { background: var(--accent); }
 .flow td.num { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--on-frame); }
 .flow tr.zero th[scope="row"], .flow tr.zero td.num { color: var(--on-frame-muted); font-weight: 500; }
-/* a laptop or tablet: four figure cards in two rows, the bento in two columns */
-@media (min-width: 48rem) and (max-width: 74.99rem) {
-  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .bento > .dcard.wide, .bento > .dcard.side { grid-column: 1 / -1; }
-  .bento > .dcard { grid-column: span 6; }
-  .bento > .dcard.equip { grid-column: 1 / -1; }
-}
+@media (max-width: 63.99rem) { .panes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .panes.guest > .pane:nth-child(n) { grid-column: auto; } .panes.guest > .pane.full { grid-column: 1 / -1; } }
 /* D-170: on a computer the filters stand beside the page's name, and all the charts share one row, so the whole summary is one screen */
 @media (min-width: 75rem) {
   [data-page="dashboard"]:not([hidden]) { display: grid; grid-template-columns: auto minmax(0, 48rem); justify-content: space-between; align-items: end; column-gap: var(--space-lg); }
@@ -405,34 +417,22 @@ body[data-view="home"] main { padding-bottom: var(--space-2xl); }
   #dash-body { display: contents; }
   #dash-body > :not(.dash-filters) { grid-column: 1 / -1; min-width: 0; }
 }
-@media (min-width: 85rem) {
-  .dcard.full:has(> .stand) { grid-template-columns: auto auto minmax(0, 1fr); }
-  .dcard.full:has(> .stand) > .sub { grid-column: 3; }
-  .bento:has(> .side) { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 0.75fr); grid-template-rows: auto minmax(0, 1fr); }
-  .bento:has(> .side) > .dcard { grid-column: 2; grid-row: 1 / span 2; }
-  .bento:has(> .side) > .dcard.wide { grid-column: 1; }
-  .bento:has(> .side) > .dcard.side { grid-column: 3; grid-row: 1; }
-  .bento:has(> .side) > .dcard.docs { grid-column: 3; grid-row: 2; }
-  .bento:has(> .side) > .dcard.equip { grid-column: 4; }
-  .bento:has(> .side) > .equip .hbars.short tbody tr { grid-template-columns: 3.75rem minmax(0, 1fr); column-gap: var(--space-2xs); }
-  .bento:has(> .side) > .equip.has-art :is(h2, .sub) { padding-right: 0; }
-  .bento:has(> .side) > .equip.has-art { padding-bottom: 4.5rem; }
-  .bento:has(> .side) > .equip > .art { top: auto; bottom: var(--space-sm); }
-}
-.tone-dark .note, .tone-dark .trend { color: var(--on-frame-muted); }
-.tone-cream .note, .tone-cream .trend { color: var(--cream-muted); }
+.tone-dark .trend { color: var(--on-frame-muted); }
+.tone-cream .trend { color: var(--cream-muted); }
+.tone-cream .trend.up .icon { color: var(--approved); }
+.tone-cream .trend.down .icon { color: var(--caution); }
 .trend { display: flex; gap: var(--space-xs); align-items: flex-start; font-size: var(--text-sm); color: var(--ink); margin-top: var(--space-2xs); }
 .trend .icon { width: 18px; height: 18px; flex: none; margin-top: 1px; }
 .trend.up .icon { color: var(--pastel-mint); }
 .trend.down .icon { color: var(--pastel-peach); }
 .trend.flat .icon { color: currentColor; }
 .icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: inline-block; }
-.kpis.skeleton .kpi { animation: none; min-height: 8rem; align-content: end; }
-.kpis.skeleton .kpi span { position: relative; overflow: hidden; display: block; height: 14px; width: 55%; border-radius: 4px; background: var(--skeleton-cream); }
-.kpis.skeleton .kpi.tone-dark span { background: var(--skeleton-dark); }
-.kpis.skeleton .kpi span.tall { height: 48px; width: 40%; margin-top: var(--space-xs); }
+.panes.skeleton .pane { animation: none; min-height: 8rem; align-content: end; }
+.panes.skeleton .pane span { position: relative; overflow: hidden; display: block; height: 14px; width: 55%; border-radius: 4px; background: var(--skeleton-cream); }
+.panes.skeleton .pane.tone-dark span { background: var(--skeleton-dark); }
+.panes.skeleton .pane span.tall { height: 48px; width: 40%; margin-top: var(--space-xs); }
 /* redraws with fresh figures change the numbers only; nothing moves again */
-.calm .tile, .calm .kpi, .calm .dcard, .tiles.calm .tile, .calm .art path, .calm .meter > span, .calm .kmeter > span, .calm .hbar, .calm .fbar, .calm .hbars tbody tr, .calm .flow tbody tr, .calm .ledger tbody tr, .calm .stand li, .calm .srcs tbody tr { animation: none !important; }
+.calm .tile, .calm .pane, .tiles.calm .tile, .calm .art path, .calm .meter > span, .calm .kmeter > span, .calm .hbar, .calm .fbar, .calm .hbars tbody tr, .calm .flow tbody tr, .calm .ledger tbody tr, .calm .stand li, .calm .srcs tbody tr { animation: none !important; }
 /* ---------- welcome page (D-082): the first screen for anyone not signed in ----------
  * Words and the Google button on a cream card, the hard-hat eagle on the charcoal panel.
  * No floating menu here: the card's own buttons are the way in. */
@@ -552,7 +552,7 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
 .ledger .confirm { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
 .ledger .confirm p { flex-basis: 100%; max-width: none; font-size: var(--text-sm); }
 .skeleton td .v span { position: relative; overflow: hidden; display: block; min-width: 3rem; height: 12px; border-radius: 4px; background: var(--surface-alt); }
-.skeleton td .v span::after, .kpis.skeleton .kpi span::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--surface), transparent); transform: translateX(-100%); animation: shimmer 1.4s var(--ease-in-out) infinite; }
+.skeleton td .v span::after, .panes.skeleton .pane span::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--surface), transparent); transform: translateX(-100%); animation: shimmer 1.4s var(--ease-in-out) infinite; }
 @keyframes shimmer { to { transform: translateX(100%); } }
 .empty { padding: var(--card-pad); background: var(--surface); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-panel); max-width: 40rem; }
 .empty .empty-icon { width: 32px; height: 32px; color: var(--accent); margin-bottom: var(--space-sm); }
@@ -561,12 +561,11 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
 
 @media (max-width: 47.99rem) {
   .tiles { grid-template-columns: minmax(0, 1fr); }
-  .kpis, .kpis.two { grid-template-columns: repeat(auto-fit, minmax(9.25rem, 1fr)); }
-  .kpi { padding-inline: var(--space-sm); }
-  .kpi .figure { font-size: 1.375rem; }
-  .kpi .art { display: none; }
+  .panes { --pane-gap: var(--space-xs); }
+  .pane { padding: var(--space-sm); }
+  .pane-more { padding: var(--space-md) var(--space-sm); }
+  .pane:nth-child(n+5):not(.full) h2 { display: grid; align-content: end; min-height: 2lh; } /* two panes side by side: their figures stay level when one name takes two lines */
   .dash-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .bento > .dcard, .bento > .dcard.wide, .bento > .dcard.side { grid-column: 1 / -1; }
   .hbars:not(.short) tbody tr { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-2xs); }
   .hbars:not(.short) td { grid-column: 1; }
   .hbars.two th[scope="row"] { grid-row: auto; }
@@ -630,7 +629,14 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
   .tile.tone-dark { background: var(--surface); color: var(--ink); border: 1px solid var(--ink); --art-fill: var(--surface); --art-line: var(--ink); }
   .brand { color: var(--ink); }
   .brand-text span { color: var(--ink-muted); }
-  .tile, .kpi, .dcard, .ledger, .empty, .panel { box-shadow: none; break-inside: avoid; animation: none; }
+  .pane-more[hidden] { display: grid !important; } /* a printed dashboard has every drawer open (D-178) */
+  .pane-cue { display: none; }
+  .pane-more tbody tr, .pane-more .hbar, .pane .kmeter > span, .stand li { animation: none !important; } /* a drawer that opens for the printer is there at once */
+  .tone-dark:is(.pane, .pane-more) { --bg: var(--surface); --line: var(--ink); --quiet: var(--ink-muted); --strong: var(--ink); --art-line: var(--ink); }
+  .tone-dark .srcs { --rule: var(--border); }
+  .stand li { background: var(--surface); }
+  .stand li :is(b, span) { color: var(--ink) !important; }
+  .tile, .pane, .pane-more, .ledger, .empty, .panel { box-shadow: none; break-inside: avoid; animation: none; }
   .meter > span { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
 
@@ -959,7 +965,7 @@ th.num .sorter { flex-direction: row-reverse; }
   .mascot, .loading-title, .loading-step { animation: fade-in 400ms var(--ease-out) both !important; }
   .loading-screen.leaving { animation: ml-fade-away 320ms var(--ease-out) both !important; }
   .loading-screen.leaving .loading-inner { animation: none !important; }
-  .tile:hover, .tile:focus-visible, .kpi:hover, .dcard:hover, .tile:hover .art, .tile:hover .tile-title::after, .btn:hover { transform: none; }
+  .tile:hover, .tile:focus-visible, .pane:not(.open):hover, .tile:hover .art, .tile:hover .tile-title::after, .btn:hover { transform: none; }
   .open-from-centre { animation: none !important; }
 }
 @media print { .loading-screen { display: none !important; } }
@@ -981,7 +987,8 @@ th.num .sorter { flex-direction: row-reverse; }
 .part-tabs { margin-bottom: var(--space-md); }
 .part-tabs a { flex: none; padding-inline: var(--space-md); font-size: var(--text-md); }
 .part { display: grid; grid-template-columns: minmax(0, 1fr); }
-@media (max-width: 24rem) { .part-tabs a { padding-inline: var(--space-xs); font-size: var(--text-sm); } }
+@media (max-width: 30rem) { .part-tabs a { flex: 0 1 auto; padding-inline: var(--space-xs); line-height: 1.2; } }
+@media (max-width: 24rem) { .part-tabs a { font-size: var(--text-sm); } } /* the longest name takes two lines, so all three show */
 /* D-161: the key to the short forms on this page */
 .short-forms { margin-top: var(--space-md); }
 form.fields .short-forms { margin: 0; }
@@ -1076,7 +1083,7 @@ form.fields .short-forms { margin: 0; }
 /* request page: allotment review editor (slice 3 PR 3) */
 .allot-editor { display: grid; gap: var(--space-2xs); scroll-margin-top: var(--space-xs); }
 /* minmax(0, 1fr): a wide table the AI read scrolls in its own box; it must never stretch the form under the file preview (D-152). */
-.allot-editor form, .read-view { grid-template-columns: minmax(0, 1fr); }
+.allot-editor form { grid-template-columns: minmax(0, 1fr); }
 .allot-editor form { display: grid; gap: var(--space-xs); }
 .allot-editor .field { max-width: 20rem; }
 /* D-169: one line per work item: tick, what it is, its figures, remove. The fields are plain cells with a line under them, so the
@@ -1106,11 +1113,19 @@ form.fields .short-forms { margin: 0; }
 .dupa h3 { font-size: var(--text-md); margin: 0; }
 .dupa .chip { margin-left: var(--space-2xs); }
 /* D-141: what the AI read from the program of work: the heading facts, then every table as laid out in the file */
-.read-view { display: grid; gap: var(--space-xs); margin-top: var(--space-md); }
-.read-view h3 { font-size: var(--text-md); margin: 0; }
-.read-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: var(--space-2xs) var(--space-md); margin: 0; font-size: var(--text-sm); }
-.read-facts dt { font-size: var(--text-xs); color: var(--ink-muted); }
-.read-facts dd { margin: 0; overflow-wrap: anywhere; }
+/* D-180: the facts of a file in named groups, like the parts of a form: the name of a fact small and grey on the left, what the file says dark and bold on the right */
+.fact-groups { columns: 17.5rem; column-gap: var(--space-sm); } /* small groups stack in one column, so no box stands half empty */
+.fact-group { break-inside: avoid; margin-bottom: var(--space-sm); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-panel); background: var(--surface); overflow: hidden; }
+.fact-group > h3 { max-width: none; margin: 0; padding: var(--space-xs) var(--space-sm); background: var(--thead); border-bottom: var(--rule-hair) solid var(--border); font-size: var(--text-sm); font-weight: 600; color: var(--dpwh-navy-deep); }
+.read-facts { margin: 0; padding: var(--space-2xs) var(--space-sm); }
+.read-facts > div { display: grid; grid-template-columns: minmax(6.75rem, 5fr) minmax(0, 7fr); gap: var(--space-sm); align-items: baseline; padding-block: var(--space-xs); }
+.read-facts > div + div { border-top: var(--rule-hair) solid var(--border); }
+.read-facts dt { font-size: var(--text-sm); line-height: 1.35; color: var(--ink-muted); overflow-wrap: anywhere; } /* one long word in a label must never cover the value beside it */
+.read-facts dd { margin: 0; font-size: var(--text-md); font-weight: 600; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
+/* while checking a reading: the order of the file, close together, so the lines to check come sooner */
+.read-facts.in-file { columns: 17rem; column-gap: var(--space-md); padding: 0; }
+.read-facts.in-file > div { break-inside: avoid; padding-block: var(--space-2xs); border: 0; border-bottom: var(--rule-hair) solid var(--border); }
+.read-facts.in-file dd { font-size: var(--text-sm); }
 .read-table { border: var(--rule-hair) solid var(--border); border-radius: var(--radius-panel); background: var(--surface); }
 .read-table summary { cursor: pointer; min-height: calc(var(--control) - 2px); align-content: center; padding: 0 var(--space-sm); font-size: var(--text-sm); font-weight: 600; }
 .read-table summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
@@ -1415,6 +1430,7 @@ form.fields.wide .notice { max-width: none; }
 .ledger.changes .ch-label + .ch-move + .ch-label { margin-top: var(--space-xs); }
 button:disabled[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 .fund-block h3.sub-head { font-size: var(--text-md); margin-bottom: var(--space-xs); }
+#details h3.sub-head { margin: var(--space-xs) 0 0; }
 .notice .help { color: var(--ink); }
 
 /* D-153: checking a reading against the file, in the order of the file. The bar with the count, the total and Save stays in view. */
@@ -1540,7 +1556,7 @@ button:disabled[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 /* ---- tabs inside a page: one orange line that slides to the tab you pick ---- */
 .tabs.has-mark { position: relative; }
 .tabs.has-mark a[aria-current] { border-bottom-color: transparent; }
-.tabs-mark { position: absolute; left: 0; bottom: 0; width: 1px; height: 2px; background: var(--accent); transform-origin: left center; transition: transform 300ms var(--ease-out); pointer-events: none; }
+.tabs-mark { position: absolute; left: 0; bottom: 0; width: 200px; height: 2px; background: var(--accent); transform-origin: left center; transition: transform 300ms var(--ease-out); pointer-events: none; }
 
 /* ---- content that changes in place: old figures stay, dimmed, until the fresh ones are in; the saved part glows ---- */
 .refreshing { opacity: 0.55; transition: opacity var(--dur-base) var(--ease-out) 120ms; }
