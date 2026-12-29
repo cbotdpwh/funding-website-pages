@@ -307,76 +307,194 @@
     setTimeout(function () { node.classList.remove('just-saved'); }, 2200);
   }
 
-  // ---------- a pane that grows into its details (D-182) ----------
-  // Like Morph in PowerPoint: what stands on both pictures travels from its old place to its new one. The sheet with the
-  // details grows out of the pane that was pressed, and the panes below glide out of the way. Another pane of the same row
-  // takes over the sheet: its size, colour and words change while it stays where it is.
-  // was, now: the open pane and the pane to open (either may be null); the sheet is the element after its pane.
+  // ---------- a pane that grows into its details (D-182, D-183) ----------
+  // The pressed pane is one shape from start to end: its lower edge goes down and it widens to the whole row for the
+  // description (first expansion), then it goes on down for the details, which come one after the other (second). What stands
+  // below keeps its distance to that edge, so it is pushed and never jumps. The shape is one outline drawn behind the words.
+  // All of it follows from one number per pane, u: the milliseconds it has grown. Closing runs u back, so a second press
+  // halfway simply turns the movement round.
+  // was, now: the open pane and the pane to open (either may be null); a pane's sheet is the element after it.
   // change(): puts the page in its new state at once, so a screen reader and the keyboard never wait for the movement.
-  var MORPH_MS = 620, MORPH = 'cubic-bezier(0.5, 0, 0.15, 1)', morphing = null; // starts softly, lands softly
+  var GROW = { down: 440, side: 120, rest: 390, fade: 240, hush: 130, back: 1.5, most: 2600 }, growing = null;
+  // Starts and lands softly. t: how much of the time has gone, 0 to 1.
+  function soft(t) { return t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.pow(1 - Math.pow(t, 1.7), 2.8); }
+  function mix(a, b, k) { return a + (b - a) * k; }
+
+  // Where the edges are after u milliseconds. ext: how far the pane's lower edge has moved down; l, r: how far its sides still are from the row's ends.
+  function edges(i, u) {
+    var side = 1 - soft((u - GROW.side) / i.sideMs);
+    return { ext: (i.gap + i.low) * soft(u / GROW.down) + (i.tall - i.low) * soft((u - GROW.rest) / i.restMs), l: i.l * side, r: i.r * side };
+  }
+
+  // A closed outline with round corners. pts: [x, y, radius], clockwise; a corner that turns inwards is rounded the other way.
+  function rounded(pts) {
+    return pts.map(function (p, n) {
+      var a = pts[(n + pts.length - 1) % pts.length], b = pts[(n + 1) % pts.length], r = Math.max(0, p[2]);
+      var ix = Math.sign(p[0] - a[0]), iy = Math.sign(p[1] - a[1]), ox = Math.sign(b[0] - p[0]), oy = Math.sign(b[1] - p[1]);
+      var f = function (v) { return v.toFixed(2); };
+      return (n ? 'L' : 'M') + f(p[0] - ix * r) + ' ' + f(p[1] - iy * r) + 'A' + f(r) + ' ' + f(r) + ' 0 0 ' + (ix * oy - iy * ox > 0 ? 1 : 0) + ' ' + f(p[0] + ox * r) + ' ' + f(p[1] + oy * r);
+    }).join('') + 'Z';
+  }
+  // The pane (x0, y0, x1, its lower edge y1) and its sheet (s0 to s1, from t down to b) as one outline.
+  function outline(x0, y0, x1, y1, s0, s1, t, b, R, nook) {
+    var deep = b - t, box = function (l, u, r, d, q) { q = Math.min(q, (d - u) / 2); return rounded([[l, u, q], [r, u, q], [r, d, q], [l, d, q]]); };
+    if (deep <= 0.5) return box(x0, y0, x1, y1, R);
+    var pts = [[x0, y0, R], [x1, y0, R]], more = function (o, right) {
+      var x = right ? x1 : x0, s = right ? s1 : s0;
+      if (o <= 0.5) { pts.push([x, b, Math.min(R, b - y0 - R)]); return; }
+      var up = Math.min(R, o / 2, deep / 2), c = [[x, t, Math.min(nook, o / 2)], [s, t, up], [s, b, Math.min(R, deep - up)]];
+      pts = pts.concat(right ? c : c.reverse());
+    };
+    more(s1 - x1, true); more(x0 - s0, false);
+    return rounded(pts);
+  }
+
   function morph(grid, was, now, change) {
     var root = document.documentElement, held = now || was, sheet = function (p) { return p.nextElementSibling; };
     if (!held) return;
-    var y = function () { return grid.getBoundingClientRect().top + held.offsetTop; }; // not the pane's own box: it swells under the mouse
-    var top = y(), from = was && look(sheet(was)), before = now && morphing && morphing.on === grid && sheet(now).classList.contains('folding') ? look(sheet(now)) : null;
-    if (morphing) morphing.end();
-    var old = was && sheet(was), next = now && sheet(now), row = was && now && was.offsetTop === now.offsetTop, live = !still() && !!grid.animate;
-    var paint = function (d) { var c = getComputedStyle(d); return { backgroundColor: c.backgroundColor, borderColor: c.borderBottomColor }; }, colour = row && paint(old);
-    if (old && live) { old.style.top = old.offsetTop + 'px'; old.classList.add('folding', 'aside'); old.inert = true; } // aside: out of the way while the new places are measured
+    if (growing && growing.grid !== grid) growing.end();
+    var middle = function () { var b = held.getBoundingClientRect(); return b.top + b.height / 2; }; // a pane swells around its middle under the mouse, so this point stays
+    var top = held.getBoundingClientRect().top, at = middle();
+    if (still() || !window.requestAnimationFrame) { change(); window.scrollBy({ top: middle() - at + bring(), behavior: 'instant' }); return; }
+
+    var g = growing || (growing = start()), find = function (p) { return g.items.filter(function (i) { return i.pane === p; })[0]; };
+    if (was && !find(was)) g.items.push(item(was, true)); // it stood open and still
     change();
-    var gap = parseFloat(getComputedStyle(held).marginBottom) || 0, end = top;
-    if (now) { // bring the sheet into view, but never push its pane off the top
-      var over = top + next.offsetTop + next.offsetHeight - now.offsetTop - (window.innerHeight - 88), room = top - 12;
-      if (over > 0 && room > 0) end = top - Math.min(over, room);
-    }
-    var steer = function (part) { window.scrollBy({ top: y() - (top + (end - top) * part), behavior: 'instant' }); };
-    if (!live) { steer(1); return; }
+    g.items.forEach(function (i) { i.dir = i.pane === now ? 1 : -1; i.sheet.classList.toggle('folding', i.dir < 0); i.sheet.inert = i.dir < 0; });
+    if (now && !find(now)) g.items.push(item(now, false));
+    // Two panes of one row: one folds up while the other grows over it. They share the space under the row, so only one of
+    // the two sheets takes up room in the page, and what is below stays under the lower edge of the two.
+    g.items.forEach(function (i) {
+      i.row = g.items.filter(function (x) { return x.pane.offsetTop === i.pane.offsetTop; });
+      i.lead = i.row.filter(function (x) { return x.dir > 0; })[0] || i.row[0];
+      i.sheet.classList.toggle('aside', i.lead !== i);
+    });
+    g.held = held; g.top = at; g.middle = middle; g.free = false; g.go = 0; g.since = null; g.shift = bring();
+    g.long = Math.max.apply(null, g.items.map(function (i) { return i.dir > 0 ? i.total - i.u : i.u / GROW.back; }).concat(1));
+    g.draw(0);
 
-    var runs = [], on = true;
-    var run = function (n, frames, opts) { var a = n.animate(frames, Object.assign({ duration: MORPH_MS, easing: MORPH, fill: 'both' }, opts)); runs.push(a); return a; };
-    var lead = null, r = getComputedStyle(held).borderTopLeftRadius;
-    if (next) {
-      var h = next.offsetHeight, tall = Math.max(h, row ? from.tall : 0), start = row ? { marginBottom: gap + from.tall - tall + 'px', clipPath: cut(0, 0, tall - from.tall, 0, r, r, r) } : before || folded(now, next);
-      lead = run(next, [start, { marginBottom: gap + 'px', clipPath: cut(0, 0, 0, 0, next.classList.contains('at-start') ? '0px' : r, next.classList.contains('at-end') ? '0px' : r, r) }]);
-      if (tall > h) run(next, [{ height: tall + 'px' }, { height: h + 'px' }]); // the sheet was taller for the other pane
-      if (!before) [].forEach.call(next.children, function (c) { run(c, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: MORPH_MS * 0.45, delay: MORPH_MS * (row ? 0.15 : 0.55), easing: OUT }); }); // words come once the sheet is wide enough not to cut them
+    // How far the page has to move so that the new sheet is in view, without pushing its pane off the top.
+    function bring() {
+      if (!now) return 0;
+      var over = top + now.offsetHeight + sheet(now).offsetHeight + 16 - (window.innerHeight - 88), room = top - 12;
+      return over > 0 && room > 0 ? Math.min(over, room) : 0;
     }
-    if (old) {
-      if (row) run(next, [colour, paint(next)], { duration: MORPH_MS * 0.45 }); // one sheet that changes its colour; of the old one only the words are left, on top
-      else {
-        old.classList.remove('aside'); was.classList.add('joined');
-        var back = run(old, [{ marginBottom: from.marginBottom, clipPath: from.clipPath }, folded(was, old)]);
-        lead = lead || back;
-      }
-      [].forEach.call(old.children, function (c) { run(c, [{ opacity: 1 }, { opacity: 0 }], { duration: MORPH_MS * 0.3, easing: OUT }); });
-    }
-    root.classList.add('morphing');
-    // The pressed pane keeps its place (or moves calmly to where its sheet fits), whatever opens or closes above it.
-    var free = function () { on = false; };
-    window.addEventListener('wheel', free, { passive: true }); window.addEventListener('touchmove', free, { passive: true });
-    var me = morphing = { on: grid, end: function () {
-      if (morphing !== me) return;
-      morphing = null;
-      runs.forEach(function (a) { a.cancel(); });
-      if (old) { old.classList.remove('folding', 'aside'); old.style.top = ''; old.inert = false; if (!was.classList.contains('open')) was.classList.remove('joined'); }
-      root.classList.remove('morphing');
-      window.removeEventListener('wheel', free); window.removeEventListener('touchmove', free);
-    } };
-    (function frame() {
-      if (morphing !== me) return;
-      if (!grid.isConnected) { me.end(); return; } // fresh figures drew the page again
-      var part = lead.effect.getComputedTiming().progress, done = lead.playState === 'finished';
-      if (on) steer(done || part === null ? 1 : part);
-      if (done) me.end(); else requestAnimationFrame(frame);
-    })();
 
-    // How a sheet looks right now, also halfway: tall = the height it takes up without its gap.
-    function look(d) { var c = getComputedStyle(d), g = parseFloat(getComputedStyle(d.previousElementSibling).marginBottom) || 0; return { marginBottom: c.marginBottom, clipPath: c.clipPath === 'none' ? cut(0, 0, 0, 0, c.borderTopLeftRadius, c.borderTopRightRadius, c.borderBottomLeftRadius) : c.clipPath, tall: d.offsetHeight + parseFloat(c.marginBottom) - g }; }
-    function cut(t, rt, b, l, tl, tr, low) { return 'inset(' + [t, rt, b, l].map(function (v) { return v + 'px'; }).join(' ') + ' round ' + [tl, tr, low, low].join(' ') + ')'; }
-    // Folded up behind its pane: as wide as the pane, no height, and the rows below closed up.
-    function folded(p, d) { var l = p.offsetLeft - d.offsetLeft; return { marginBottom: -d.offsetHeight + 'px', clipPath: cut(0, Math.max(0, d.offsetWidth - l - p.offsetWidth), d.offsetHeight, Math.max(0, l), '0px', '0px', r) }; }
+    // Everything about one pane that does not change on the way.
+    function item(p, open) {
+      var d = sheet(p), c = getComputedStyle(p), dpr = window.devicePixelRatio || 1, hair = c.borderTopWidth === '0px' ? 0 : Math.max(1, Math.floor(dpr)) / dpr;
+      var i = { pane: p, sheet: d, u: 0, dir: 1, fill: c.backgroundColor, line: c.borderTopColor, hair: hair, round: parseFloat(c.borderTopLeftRadius) || 0, dpr: dpr };
+      p.classList.add('growing'); d.classList.add('growing');
+      i.high = parseFloat(getComputedStyle(p).height); i.gap = parseFloat(getComputedStyle(p).marginBottom) || 0;
+      var box = d.getBoundingClientRect(), g0 = grid.getBoundingClientRect(), chart = d.querySelector(':scope > .pane-chart');
+      i.tall = box.height; i.wide = box.width; i.low = chart ? chart.getBoundingClientRect().top - box.top : box.height;
+      i.l = Math.max(0, p.offsetLeft - d.offsetLeft); i.r = Math.max(0, i.wide - i.l - p.offsetWidth);
+      if (i.l < 2) i.l = 0;
+      if (i.r < 2) i.r = 0;
+      i.restMs = 300 + Math.min(180, (i.tall - i.low) * 0.6); i.sideMs = 190 + Math.min(210, Math.max(i.l, i.r) * 0.25);
+      i.total = Math.max(GROW.down, i.l || i.r ? GROW.side + i.sideMs : 0, i.tall > i.low + 1 ? GROW.rest + i.restMs : 0);
+      // The words: each part shows once the shape is big enough to hold all of it, so none is ever cut; the details follow one by one.
+      var parts = [].slice.call(d.querySelectorAll('.pane-notes > *')), rows = chart ? [].slice.call(chart.querySelectorAll('.legend, .chart-title, thead, tbody tr, .btn')) : [], last = 0;
+      i.words = parts.concat(rows).map(function (n, k) {
+        var b = n.getBoundingClientRect(), low = b.bottom - box.top + 9, l = b.left - box.left, r = box.right - b.right, u = 0, e;
+        for (; u < i.total; u += 15) { e = edges(i, u); if (e.ext - i.gap >= low && (k < parts.length ? e.l + e.r <= r : e.l <= l && e.r <= r)) break; }
+        if (k >= parts.length) u = Math.max(u, last + (k === parts.length ? 60 : 35));
+        else u = Math.max(u, last);
+        last = Math.max(last, Math.min(u, i.total + 200));
+        if (!open) n.style.setProperty('--wait', Math.round(last + 60) + 'ms'); // its bar grows as it comes
+        return { n: n, at: last, o: open ? 1 : 0, rides: k < parts.length };
+      });
+      i.total = Math.max(i.total, last + GROW.fade);
+      if (open) i.u = i.total;
+      i.skin = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); i.skin.setAttribute('class', 'pane-skin'); i.skin.setAttribute('aria-hidden', 'true');
+      i.path = i.skin.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'path'));
+      i.path.style.fill = i.fill; i.path.style.stroke = i.line; i.path.style.strokeWidth = hair;
+      grid.appendChild(i.skin);
+      return i;
+    }
+
+    function start() {
+      var me = { grid: grid, items: [] }, last = null;
+      me.free = false;
+      var end = function () { me.end(); }, free = function (e) { // the person scrolls, with the wheel, a finger, a key or the scroll bar: the page is theirs
+        if (e.type === 'keydown' ? /^(Page|Home|End|Arrow)/.test(e.key) : e.type !== 'pointerdown' || e.clientX >= root.clientWidth) me.free = true;
+      };
+      var hands = ['wheel', 'touchmove', 'keydown', 'pointerdown'];
+      hands.forEach(function (n) { window.addEventListener(n, free, { passive: true }); });
+      window.addEventListener('resize', end); window.addEventListener('beforeprint', end);
+      root.classList.add('morphing');
+      me.settle = function (i) { // this pane stands still again: the style sheet takes over
+        me.items = me.items.filter(function (x) { return x !== i; });
+        me.items.forEach(function (x) { // one of its row that is still on its way takes the space over
+          x.row = x.row.filter(function (y) { return y !== i; });
+          if (x.lead === i) { x.row.forEach(function (y) { y.lead = x.row[0]; }); x.lead.sheet.classList.remove('aside'); x.lead.sheet.style.top = ''; }
+        });
+        i.skin.remove(); i.pane.classList.remove('growing'); i.sheet.classList.remove('growing', 'folding', 'aside'); i.sheet.inert = false;
+        i.sheet.style.top = i.sheet.style.marginBottom = i.sheet.style.clipPath = '';
+        i.words.forEach(function (w) { w.n.style.opacity = w.n.style.transform = ''; });
+      };
+      me.end = function () {
+        if (growing !== me) return;
+        growing = null;
+        me.items.slice().forEach(me.settle);
+        root.classList.remove('morphing');
+        hands.forEach(function (n) { window.removeEventListener(n, free); });
+        window.removeEventListener('resize', end); window.removeEventListener('beforeprint', end);
+      };
+      me.draw = function (ms) {
+        me.go += ms;
+        me.items.slice().forEach(function (i) {
+          i.u = Math.max(0, Math.min(i.total, i.u + ms * (i.dir > 0 ? 1 : -GROW.back)));
+          if (ms && (i.dir > 0 ? i.u >= i.total : i.u <= 0)) me.settle(i);
+        });
+        // first everything is put in its place, then it is measured once and drawn
+        me.items.forEach(function (i) { i.now = edges(i, i.u); });
+        me.items.forEach(function (i) {
+          var e = i.now, deep = Math.max(0, e.ext - i.gap), alone = i.lead === i || !(i.lead.dir > 0);
+          if (i.lead === i) i.sheet.style.marginBottom = Math.max.apply(null, i.row.map(function (x) { return x.now.ext; })) - i.tall + 'px'; // pushes what is below by as much as the edge has moved
+          i.sheet.style.clipPath = 'inset(0 ' + e.r + 'px ' + Math.max(0, i.tall - deep) + 'px ' + e.l + 'px)';
+          i.words.forEach(function (w) {
+            var to = alone ? Math.max(0, Math.min(1, (i.u - w.at) / GROW.fade)) : 0; // under a pane that grows over it the old words go first
+            var o = w.o = Math.max(w.o - ms / GROW.hush, Math.min(ms ? w.o + ms / GROW.fade : w.o, to)), k = 1 - Math.pow(1 - o, 2), x = w.rides ? e.l : 0; // the description rides along with the left edge
+            w.n.style.opacity = o >= 1 ? '' : k.toFixed(3);
+            w.n.style.transform = o >= 1 && !x ? '' : 'translate(' + x.toFixed(2) + 'px, ' + ((1 - k) * 10).toFixed(2) + 'px)';
+          });
+        });
+        if (!me.free && me.items.length) {
+          var part = soft(me.go / me.long);
+          window.scrollBy({ top: me.middle() - (me.top - me.shift * part), behavior: 'instant' });
+        }
+        var o = grid.getBoundingClientRect();
+        me.items.forEach(function (i) {
+          var e = i.now, p = i.pane.getBoundingClientRect(), h = i.hair / 2, base = p.top + p.height / 2 + i.high / 2; // where its lower edge stands without the swelling
+          var x = function (v, side) { return Math.round(v * i.dpr) / i.dpr - o.left + side * h; }, y = function (v, side) { return Math.round(v * i.dpr) / i.dpr - o.top + side * h; };
+          i.path.setAttribute('d', outline(x(p.left, 1), y(p.top, 1), x(p.right, -1), y(p.bottom + Math.min(i.gap, e.ext), -1), e.l ? x(o.left + e.l, 1) : x(o.left, 1), x(o.right - e.r, -1),
+            y(base + i.gap, 1), y(base + e.ext, -1), i.round - h, i.gap));
+          i.skin.style.zIndex = i.lead === i ? -1 : -2;
+          if (i.lead !== i) i.sheet.style.top = base + i.gap - o.top + 'px';
+        });
+      };
+      requestAnimationFrame(function frame(t) {
+        if (growing !== me) return;
+        if (!grid.isConnected) { me.end(); return; } // fresh figures drew the page again
+        var ms = last === null ? 0 : Math.min(48, Math.max(0, t - last)); // a slow moment makes it take longer, it never makes it jump
+        last = t; me.since = me.since === null ? t : me.since;
+        if (t - me.since > GROW.most) { me.end(); return; } // a very slow device, or a page that was out of sight: straight to the end
+        me.draw(ms);
+        if (me.items.length) requestAnimationFrame(frame); else { window.scrollBy({ top: me.free ? 0 : me.middle() - (me.top - me.shift), behavior: 'instant' }); me.end(); }
+      });
+      return me;
+    }
+  }
+
+  // A sheet whose list gets longer or shorter: its lower edge glides there and pushes what is below (D-183).
+  function stretch(sheet, draw) {
+    var a = sheet.getBoundingClientRect().height;
+    draw();
+    var b = sheet.getBoundingClientRect().height;
+    if (Math.abs(a - b) > 1 && !sheet.classList.contains('growing')) move(sheet, [{ height: a + 'px', overflow: 'clip' }, { height: b + 'px', overflow: 'clip' }], { duration: 380, easing: SMOOTH });
   }
 
   startDock();
-  window.FWMotion = { progress: progress, hold: hold, tabs: tabs, placeDock: placeDock, hush: hush, redraw: redraw, glow: glow, move: move, morph: morph, still: still, HOLD_MS: HOLD_MS };
+  window.FWMotion = { progress: progress, hold: hold, tabs: tabs, placeDock: placeDock, hush: hush, redraw: redraw, glow: glow, move: move, morph: morph, stretch: stretch, still: still, HOLD_MS: HOLD_MS };
 })();
