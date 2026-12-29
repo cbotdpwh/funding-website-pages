@@ -307,6 +307,76 @@
     setTimeout(function () { node.classList.remove('just-saved'); }, 2200);
   }
 
+  // ---------- a pane that grows into its details (D-182) ----------
+  // Like Morph in PowerPoint: what stands on both pictures travels from its old place to its new one. The sheet with the
+  // details grows out of the pane that was pressed, and the panes below glide out of the way. Another pane of the same row
+  // takes over the sheet: its size, colour and words change while it stays where it is.
+  // was, now: the open pane and the pane to open (either may be null); the sheet is the element after its pane.
+  // change(): puts the page in its new state at once, so a screen reader and the keyboard never wait for the movement.
+  var MORPH_MS = 620, MORPH = 'cubic-bezier(0.5, 0, 0.15, 1)', morphing = null; // starts softly, lands softly
+  function morph(grid, was, now, change) {
+    var root = document.documentElement, held = now || was, sheet = function (p) { return p.nextElementSibling; };
+    if (!held) return;
+    var y = function () { return grid.getBoundingClientRect().top + held.offsetTop; }; // not the pane's own box: it swells under the mouse
+    var top = y(), from = was && look(sheet(was)), before = now && morphing && morphing.on === grid && sheet(now).classList.contains('folding') ? look(sheet(now)) : null;
+    if (morphing) morphing.end();
+    var old = was && sheet(was), next = now && sheet(now), row = was && now && was.offsetTop === now.offsetTop, live = !still() && !!grid.animate;
+    var paint = function (d) { var c = getComputedStyle(d); return { backgroundColor: c.backgroundColor, borderColor: c.borderBottomColor }; }, colour = row && paint(old);
+    if (old && live) { old.style.top = old.offsetTop + 'px'; old.classList.add('folding', 'aside'); old.inert = true; } // aside: out of the way while the new places are measured
+    change();
+    var gap = parseFloat(getComputedStyle(held).marginBottom) || 0, end = top;
+    if (now) { // bring the sheet into view, but never push its pane off the top
+      var over = top + next.offsetTop + next.offsetHeight - now.offsetTop - (window.innerHeight - 88), room = top - 12;
+      if (over > 0 && room > 0) end = top - Math.min(over, room);
+    }
+    var steer = function (part) { window.scrollBy({ top: y() - (top + (end - top) * part), behavior: 'instant' }); };
+    if (!live) { steer(1); return; }
+
+    var runs = [], on = true;
+    var run = function (n, frames, opts) { var a = n.animate(frames, Object.assign({ duration: MORPH_MS, easing: MORPH, fill: 'both' }, opts)); runs.push(a); return a; };
+    var lead = null, r = getComputedStyle(held).borderTopLeftRadius;
+    if (next) {
+      var h = next.offsetHeight, tall = Math.max(h, row ? from.tall : 0), start = row ? { marginBottom: gap + from.tall - tall + 'px', clipPath: cut(0, 0, tall - from.tall, 0, r, r, r) } : before || folded(now, next);
+      lead = run(next, [start, { marginBottom: gap + 'px', clipPath: cut(0, 0, 0, 0, next.classList.contains('at-start') ? '0px' : r, next.classList.contains('at-end') ? '0px' : r, r) }]);
+      if (tall > h) run(next, [{ height: tall + 'px' }, { height: h + 'px' }]); // the sheet was taller for the other pane
+      if (!before) [].forEach.call(next.children, function (c) { run(c, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: MORPH_MS * 0.45, delay: MORPH_MS * (row ? 0.15 : 0.55), easing: OUT }); }); // words come once the sheet is wide enough not to cut them
+    }
+    if (old) {
+      if (row) run(next, [colour, paint(next)], { duration: MORPH_MS * 0.45 }); // one sheet that changes its colour; of the old one only the words are left, on top
+      else {
+        old.classList.remove('aside'); was.classList.add('joined');
+        var back = run(old, [{ marginBottom: from.marginBottom, clipPath: from.clipPath }, folded(was, old)]);
+        lead = lead || back;
+      }
+      [].forEach.call(old.children, function (c) { run(c, [{ opacity: 1 }, { opacity: 0 }], { duration: MORPH_MS * 0.3, easing: OUT }); });
+    }
+    root.classList.add('morphing');
+    // The pressed pane keeps its place (or moves calmly to where its sheet fits), whatever opens or closes above it.
+    var free = function () { on = false; };
+    window.addEventListener('wheel', free, { passive: true }); window.addEventListener('touchmove', free, { passive: true });
+    var me = morphing = { on: grid, end: function () {
+      if (morphing !== me) return;
+      morphing = null;
+      runs.forEach(function (a) { a.cancel(); });
+      if (old) { old.classList.remove('folding', 'aside'); old.style.top = ''; old.inert = false; if (!was.classList.contains('open')) was.classList.remove('joined'); }
+      root.classList.remove('morphing');
+      window.removeEventListener('wheel', free); window.removeEventListener('touchmove', free);
+    } };
+    (function frame() {
+      if (morphing !== me) return;
+      if (!grid.isConnected) { me.end(); return; } // fresh figures drew the page again
+      var part = lead.effect.getComputedTiming().progress, done = lead.playState === 'finished';
+      if (on) steer(done || part === null ? 1 : part);
+      if (done) me.end(); else requestAnimationFrame(frame);
+    })();
+
+    // How a sheet looks right now, also halfway: tall = the height it takes up without its gap.
+    function look(d) { var c = getComputedStyle(d), g = parseFloat(getComputedStyle(d.previousElementSibling).marginBottom) || 0; return { marginBottom: c.marginBottom, clipPath: c.clipPath === 'none' ? cut(0, 0, 0, 0, c.borderTopLeftRadius, c.borderTopRightRadius, c.borderBottomLeftRadius) : c.clipPath, tall: d.offsetHeight + parseFloat(c.marginBottom) - g }; }
+    function cut(t, rt, b, l, tl, tr, low) { return 'inset(' + [t, rt, b, l].map(function (v) { return v + 'px'; }).join(' ') + ' round ' + [tl, tr, low, low].join(' ') + ')'; }
+    // Folded up behind its pane: as wide as the pane, no height, and the rows below closed up.
+    function folded(p, d) { var l = p.offsetLeft - d.offsetLeft; return { marginBottom: -d.offsetHeight + 'px', clipPath: cut(0, Math.max(0, d.offsetWidth - l - p.offsetWidth), d.offsetHeight, Math.max(0, l), '0px', '0px', r) }; }
+  }
+
   startDock();
-  window.FWMotion = { progress: progress, hold: hold, tabs: tabs, placeDock: placeDock, hush: hush, redraw: redraw, glow: glow, move: move, still: still, HOLD_MS: HOLD_MS };
+  window.FWMotion = { progress: progress, hold: hold, tabs: tabs, placeDock: placeDock, hush: hush, redraw: redraw, glow: glow, move: move, morph: morph, still: still, HOLD_MS: HOLD_MS };
 })();
