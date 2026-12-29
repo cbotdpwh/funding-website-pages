@@ -140,7 +140,7 @@
     }
     function finish() {
       timer = null;
-      if (!btn.isConnected) return; // the question was cancelled while a key was still down
+      if (!btn.isConnected || btn.closest('[inert]')) return; // the question was cancelled while a key or a finger was still down; it may still be folding up (D-189)
       spent = true;
       btn.classList.remove('is-holding');
       if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) { /* not on this device */ } }
@@ -307,6 +307,73 @@
     setTimeout(function () { node.classList.remove('just-saved'); }, 2200);
   }
 
+  // ---------- the page rides along (D-188) ----------
+  // When something opens or folds in place, the page moves with its lower edge as one thing: both follow the same share, 0 to 1,
+  // so the page starts, travels and lands together with the edge. Where it has to go is worked out at the press, with the page
+  // laid out as it will be at the end; so nothing is put right afterwards, which is what a snap is.
+  // Call ride() while the page is laid out as it will be at the end, start() once everything stands where the movement begins.
+  // o.key: what opens or closes. o.spot(): where it stands on the screen; o.at and o.y: where that was, and how far down the page was, before anything changed.
+  // o.low(): its lower edge, only when it opens. o.top(): what goes to the top of the screen instead (a long form with a file beside it).
+  // o.there: what must still be on the page for it.
+  // o.back false: parts come and go here, so closing one does not take the page back.
+  var MENU = 88, EDGE = 12, LITTLE = 24, riding = null; // the menu at the bottom of the screen; the space kept free at its top; a way too short to be worth a move
+  function ride(o) {
+    var root = document.documentElement, main = document.getElementById('main'), me = { key: o.key, free: false }, had = riding;
+    var hands = ['wheel', 'touchmove', 'keydown', 'pointerdown'], from = o.at, goal, live = false, kept = o.back === false ? null : o.key._home;
+    function free(e) { // the person scrolls, with the wheel, a finger, a key or the scroll bar: the page is theirs
+      if (e.type === 'keydown' ? /^(Page|Home|End|Arrow)/.test(e.key) && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.nodeName) : e.type !== 'pointerdown' || e.clientX >= root.clientWidth) me.free = true;
+    }
+    function jump(y) { window.scrollTo({ top: y, behavior: 'instant' }); }
+    function lost() { // another tab was pressed on the way, or the page was drawn again: there is nothing left to ride along with
+      if (shown(o.there)) return false;
+      if (main) main.style.minHeight = '';
+      me.stop(); return true;
+    }
+    if (had) had.stop();
+    if (main && main.style.minHeight) { me.tall = main.style.minHeight; main.style.minHeight = ''; }
+    // Closing takes the page back to where the opening found it, unless the person has scrolled since.
+    var same = kept && kept.high === window.innerHeight && (Math.abs(kept.y - o.y) < 2 || (had && had.key === o.key && !had.free));
+    var back = o.low || !same ? from : kept.at;
+    if (!o.low && back < -LITTLE) back = EDGE; // what folded up began above the screen: it comes back into view
+    var top = o.spot(), low = o.low ? o.low() : 0, y0 = window.scrollY, most = Math.max(0, root.scrollHeight - window.innerHeight), to = top + y0 - back;
+    if (o.top) to = o.top() + y0 - EDGE;
+    else if (o.low) { // as far down as it takes to see all of it, and never so far that its own top leaves the screen
+      var over = low + y0 - to + 16 - (window.innerHeight - MENU), room = back - EDGE;
+      if (over > LITTLE && room > 0) to += Math.min(over, room);
+    }
+    to = Math.max(0, Math.min(most, to));
+    goal = top + y0 - to;
+    if (o.back !== false) o.key._home = o.low ? { at: same ? kept.at : from, y: to, high: window.innerHeight } : null; // a second step of the same opening keeps the first place
+    me.start = function () {
+      if (me.tall) main.style.minHeight = me.tall;
+      live = true; riding = me;
+      root.classList.add('riding');
+      hands.forEach(function (n) { window.addEventListener(n, free, { passive: true }); });
+      jump(o.y);
+      return me;
+    };
+    me.to = function (part) { // part: how much of the way is done
+      if (me.free || !live || lost()) return;
+      if (main && main.style.minHeight) main.style.minHeight = '';
+      var want = o.spot() - (from + (goal - from) * part), y = window.scrollY + want, most = root.scrollHeight - window.innerHeight;
+      if (main && y > most + 0.5) main.style.minHeight = main.getBoundingClientRect().height + y + window.innerHeight - document.body.getBoundingClientRect().bottom - window.scrollY + 'px'; // the page is still too short to stand there: it gets its length ahead of time
+      if (Math.abs(want) > 0.2) jump(y);
+    };
+    me.stop = function () {
+      if (!live) return;
+      live = false; riding = null;
+      root.classList.remove('riding');
+      hands.forEach(function (n) { window.removeEventListener(n, free); });
+    };
+    me.end = function () { // everything stands as it was worked out at the press
+      if (!live || lost()) return;
+      if (main) main.style.minHeight = '';
+      if (!me.free) jump(o.spot() + window.scrollY - goal);
+      me.stop();
+    };
+    return me;
+  }
+
   // ---------- a pane that grows into its details (D-182, D-183) ----------
   // The pressed pane is one shape from start to end: its lower edge goes down and it widens to the whole row for the
   // description (first expansion), then it goes on down for the details, which come one after the other (second). What stands
@@ -350,17 +417,24 @@
   }
 
   function morph(grid, was, now, change) {
-    var root = document.documentElement, held = now || was, sheet = function (p) { return p.nextElementSibling; };
+    var held = now || was, sheet = function (p) { return p.nextElementSibling; };
     if (!held) return;
     if (growing && growing.grid !== grid) growing.end();
-    var middle = function () { var b = held.getBoundingClientRect(); return b.top + b.height / 2; }; // a pane swells around its middle under the mouse, so this point stays
-    var top = held.getBoundingClientRect().top, at = middle();
-    if (still() || !window.requestAnimationFrame) { change(); window.scrollBy({ top: middle() - at + bring(), behavior: 'instant' }); return; }
+    foldsEnd();
+    // The top of the pane without its swelling under the mouse (it swells around its middle) and without the piece an open pane reaches down with.
+    var spot = function () {
+      var on = held.classList.contains('growing'); held.classList.add('growing');
+      var b = held.getBoundingClientRect(), top = b.top + b.height / 2 - parseFloat(getComputedStyle(held).height) / 2;
+      if (!on) held.classList.remove('growing');
+      return top;
+    };
+    var way = { key: held, there: held, spot: spot, at: spot(), y: window.scrollY, low: now ? function () { return sheet(now).getBoundingClientRect().bottom; } : null };
+    if (still() || !window.requestAnimationFrame) { change(); ride(way).start().end(); return; }
 
     var g = growing || (growing = start()), find = function (p) { return g.items.filter(function (i) { return i.pane === p; })[0]; };
     if (was && !find(was)) g.items.push(item(was, true)); // it stood open and still
     change();
-    g.items.forEach(function (i) { i.dir = i.pane === now ? 1 : -1; i.sheet.classList.toggle('folding', i.dir < 0); i.sheet.inert = i.dir < 0; });
+    g.items.forEach(function (i) { i.dir = i.pane === now ? 1 : -1; i.sheet.classList.toggle('folding', i.dir < 0); i.sheet.inert = i.dir < 0; if (i.dir < 0) i.sheet.classList.add('grown'); });
     if (now && !find(now)) g.items.push(item(now, false));
     // Two panes of one row: one folds up while the other grows over it. They share the space under the row, so only one of
     // the two sheets takes up room in the page, and what is below stays under the lower edge of the two.
@@ -369,22 +443,19 @@
       i.lead = i.row.filter(function (x) { return x.dir > 0; })[0] || i.row[0];
       i.sheet.classList.toggle('aside', i.lead !== i);
     });
-    g.held = held; g.top = at; g.middle = middle; g.free = false; g.go = 0; g.since = null; g.shift = bring();
+    g.go = 0; g.since = null; g.from = g.items.length === 1 ? edges(g.items[0], g.items[0].u).ext : null; // one pane alone: the page keeps step with its edge
     g.long = Math.max.apply(null, g.items.map(function (i) { return i.dir > 0 ? i.total - i.u : i.u / GROW.back; }).concat(1));
-    g.draw(0);
-
-    // How far the page has to move so that the new sheet is in view, without pushing its pane off the top.
-    function bring() {
-      if (!now) return 0;
-      var over = top + now.offsetHeight + sheet(now).offsetHeight + 16 - (window.innerHeight - 88), room = top - 12;
-      return over > 0 && room > 0 ? Math.min(over, room) : 0;
-    }
+    // Where the page has to go: only the pane that opens has its sheet, at its full height.
+    g.items.forEach(function (i) { var s = i.sheet; i.put = [s.className, s.style.cssText]; s.classList.remove('folding', 'aside'); s.style.marginBottom = s.style.top = ''; });
+    var next = ride(way);
+    g.items.forEach(function (i) { i.sheet.className = i.put[0]; i.sheet.style.cssText = i.put[1]; });
+    g.ride = null; g.draw(0); g.ride = next.start(); g.draw(0);
 
     // Everything about one pane that does not change on the way.
     function item(p, open) {
       var d = sheet(p), c = getComputedStyle(p), dpr = window.devicePixelRatio || 1, hair = c.borderTopWidth === '0px' ? 0 : Math.max(1, Math.floor(dpr)) / dpr;
       var i = { pane: p, sheet: d, u: 0, dir: 1, fill: c.backgroundColor, line: c.borderTopColor, hair: hair, round: parseFloat(c.borderTopLeftRadius) || 0, dpr: dpr };
-      p.classList.add('growing'); d.classList.add('growing');
+      p.classList.add('growing'); d.classList.add('growing'); d.classList.toggle('grown', open); // its bars stand at full length and do not grow a second time
       i.high = parseFloat(getComputedStyle(p).height); i.gap = parseFloat(getComputedStyle(p).marginBottom) || 0;
       var box = d.getBoundingClientRect(), g0 = grid.getBoundingClientRect(), chart = d.querySelector(':scope > .pane-chart');
       i.tall = box.height; i.wide = box.width; i.low = chart ? chart.getBoundingClientRect().top - box.top : box.height;
@@ -394,7 +465,7 @@
       i.restMs = 300 + Math.min(180, (i.tall - i.low) * 0.6); i.sideMs = 190 + Math.min(210, Math.max(i.l, i.r) * 0.25);
       i.total = Math.max(GROW.down, i.l || i.r ? GROW.side + i.sideMs : 0, i.tall > i.low + 1 ? GROW.rest + i.restMs : 0);
       // The words: each part shows once the shape is big enough to hold all of it, so none is ever cut; the details follow one by one.
-      var parts = [].slice.call(d.querySelectorAll('.pane-notes > *')), rows = chart ? [].slice.call(chart.querySelectorAll('.legend, .chart-title, thead, tbody tr, .btn')) : [], last = 0;
+      var parts = [].slice.call(d.querySelectorAll('.pane-notes > *')), rows = chart ? [].filter.call(chart.querySelectorAll('.legend, .chart-title, thead, tbody tr, .btn'), shown) : [], last = 0;
       i.words = parts.concat(rows).map(function (n, k) {
         var b = n.getBoundingClientRect(), low = b.bottom - box.top + 9, l = b.left - box.left, r = box.right - b.right, u = 0, e;
         for (; u < i.total; u += 15) { e = edges(i, u); if (e.ext - i.gap >= low && (k < parts.length ? e.l + e.r <= r : e.l <= l && e.r <= r)) break; }
@@ -415,12 +486,7 @@
 
     function start() {
       var me = { grid: grid, items: [] }, last = null;
-      me.free = false;
-      var end = function () { me.end(); }, free = function (e) { // the person scrolls, with the wheel, a finger, a key or the scroll bar: the page is theirs
-        if (e.type === 'keydown' ? /^(Page|Home|End|Arrow)/.test(e.key) : e.type !== 'pointerdown' || e.clientX >= root.clientWidth) me.free = true;
-      };
-      var hands = ['wheel', 'touchmove', 'keydown', 'pointerdown'];
-      hands.forEach(function (n) { window.addEventListener(n, free, { passive: true }); });
+      var root = document.documentElement, end = function () { me.end(); };
       window.addEventListener('resize', end); window.addEventListener('beforeprint', end);
       root.classList.add('morphing');
       me.settle = function (i) { // this pane stands still again: the style sheet takes over
@@ -438,8 +504,8 @@
         growing = null;
         me.items.slice().forEach(me.settle);
         root.classList.remove('morphing');
-        hands.forEach(function (n) { window.removeEventListener(n, free); });
         window.removeEventListener('resize', end); window.removeEventListener('beforeprint', end);
+        if (me.ride) me.ride.end();
       };
       me.draw = function (ms) {
         me.go += ms;
@@ -460,9 +526,9 @@
             w.n.style.transform = o >= 1 && !x ? '' : 'translate(' + x.toFixed(2) + 'px, ' + ((1 - k) * 10).toFixed(2) + 'px)';
           });
         });
-        if (!me.free && me.items.length) {
-          var part = soft(me.go / me.long);
-          window.scrollBy({ top: me.middle() - (me.top - me.shift * part), behavior: 'instant' });
+        if (me.ride && me.items.length) {
+          var one = me.items[0], full = one.dir > 0 ? one.gap + one.tall : 0;
+          me.ride.to(me.from === null || Math.abs(full - me.from) < 1 ? soft(me.go / me.long) : (one.now.ext - me.from) / (full - me.from));
         }
         var o = grid.getBoundingClientRect();
         me.items.forEach(function (i) {
@@ -481,20 +547,192 @@
         last = t; me.since = me.since === null ? t : me.since;
         if (t - me.since > GROW.most) { me.end(); return; } // a very slow device, or a page that was out of sight: straight to the end
         me.draw(ms);
-        if (me.items.length) requestAnimationFrame(frame); else { window.scrollBy({ top: me.free ? 0 : me.middle() - (me.top - me.shift), behavior: 'instant' }); me.end(); }
+        if (me.items.length) requestAnimationFrame(frame); else me.end();
       });
       return me;
     }
   }
 
-  // A sheet whose list gets longer or shorter: its lower edge glides there and pushes what is below (D-183).
-  function stretch(sheet, draw) {
-    var a = sheet.getBoundingClientRect().height;
-    draw();
-    var b = sheet.getBoundingClientRect().height;
-    if (Math.abs(a - b) > 1 && !sheet.classList.contains('growing')) move(sheet, [{ height: a + 'px', overflow: 'clip' }, { height: b + 'px', overflow: 'clip' }], { duration: 380, easing: SMOOTH });
+  // ---------- everything else that opens and folds in place (D-189) ----------
+  // The same movement as a pane's: the lower edge travels, what is below is pushed, the page rides along, and the words come in as there is room for them.
+  // nodes: what grows, shrinks, appears or goes. change(): puts the page in its new state at once, so a screen reader and the keyboard never wait.
+  // o.fresh(): instead of nodes, what the change has newly drawn, each { n, a }: a is how high its place was before (left out: as much as the rest leaves).
+  // o.host: what holds it all. o.leave: the element whose old content goes out with the movement.
+  // o.undo(): for a <details>, whose content is gone once it is closed: it stays open for the eye and is closed at the end.
+  // o.high: how high the host was a moment ago, when something grew by itself.
+  // o.hold: what stays in place on the screen, or o.at and o.spot() when that is drawn anew; o.top: see ride(). Answers whether the page was in sight, so that it was shown.
+  var FOLD = { least: 280, each: 0.45, most: 620, back: 1.5, fade: 240, hush: 130, slow: 2200 }, folds = [];
+  function shown(n) { return n.isConnected && n.getClientRects().length > 0; }
+  function tall(n) { return n.getBoundingClientRect().height; }
+  // The words of a box in small parts, with how far down each one ends: a big part is taken apart, a row or a line is not.
+  function words(box) {
+    var top = box.getBoundingClientRect().top, out = [];
+    (function go(n) {
+      [].forEach.call(n.children, function (c) {
+        var r = c.getBoundingClientRect();
+        if (!r.height || out.length > 150) return;
+        if (r.height > 110 && c.children.length && !/^(svg|canvas|select|tr)$/i.test(c.nodeName)) go(c); else out.push({ n: c, y: r.bottom - top });
+      });
+    })(box);
+    return out;
+  }
+  function foldsEnd() { folds.slice().forEach(function (f) { f.end(); }); }
+
+  function fold(nodes, change, o) {
+    o = o || {}; nodes = [].concat(nodes || []);
+    nodes = nodes.filter(function (n) { return !nodes.some(function (m) { return m !== n && m.contains(n); }); }); // a part goes with the whole it is in
+    var host = o.host || nodes[0].parentElement, way = { y: window.scrollY }, seen = [], held = o.hold || (nodes[0] && shown(nodes[0]) ? nodes[0].closest('tr') || nodes[0] : host);
+    if (growing) growing.end();
+    if (!shown(host) || document.hidden) { change(); return false; }
+    way.key = o.key || nodes[0] || held; way.back = nodes.length === 1 || !!o.key;
+    way.spot = o.spot || function () { return held.getBoundingClientRect().top; }; way.at = o.at === undefined ? way.spot() : o.at;
+    var calm = still() || !window.requestAnimationFrame || !host.animate, high = o.high === undefined ? tall(host) : o.high, above = host.getBoundingClientRect().top, ghost = null;
+    var list = nodes.map(function (n) {
+      var on = shown(n);
+      if (on) seen = seen.concat([].filter.call(n.querySelectorAll('*'), shown));
+      return { n: n, on: on, a: on ? tall(n) : 0, look: on && getComputedStyle(n).display, words: on && !calm ? words(n) : [] };
+    });
+    folds.slice().forEach(function (f) { // one that is still moving here: this one takes over from where it stands
+      if (f.nodes.some(function (m) { return nodes.indexOf(m) >= 0; })) f.stop();
+      else if (f.nodes.some(function (m) { return !m.isConnected || nodes.some(function (n) { return n.contains(m) || m.contains(n); }); })) f.end();
+    });
+    if (o.leave && !calm && o.leave.firstChild && shown(o.leave)) {
+      var box = nodes[0].getBoundingClientRect(), r = o.leave.getBoundingClientRect();
+      ghost = o.leave.cloneNode(false); ghost.removeAttribute('id'); ghost.classList.add('leaving'); ghost.inert = true; ghost.setAttribute('aria-hidden', 'true');
+      ghost.style.cssText = 'position:absolute;margin:0;top:' + (r.top - box.top - nodes[0].clientTop) + 'px;left:' + (r.left - box.left - nodes[0].clientLeft) + 'px;width:' + r.width + 'px';
+      while (o.leave.firstChild) ghost.appendChild(o.leave.firstChild);
+      [].forEach.call(ghost.querySelectorAll('[id],[data-cancel]'), function (n) { n.removeAttribute('id'); n.removeAttribute('data-cancel'); }); // nothing in the page may take it for the real one
+    }
+    change();
+    var end = tall(host);
+    if (!o.spot && !shown(held)) { held = host; way.at = above; }
+    if (o.fresh) list = o.fresh().filter(function (p) { return p.n; }).map(function (p) { return { n: p.n, on: false, a: p.a === undefined ? Math.max(0, tall(p.n) - (end - high)) : p.a, words: [] }; });
+    list = list.filter(function (p) {
+      p.now = shown(p.n); p.b = p.now ? tall(p.n) : 0; p.gone = p.on && !p.now;
+      return (p.on || p.now) && Math.abs(p.a - p.b) > 0.5;
+    });
+    var grown = list.filter(function (p) { return p.b > p.a; });
+    if (end > high + 1 && grown.length) way.low = function () { return Math.max.apply(null, grown.map(function (p) { return p.n.getBoundingClientRect().bottom; })); };
+    if (!list.length) { if (riding && !folds.some(function (f) { return f.ride === riding; })) riding.end(); return true; } // the one it took over from had nothing left to do
+    // In a row of a table the tallest cell sets the height: only the part of the way that shows is travelled, so the edge lands softly.
+    if (list.length === 1) { var one = list[0]; if (one.b > one.a) one.a = Math.max(one.a, one.b - Math.max(0, end - high)); else one.b = Math.max(one.b, one.a - Math.max(0, high - end)); }
+    folds.forEach(function (f) { f.draw(1); });
+    var next = ride({ key: way.key, there: o.spot ? host : held, spot: way.spot, at: way.at, y: way.y, low: way.low, top: o.top, back: way.back });
+    folds.forEach(function (f) { f.draw(); });
+    if (calm) { next.start().end(); return true; }
+
+    var way1 = Math.max.apply(null, list.map(function (p) { return Math.abs(p.b - p.a); })), opens = end > high;
+    var ms = Math.min(FOLD.most, FOLD.least + way1 * FOLD.each) / (opens ? 1 : FOLD.back), me = { nodes: list.map(function (p) { return p.n; }), q: 0, ride: next }, u = 0, last = null, plays = [], back = [], spare = null, hostCss = '';
+    function when(p, y) { // the moment its lower edge passes this height
+      var t = 0, up = p.b > p.a;
+      y = up ? Math.min(y, p.b - Math.max(6, (p.b - p.a) * 0.06)) : y;
+      while (t < ms && (up ? mix(p.a, p.b, soft(t / ms)) < y : mix(p.a, p.b, soft(t / ms)) > y)) t += 12;
+      return Math.min(t, ms);
+    }
+    function play(n, frames, opts) { var a = n.animate(frames, opts); if (a) plays.push(a); }
+    list.forEach(function (p) {
+      if (!p.now) return;
+      words(p.n).forEach(function (w) {
+        if (o.high !== undefined || seen.indexOf(w.n) >= 0) return;
+        if (p.b > p.a) {
+          var wait = when(p, w.y);
+          play(w.n, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: FOLD.fade, delay: wait, easing: OUT, fill: 'backwards' });
+          if (w.n.querySelector('.hbar')) w.n.style.setProperty('--wait', Math.round(wait + 60) + 'ms'); // its bar grows as it comes
+        }
+        else { play(w.n, [{ opacity: 0 }, { opacity: 0 }], { duration: 1, fill: 'both' }); back.push(w.n); } // it comes when the old words have gone
+      });
+    });
+    if (o.undo) o.undo();
+    list.forEach(function (p) {
+      var out = p.gone || o.undo, c;
+      p.css = p.n.style.cssText;
+      if (p.gone) p.n.style.setProperty('display', p.look, 'important');
+      if (out) { p.shut = p.n.nodeName === 'DETAILS' ? [].slice.call(p.n.children, 1) : [p.n]; p.shut.forEach(function (n) { n.inert = true; }); p.n.classList.add('folding'); }
+      if (out || ghost) p.words.forEach(function (w) {
+        if (out ? w.n.nodeName !== 'SUMMARY' : ghost.contains(w.n)) play(w.n, [{ opacity: 1 }, { opacity: 0 }], { duration: FOLD.hush, delay: p.b > p.a ? 0 : Math.max(0, when(p, w.y) - FOLD.hush), fill: 'forwards' });
+      });
+      c = getComputedStyle(p.n);
+      p.pad = ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth'].map(function (k) { return [k, parseFloat(c[k]) || 0]; });
+      p.edge = p.pad.reduce(function (n, x) { return n + x[1]; }, 1);
+      p.m = parseFloat(c.marginBottom) || 0; p.e = [0, 0];
+    });
+    if (ghost) { me.box = nodes[0]; if (getComputedStyle(me.box).position === 'static') me.box.style.position = 'relative'; me.box.appendChild(ghost);
+      play(ghost, [{ opacity: 1 }, { opacity: 0 }], { duration: opens ? FOLD.hush : ms * 0.7, delay: opens ? 0 : ms * 0.2, fill: 'forwards' }); }
+
+    // A thing without any height still brings the space between two things with it, and one with a fixed height keeps its last margin to itself.
+    // What that comes to is measured at both ends and taken off, so nothing below jumps when it starts or when it is done.
+    var grid = /grid/.test(getComputedStyle(host).display), mine = function (n) { return list.some(function (p) { return p.n === n; }); };
+    if (grid) list.forEach(function (p) { // a grid takes nothing off for a thing without height, so its neighbour gives way
+      var n = p.n, k = 'previousElementSibling';
+      while (n && (n === p.n || mine(n) || !shown(n))) n = n[k];
+      if (!n) { k = 'nextElementSibling'; n = p.n; while (n && (n === p.n || mine(n) || !shown(n))) n = n[k]; }
+      if (n) p.by = { n: n, side: k === 'nextElementSibling' ? 'marginTop' : 'marginBottom', was: n.style.cssText, m: parseFloat(getComputedStyle(n)[k === 'nextElementSibling' ? 'marginTop' : 'marginBottom']) || 0 };
+    });
+    me.draw = function (q) {
+      q = q === undefined ? me.q : q;
+      var give = [];
+      list.forEach(function (p) {
+        var st = p.n.style, h = mix(p.a, p.b, q), tight = Math.min(1, h / p.edge), e = mix(p.e[0], p.e[1], q);
+        st.boxSizing = 'border-box'; st.minHeight = '0'; st.overflowY = 'clip'; st.height = h + 'px';
+        p.pad.forEach(function (x) { st[x[0]] = tight < 1 ? x[1] * tight + 'px' : ''; });
+        if (!p.by) st.marginBottom = p.m + e + 'px';
+        else { var g = give.filter(function (x) { return x.n === p.by.n; })[0]; if (g) g.e += e; else give.push({ n: p.by.n, side: p.by.side, m: p.by.m, e: e }); }
+      });
+      give.forEach(function (g) { g.n.style[g.side] = g.m + g.e + 'px'; });
+      if (spare) host.style.marginBottom = spare[2] + mix(spare[0], spare[1], q) + 'px';
+    };
+    me.draw(0); var d0 = high - tall(host); me.draw(1); var d1 = end - tall(host);
+    list.forEach(function (p) { p.e = [d0 / list.length, d1 / list.length]; });
+    // What the parts cannot give (a row of slips on a phone has a least height), the whole gives.
+    me.draw(0); d0 = high - tall(host); me.draw(1); d1 = end - tall(host);
+    if (Math.max(Math.abs(d0), Math.abs(d1)) > 1) { hostCss = host.style.cssText; spare = [d0, d1, parseFloat(getComputedStyle(host).marginBottom) || 0]; }
+
+    me.stop = function () {
+      folds = folds.filter(function (f) { return f !== me; });
+      plays.forEach(function (a) { a.cancel(); });
+      list.forEach(function (p) {
+        p.n.style.cssText = p.css; p.n.classList.remove('folding');
+        if (p.shut) p.shut.forEach(function (n) { n.inert = false; });
+        if (p.by) p.by.n.style.cssText = p.by.was;
+      });
+      if (spare) host.style.cssText = hostCss;
+      if (ghost) { ghost.remove(); if (list.every(function (p) { return p.n !== me.box; })) me.box.style.position = ''; }
+    };
+    me.end = function () {
+      if (folds.indexOf(me) < 0) return;
+      var was = tall(host), each = list.map(function (p) { return tall(p.n); });
+      me.stop();
+      if (o.undo) change();
+      me.ride.end();
+      back.forEach(function (n) { move(n, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: OUT }); });
+      // Something arrived in it on the way (the picture of a file, for example): it opens on from here to its new height.
+      var more = o.undo || !host.isConnected ? [] : list.map(function (p, k) { return { n: p.n, a: each[k] }; }).filter(function (p) { return p.n.isConnected && shown(p.n) && tall(p.n) > p.a + 2; });
+      if (more.length) fold([], function () {}, { host: host, high: was, fresh: function () { return more; } });
+    };
+    me.draw(0); folds.push(me); next.start();
+    setTimeout(me.end, FOLD.slow); // a page that is out of sight draws no pictures
+    requestAnimationFrame(function frame(t) {
+      if (folds.indexOf(me) < 0) return;
+      if (!shown(host) || list.some(function (p) { return !p.n.isConnected; })) { me.end(); return; } // the page was drawn again
+      u += last === null ? 0 : Math.min(48, Math.max(0, t - last)); last = t;
+      me.q = soft(u / ms);
+      if (u >= ms) { me.end(); return; }
+      me.draw(); me.ride.to(me.q);
+      requestAnimationFrame(frame);
+    });
+    return true;
   }
 
+  // Every explanation or table behind a line of its own (<details>) opens and folds this way. The filter lists do not: they float over the page and push nothing.
+  document.addEventListener('click', function (e) {
+    var s = e.target.closest && e.target.closest('summary'), d = s && s.parentNode;
+    if (!d || d.nodeName !== 'DETAILS' || d.classList.contains('pick') || e.defaultPrevented || !document.body.animate) return;
+    e.preventDefault();
+    if (d.classList.contains('folding')) fold(d, function () {}); // pressed again on the way: it opens again from where it is
+    else if (!d.open) fold(d, function () { if (d._fill) d._fill(); d.open = true; });
+    else fold(d, function () { d.open = false; }, { undo: function () { d.open = true; } });
+  });
+
   startDock();
-  window.FWMotion = { progress: progress, hold: hold, tabs: tabs, placeDock: placeDock, hush: hush, redraw: redraw, glow: glow, move: move, morph: morph, stretch: stretch, still: still, HOLD_MS: HOLD_MS };
+  window.FWMotion = { progress: progress, hold: hold, tabs: tabs, placeDock: placeDock, hush: hush, redraw: redraw, glow: glow, move: move, morph: morph, fold: fold, still: still, HOLD_MS: HOLD_MS };
 })();

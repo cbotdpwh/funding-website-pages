@@ -587,7 +587,6 @@
   }
   function changeConfirm(cellEl, r, decision, region) {
     $all('.ledger .confirm [data-cancel]').forEach(function (b) { b.click(); });
-    cellEl.textContent = '';
     var box = el('div', { 'class': 'confirm' });
     var what = r.label.toLowerCase() + ' of request #' + r.fundId;
     var target = r.to ? changeValue(r, r.to) : changeValue(r, r.sourceTo);
@@ -616,7 +615,7 @@
       yes: careful ? 'Hold to approve' : decision === 'APPROVE' ? 'Yes, approve' : 'Yes, deny', careful: careful, plain: 'Yes, approve',
       ids: 'cq-' + r.changeId + (warned ? ' cw-' + r.changeId : ''),
       busy: decision === 'APPROVE' ? 'Approving…' : 'Denying…', done: decision === 'APPROVE' ? 'Approved' : 'Denied',
-      cancel: function () { changeButtons(cellEl, r, region); var b = $('button', cellEl); if (b) b.focus(); },
+      cancel: function () { swapIn(cellEl, function () { changeButtons(cellEl, r, region); }); focusStill($('button', cellEl)); },
       send: function () { return call('decideChange', r.changeId, decision); },
       after: function (res) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
@@ -625,9 +624,14 @@
         loadChanges(region, { again: true });
       }
     });
-    cellEl.appendChild(box);
-    $(careful ? '[data-cancel]' : '.btn.primary', box).focus();
+    swapIn(cellEl, function () { cellEl.textContent = ''; cellEl.appendChild(box); });
+    focusStill($(careful ? '[data-cancel]' : '.btn.primary', box));
   }
+
+  // D-189: gives the keyboard its place without moving the page, which already rides along with what opens.
+  function focusStill(n) { if (n) n.focus({ preventScroll: true }); }
+  // A question, or its answer, in the place of the buttons it came from: the row opens for it and folds up again.
+  function swapIn(place, draw) { FWMotion.fold(place, draw, { leave: place, host: place.closest('tr') }); }
 
   // The two buttons under a "sure?" question (D-163, D-164). A careful step (it closes, removes, deletes or hands over)
   // is held until the button fills; any other step is one press. The button then shows the saving itself.
@@ -653,7 +657,11 @@
     }
     no.addEventListener('click', o.cancel);
     if (o.careful) grip = FWMotion.hold(yes, { plain: o.plain, hint: msg, confirm: run });
-    else yes.addEventListener('click', run);
+    else { // one press, but one that was meant for it: not the second tap of a double tap, nor a key that is still held down from the button before (D-189)
+      var born = Date.now();
+      yes.addEventListener('click', function () { if (Date.now() - born > 500) run(); });
+      yes.addEventListener('keydown', function (e) { if (e.repeat) e.preventDefault(); });
+    }
     return { yes: yes, no: no };
   }
 
@@ -750,7 +758,6 @@
   function confirmStep(cell, r, decision, region) {
     // Only one confirm open at a time keeps one primary button on screen.
     $all('.ledger .confirm [data-cancel]').forEach(function (b) { b.click(); });
-    cell.textContent = '';
     var box = el('div', { 'class': 'confirm' });
     var q = decision === 'APPROVE'
       ? 'Give ' + (r.name || r.email) + ' the ' + roleLabel(r.requestedRole).toLowerCase() + ' role?'
@@ -760,7 +767,7 @@
     confirmButtons(box, {
       yes: decision === 'APPROVE' ? 'Yes, approve' : 'Yes, deny', ids: 'q-' + r.approvalId,
       busy: decision === 'APPROVE' ? 'Approving…' : 'Denying…', done: decision === 'APPROVE' ? 'Approved' : 'Denied',
-      cancel: function () { actionButtons(cell, r, region); var b = $('button', cell); if (b) b.focus(); },
+      cancel: function () { swapIn(cell, function () { actionButtons(cell, r, region); }); focusStill($('button', cell)); },
       send: function () { return call('decide', r.approvalId, decision); },
       after: function () {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
@@ -768,8 +775,8 @@
         loadLedger(region, { again: true });
       }
     });
-    cell.appendChild(box);
-    $('.btn.primary', box).focus();
+    swapIn(cell, function () { cell.textContent = ''; cell.appendChild(box); });
+    focusStill($('.btn.primary', box));
   }
 
   // ---------- shared states ----------
@@ -1371,7 +1378,8 @@
   }
   // Horizontal bars as a real table (a screen reader reads the figures; the
   // bars are drawing only). series: [{ key, label, cls, text(v), exact(v) }].
-  function barTable(caption, rowHead, rows, labelOf, series, look) {
+  // first: the rows after so many stand in a part of their own, which can be put away.
+  function barTable(caption, rowHead, rows, labelOf, series, look, first) {
     var max = 1;
     rows.forEach(function (r) { series.forEach(function (sr) { max = Math.max(max, r[sr.key] || 0); }); });
     // The rows are laid out as a grid, so the table roles are spelt out for screen readers.
@@ -1390,12 +1398,13 @@
         var v = r[sr.key] || 0;
         var td = el('td', { title: sr.label + ': ' + sr.exact(v), role: 'cell' });
         var bar = el('span', { 'class': 'hbar ' + sr.cls + (v ? '' : ' zero'), 'aria-hidden': 'true' });
-        bar.style.setProperty('--f', (v / max).toFixed(3));
+        td.style.setProperty('--f', (v / max).toFixed(3)); // for the bar, and for the amount that travels at its end
         td.appendChild(bar);
         td.appendChild(el('span', { 'class': 'hval', 'aria-hidden': 'true' }, sr.text(v)));
         td.appendChild(el('span', { 'class': 'visually-hidden' }, sr.exact(v)));
         tr.appendChild(td);
       });
+      if (i === first) { t.appendChild(tb); tb = el('tbody', { 'class': 'rest', role: 'rowgroup' }); }
       tb.appendChild(tr);
     });
     t.appendChild(tb);
@@ -1569,16 +1578,22 @@
 
     // the five projects missing the most, and all of them (up to the 25 that are sent) at a press
     function projectList() {
-      var box = el('div'), draw = function () {
-        var rows = state.allProjects ? listed : listed.slice(0, 5);
-        box.textContent = '';
-        box.appendChild(el('p', { 'class': 'chart-title' }, lacking > rows.length ? 'The ' + fmt(rows.length) + ' projects missing the most' : 'Most missing first'));
-        box.appendChild(barTable('Missing documents per project', 'Project', rows, projectLabel,
-          [{ key: 'missing', label: 'Missing documents', cls: 'unit', text: function (v) { return fmt(v) + ' missing'; }, exact: function (v) { return count(v, 'document', 'documents') + ' missing on its requests'; } }], 'stack'));
-        if (listed.length <= 5) return;
-        var b = box.appendChild(el('button', { type: 'button', 'class': 'btn all-rows', id: 'all-projects', 'aria-expanded': String(!!state.allProjects) }, state.allProjects ? 'Show only the first 5' : lacking > listed.length ? 'Show the first ' + fmt(listed.length) + ' projects' : 'Show all ' + fmt(lacking) + ' projects'));
-        b.addEventListener('click', function () { state.allProjects = !state.allProjects; FWMotion.stretch(box.closest('.pane-more'), draw); $('#all-projects').focus({ preventScroll: true }); });
-      };
+      var box = el('div'), title = box.appendChild(el('p', { 'class': 'chart-title' })), b;
+      box.appendChild(barTable('Missing documents per project', 'Project', listed, projectLabel,
+        [{ key: 'missing', label: 'Missing documents', cls: 'unit', text: function (v) { return fmt(v) + ' missing'; }, exact: function (v) { return count(v, 'document', 'documents') + ' missing on its requests'; } }], 'stack', 5));
+      var rest = $('tbody.rest', box);
+      if (rest) {
+        b = box.appendChild(el('button', { type: 'button', 'class': 'btn all-rows', id: 'all-projects' }));
+        b.addEventListener('click', function () { state.allProjects = !state.allProjects; FWMotion.fold(rest, draw, { hold: state.allProjects ? box : b, back: false }); }); // the rows open above the button and push it along; they fold up into it, and it stays under the mouse (D-189)
+      }
+      function draw() {
+        var all = !rest || !!state.allProjects;
+        title.textContent = !all || lacking > listed.length ? 'The ' + fmt(all ? listed.length : 5) + ' projects missing the most' : 'Most missing first';
+        if (!rest) return;
+        rest.hidden = !all;
+        b.setAttribute('aria-expanded', String(all));
+        b.textContent = all ? 'Show only the first 5' : lacking > listed.length ? 'Show the first ' + fmt(listed.length) + ' projects' : 'Show all ' + fmt(lacking) + ' projects';
+      }
       draw();
       return [box];
     }
@@ -1815,15 +1830,22 @@
     var dl = box.appendChild(el('dl'));
     box.open = !!state.formsOpen; // stays open when a filter or fresh figures draw the page again
     box.addEventListener('toggle', function () {
+      if (box.classList.contains('folding')) return; // on its way shut (D-189)
       state.formsOpen = box.open;
-      if (!box.open) return;
-      dl.textContent = ''; // looked up again: the change history arrives later than the page
-      here(box).forEach(function (f) {
+      if (box.open) box._fill();
+    });
+    var last = '';
+    box._fill = function () { // before it opens, so its height is known; looked up again each time: the change history arrives later than the page
+      var list = here(box), now = list.map(function (f) { return f[0]; }).join();
+      if (now === last) return;
+      last = now;
+      dl.textContent = '';
+      list.forEach(function (f) {
         var row = dl.appendChild(el('div'));
         row.appendChild(el('dt', {}, f[0]));
         row.appendChild(el('dd', {}, f[1]));
       });
-    });
+    };
     return box;
   }
 
@@ -2027,14 +2049,28 @@
     }
     function open(x) {
       if (stuck()) return;
-      edit.now = x; draw();
+      turn(x);
       if (o.go) o.go(); // the file beside the form turns to the page of this sheet
-      $('.unit-edit input', body).focus();
+      focusStill($('.unit-edit input', body));
     }
     function close(x) {
       if (stuck()) return;
-      edit.now = null; draw();
-      ($all('.linkish', body).filter(function (b) { return b._unit === x; })[0] || $('.unit-add', body)).focus();
+      turn(null, x);
+      focusStill(fixOf(x) || $('.unit-add', body));
+    }
+    function fixOf(x) { return $all('.linkish', body).filter(function (b) { return b._unit === x; })[0]; }
+    // The row itself opens into its boxes, and the one that was open folds back into its row (D-189).
+    function turn(x, back) {
+      var row = x && fixOf(x) && fixOf(x).closest('tr'), card = $('.unit-edit', body), was = edit.now || back;
+      var from = row ? row.offsetHeight : 0, open = card ? card.offsetHeight : 0;
+      function top(n) { return n.getBoundingClientRect().top; }
+      function now() { return $('.unit-edit', body) || (fixOf(was) && fixOf(was).closest('tr')) || body; }
+      FWMotion.fold([], function () { edit.now = x; draw(); }, { host: body, at: top(row || card || $('.unit-add', body)), spot: function () { return top(now()); }, fresh: function () {
+        var out = [], c = x && $('.unit-card', body), r = card && fixOf(was) && fixOf(was).closest('tr');
+        if (c) out.push({ n: c, a: Math.max(0, from - (c.closest('tr').offsetHeight - c.offsetHeight)) });
+        if (r) out.push({ n: r, a: open });
+        return out;
+      } });
     }
     // What is typed goes into the sheet at once, so Save never misses it.
     function fields(x, what) {
@@ -2123,7 +2159,7 @@
       card.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); close(x); } });
       return card;
     }
-    d.addEventListener('toggle', function () { if (d.open && o.go) o.go(); });
+    d.addEventListener('toggle', function () { if (d.open && o.go && !d.classList.contains('folding')) o.go(); });
     draw();
     return d;
   }
@@ -2538,7 +2574,7 @@
     var box = el('div'), names = box.appendChild(el('div')), more = unitsInto(names, text, 6);
     if (more) {
       var b = el('button', { type: 'button', 'class': 'linkish' }, 'Show ' + fmt(more.rest) + ' more');
-      b.addEventListener('click', function () { more.showAll(); names.setAttribute('tabindex', '-1'); names.focus(); b.remove(); });
+      b.addEventListener('click', function () { FWMotion.fold(box, function () { more.showAll(); names.setAttribute('tabindex', '-1'); focusStill(names); b.remove(); }); });
       box.appendChild(b);
     }
     return box;
@@ -2605,21 +2641,24 @@
     if (!f.changesReady) return sec;
     sec.appendChild(el('p', { 'class': 'help' }, 'Purpose, project, amount requested or date received wrong? Ask for a change. An admin or the owner approves it before the request changes, and both are logged.'));
     var open = el('button', { type: 'button', 'class': 'btn', 'aria-expanded': 'false', 'aria-controls': 'chg-form' }, 'Ask for a change');
-    var act = el('div', { 'class': 'actions' }); act.appendChild(open); sec.appendChild(act);
-    var holder = el('div', { id: 'chg-form' }); sec.appendChild(holder);
+    var place = el('div'), act = el('div', { 'class': 'actions' }); act.appendChild(open); place.appendChild(act); sec.appendChild(place);
+    var holder = el('div', { id: 'chg-form' }); place.appendChild(holder);
+    function shut() { holder.textContent = ''; act.hidden = false; open.setAttribute('aria-expanded', 'false'); }
     open.addEventListener('click', function () {
       if (open.getAttribute('aria-expanded') === 'true') return;
-      open.setAttribute('aria-expanded', 'true'); open.hidden = true;
+      open.setAttribute('aria-expanded', 'true');
       holder.setAttribute('aria-busy', 'true');
       var ld = loaderIn(holder, 'Loading the lists');
       call('changeForm').then(function (L) { return ld.done().then(function () { return L; }); }).then(function (L) {
-        holder.removeAttribute('aria-busy'); holder.textContent = '';
-        holder.appendChild(changeForm(f, L, region, function () { holder.textContent = ''; open.hidden = false; open.setAttribute('aria-expanded', 'false'); open.focus(); }));
-        var first = $('select, input', holder); if (first) first.focus();
+        FWMotion.fold(place, function () {
+          holder.removeAttribute('aria-busy'); act.hidden = true;
+          holder.appendChild(changeForm(f, L, region, function () { FWMotion.fold(place, shut, { leave: holder }); focusStill(open); }));
+        });
+        focusStill($('select, input', holder));
       }).catch(function (e) {
-        ld.stop(); holder.removeAttribute('aria-busy');
+        ld.stop(); holder.removeAttribute('aria-busy'); act.hidden = true;
         if (isAuthError(e)) { setToken(''); start(); return; }
-        errorBox(holder, 'the change form', e, function () { holder.textContent = ''; open.hidden = false; open.setAttribute('aria-expanded', 'false'); open.click(); });
+        errorBox(holder, 'the change form', e, function () { shut(); open.click(); });
       });
     });
     return sec;
@@ -2659,7 +2698,7 @@
       }
       if (warn) input.setAttribute('aria-describedby', 'chg-value-h chg-warn');
     }
-    sel.addEventListener('change', draw);
+    sel.addEventListener('change', function () { FWMotion.fold(slot, draw, { hold: form }); });
     var reason = formField(form, 'chg-reason', 'Reason (optional)', el('textarea', { rows: '3', maxlength: '300', 'class': 'caps' }), 'A reason helps the approver decide faster, for example "WRONG PURPOSE PICKED WHEN LOGGED".');
     reason.addEventListener('input', function () { var p = reason.selectionStart; reason.value = reason.value.toUpperCase(); try { reason.setSelectionRange(p, p); } catch (ignore) {} });
     var msg = el('p', { 'class': 'help', role: 'status' }); form.appendChild(msg);
@@ -2831,7 +2870,7 @@
     if (newer) box.appendChild(el('p', { 'class': 'notice warn' }, 'A newer program of work (file #' + file.id + ') was uploaded after this allotment was read. Read it to see what changed; nothing is saved until you confirm.'));
     else if (byHand && f.aiReady) box.appendChild(el('p', { 'class': 'help' }, 'This allotment was typed by hand. You can read ' + readingWhat(f) + ' with AI to compare; nothing is saved until you confirm.'));
     var again = function () { return allotmentChange(f, region, sec); };
-    var open = function (editor) { sec.replaceChild(editor, box); showEditor(editor); };
+    var open = function (editor) { openEditor(sec, box, editor); };
     var acts = el('div', { 'class': 'actions' });
     var msg = el('p', { 'class': 'help', role: 'status' });
     var current = (f.details && f.details.length ? f.details : f.allotment.rows.map(function (r) {
@@ -3094,8 +3133,11 @@
       return rule;
     }
     showChoice();
-    st.addEventListener('change', showChoice);
-    src.addEventListener('change', showChoice);
+    // What a status asks for opens under it, and folds up again for one that does not (D-189)
+    // A question that is open asks about the status picked before, so another pick closes it: what is asked and what is saved stay the same.
+    function choose() { FWMotion.fold((confirmBox ? [acts] : []).concat(srcBox, rmBox, gapBox, overBox), function () { if (confirmBox) closeConfirm(); showChoice(); }, { host: form, hold: form, leave: confirmBox }); }
+    st.addEventListener('change', choose);
+    src.addEventListener('change', choose);
     var msg = el('p', { 'class': 'help', role: 'status' });
     form.appendChild(msg);
     var acts = el('div', { 'class': 'actions' });
@@ -3160,12 +3202,11 @@
       var pair = confirmButtons(confirmBox, {
         yes: closing ? 'Hold to close the request' : 'Confirm', careful: closing, plain: 'Yes, close the request',
         ids: 'e-confirm-q' + (closing || past ? ' e-confirm-w' : ''), busy: 'Saving…', done: 'Saved',
-        cancel: function () { closeConfirm(); btn.focus(); },
+        cancel: function () { FWMotion.fold(acts, closeConfirm, { leave: confirmBox }); focusStill(btn); },
         send: function () { return save(rule); }, after: saved
       });
-      acts.appendChild(confirmBox);
-      btn.hidden = true;
-      pair.no.focus();
+      FWMotion.fold(acts, function () { acts.appendChild(confirmBox); btn.hidden = true; });
+      focusStill(pair.no);
     });
     sec.appendChild(form);
     return sec;
@@ -3416,11 +3457,14 @@
       var shut = toggle.getAttribute('aria-expanded') === 'true';
       toggle.setAttribute('aria-expanded', String(!shut));
       toggle.textContent = shut ? 'Show the preview' : 'Hide the preview';
-      body.hidden = shut;
-      box.classList.toggle('is-closed', shut);
-      // On a computer the form takes the whole width while the preview is hidden.
-      var split = box.closest('.review-split');
-      if (split) split.classList.toggle('preview-closed', shut);
+      var split = box.closest('.review-split'), draw = function () {
+        body.hidden = shut;
+        box.classList.toggle('is-closed', shut);
+        // On a computer the form takes the whole width while the preview is hidden.
+        if (split) split.classList.toggle('preview-closed', shut);
+      };
+      // Above the form it folds up like everything else (D-189). Beside it the lines take its room and wrap anew, so there is no edge to follow.
+      if (window.matchMedia('(min-width: 64rem)').matches) draw(); else FWMotion.fold(body, draw, { hold: box });
     });
     function driveLink(text) {
       if (!src.link) return null;
@@ -3649,9 +3693,7 @@
         msg.classList.remove('error');
         msg.textContent = 'The AI is reading ' + readingWhat(f) + '. This can take up to a minute. You can switch to another tab meanwhile: this tab\'s title shows \u2713 Done when it is ready.';
         call('readProgram', { fundId: f.id, documentId: file.id }).then(function (p) {
-          var ed = allotmentEditor(f, region, p, sec);
-          sec.replaceChild(ed, box);
-          showEditor(ed);
+          openEditor(sec, box, allotmentEditor(f, region, p, sec));
         }).catch(function (e) {
           if (isAuthError(e)) { setToken(''); start(); return; }
           bar.fail();
@@ -3663,7 +3705,7 @@
     }
     var hand = el('button', { type: 'button', 'class': 'btn' }, 'Type the work items');
     hand.addEventListener('click', function () {
-      sec.replaceChild(allotmentEditor(f, region, { fromAi: false, lines: [] }, sec), box);
+      openEditor(sec, box, allotmentEditor(f, region, { fromAi: false, lines: [] }, sec));
     });
     acts.appendChild(hand);
     box.appendChild(acts);
@@ -3674,10 +3716,13 @@
   // The checking starts at the top of the screen, so the list and the file beside it get all of its height (D-169).
   function showEditor(ed) {
     openPartOf(ed);
-    var t = $('.ai-ready', ed) || $('.line-row select', ed);
-    if (!t) return;
-    try { t.focus({ preventScroll: true }); } catch (e) { t.focus(); }
+    focusStill($('.ai-ready', ed) || $('.line-row select', ed));
     if (ed.scrollIntoView) ed.scrollIntoView({ block: 'start', behavior: stillMotion() ? 'auto' : 'smooth' });
+  }
+  // The buttons give way to the lines to check: the section opens while the page takes them to the top of the screen, as one movement (D-189).
+  function openEditor(sec, box, ed) {
+    var seen = FWMotion.fold([], function () { sec.replaceChild(ed, box); }, { host: sec, key: sec, fresh: function () { return [{ n: ed }]; }, top: function () { return ed.getBoundingClientRect().top; } });
+    if (seen) focusStill($('.ai-ready', ed) || $('.line-row select', ed)); else showEditor(ed);
   }
 
   // D-153: what was read, laid out in the order of the file: page by page, from the top of each page down.
@@ -3796,10 +3841,9 @@
       var file = p.pending ? null : programFile(f);
       if (file && file.link) { var a = el('a', { href: file.link, target: '_blank', rel: 'noopener' }, 'Open the file'); a.appendChild(el('span', { 'class': 'visually-hidden' }, ' (Google Drive, new tab)')); n.appendChild(a); }
       if (p.notes) {
-        var more = el('details', { 'class': 'ai-notes' });
-        more.appendChild(el('summary', {}, 'What the AI noted'));
-        more.appendChild(el('p', {}, p.notes));
-        n.appendChild(more);
+        var more = n.appendChild(el('button', { type: 'button', 'class': 'linkish ai-notes', 'aria-expanded': 'false' }, 'What the AI noted'));
+        var said = n.appendChild(el('p', { hidden: '' }, p.notes));
+        more.addEventListener('click', function () { FWMotion.fold(n, function () { said.hidden = !said.hidden; more.setAttribute('aria-expanded', String(!said.hidden)); }); });
       }
       wrap.appendChild(n);
     }
@@ -4072,8 +4116,8 @@
     cancel.addEventListener('click', function () {
       if (p.pending) { loadFund(region, { again: true, show: '#allotment' }); return; } // nothing was saved: the page goes back as it was
       var start = back ? back() : allotmentStart(f, region, sec);
-      sec.replaceChild(start, wrap);
-      var first = $('button', start); if (first) first.focus();
+      FWMotion.fold(sec, function () { sec.replaceChild(start, wrap); }, { leave: wrap });
+      focusStill($('button', start));
     });
     refresh();
     if (units) units.start();
@@ -4275,9 +4319,14 @@
     bar.appendChild(open);
     box.appendChild(holder);
     open.addEventListener('click', function () {
-      bar.hidden = true; open.setAttribute('aria-expanded', 'true');
-      holder.appendChild(addDocForm(f, o, region, function () { holder.textContent = ''; bar.hidden = false; open.setAttribute('aria-expanded', 'false'); open.focus(); }));
-      var first = $('select, input', holder); if (first) first.focus();
+      FWMotion.fold(box, function () {
+        bar.hidden = true; open.setAttribute('aria-expanded', 'true');
+        holder.appendChild(addDocForm(f, o, region, function () {
+          FWMotion.fold(box, function () { holder.textContent = ''; bar.hidden = false; open.setAttribute('aria-expanded', 'false'); }, { leave: holder });
+          focusStill(open);
+        }));
+      });
+      focusStill($('select, input', holder));
     });
     return box;
   }
@@ -4288,7 +4337,8 @@
     return name.split(/[^A-Z0-9]+/).filter(String).every(function (t) { return /^\d+$/.test(t) || /^\d+E\d+$/.test(t) || /^\d+(ST|ND|RD|TH|AM|PM|A|P)$/.test(t) || VALUE_WORD_RE.test(t); });
   }
   function addDocForm(f, o, region, close) {
-    var form = el('form', { 'class': 'fields', novalidate: '', 'aria-label': 'Add another document' });
+    var form = el('form', { 'class': 'fields', novalidate: '', 'aria-labelledby': 'ad-title' });
+    form.appendChild(el('p', { 'class': 'form-title', id: 'ad-title' }, 'Add another document')); // the button grew into this form, and its words stay
     var names = o.names || [];
     var prefix = (String(f.received || '').slice(0, 4) || '2026') + '-' + ('000' + f.id).slice(-4) + '_';
     var pick = null;
@@ -4318,7 +4368,7 @@
       aware.textContent = (ok ? t : 'The name you type') + ' will be saved to the list of document names, so anyone can pick it for other requests. ' +
         'The file will be named after it, for example ' + prefix + slug + '_01.pdf. An admin can switch a name off on the Choices page.';
     }
-    if (pick) pick.addEventListener('change', showNew);
+    if (pick) pick.addEventListener('change', function () { FWMotion.fold(nameBox.concat(aware), showNew, { host: form, hold: form }); });
     name.addEventListener('input', showNew);
     showNew();
     var file = el('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg' });
@@ -4380,7 +4430,7 @@
 
   // Saving something else draws the request again, which would clear an allotment that is still being checked or typed under Evaluation.
   function readingOpen(msg) {
-    if (!$('.allot-editor')) return false;
+    if (!$('.allot-editor:not(.leaving)')) return false;
     msg.textContent = 'An allotment is still open under Evaluation, and this would clear it. Save it or press Cancel there first.';
     msg.classList.add('error');
     return true;
@@ -4654,8 +4704,7 @@
     return box;
   }
   function remarksEditor(holder, r, f, editBtn) {
-    var keep = Array.prototype.slice.call(holder.childNodes);
-    holder.textContent = '';
+    var keep = Array.prototype.filter.call(holder.childNodes, function (n) { return !n.classList || !n.classList.contains('leaving'); }); // not the form that is still folding up
     var id = 'rm-' + r.id;
     var form = el('form', { 'class': 'remarks-edit' });
     form.appendChild(el('label', { 'for': id }, 'Remarks of status update #' + r.id));
@@ -4669,9 +4718,12 @@
     var cancel = el('button', { type: 'button', 'class': 'btn' }, 'Cancel');
     acts.appendChild(save); acts.appendChild(cancel); form.appendChild(acts);
     var msg = el('p', { 'class': 'help', role: 'status' }); form.appendChild(msg);
-    holder.appendChild(form);
-    ta.focus();
-    cancel.addEventListener('click', function () { holder.textContent = ''; keep.forEach(function (n) { holder.appendChild(n); }); editBtn.focus(); });
+    swapIn(holder, function () { holder.textContent = ''; holder.appendChild(form); });
+    focusStill(ta);
+    cancel.addEventListener('click', function () {
+      swapIn(holder, function () { holder.textContent = ''; keep.forEach(function (n) { holder.appendChild(n); }); });
+      focusStill(editBtn);
+    });
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       cancel.disabled = true;
@@ -4909,13 +4961,12 @@
   function userConfirm(cellV, u, act, region) {
     $all('.ledger .confirm [data-cancel]').forEach(function (b) { b.click(); });
     var t = ACTION_TEXT[act];
-    cellV.textContent = '';
     var box = el('div', { 'class': 'confirm' });
     box.appendChild(el('p', { id: 'u-' + u.userId }, t.ask(u)));
     var careful = act === 'DEACTIVATE' || act === 'TRANSFER_OWNER'; // D-163: taking access away or handing the site over is held
     confirmButtons(box, {
       yes: careful ? t.hold : t.yes, careful: careful, plain: t.yes, ids: 'u-' + u.userId, busy: 'Saving…', done: 'Saved',
-      cancel: function () { userButtons(cellV, u, region); var b = $('button', cellV); if (b) b.focus(); },
+      cancel: function () { swapIn(cellV, function () { userButtons(cellV, u, region); }); focusStill($('button', cellV)); },
       send: function () { return call('updateUser', u.userId, act); },
       after: function () {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
@@ -4924,8 +4975,8 @@
         loadUsers(region, u.userId, { again: true });
       }
     });
-    cellV.appendChild(box);
-    $(careful ? '[data-cancel]' : '.btn.primary', box).focus();
+    swapIn(cellV, function () { cellV.textContent = ''; cellV.appendChild(box); });
+    focusStill($(careful ? '[data-cancel]' : '.btn.primary', box));
   }
 
   // ---------- choices (Chaste, 2026-12-13, D-095) ----------
@@ -5095,19 +5146,18 @@
     sw.addEventListener('click', function () {
       if (!r.active) { switchOn(cellV, sw, list, r, region, pick); return; }
       $all('.choice-table .confirm [data-cancel]').forEach(function (b) { b.click(); });
-      cellV.textContent = '';
       var box = el('div', { 'class': 'confirm' });
       var qid = 'cq-' + list.key + '-' + r.id;
       box.appendChild(el('p', { id: qid }, 'Switch off ' + r.name + '? New forms stop offering it. Requests that already use it keep it.'));
       // One press is enough here: a choice can be switched back on at any time (D-163).
       confirmButtons(box, {
         yes: 'Yes, switch off', ids: qid, busy: 'Saving…', done: 'Switched off',
-        cancel: function () { choiceSwitch(cellV, list, r, region, pick); $('button', cellV).focus(); },
+        cancel: function () { swapIn(cellV, function () { choiceSwitch(cellV, list, r, region, pick); }); focusStill($('button', cellV)); },
         send: function () { return call('setChoiceStatus', list.key, r.id, false); },
         after: function () { switched(list, r, false, region, pick); }
       });
-      cellV.appendChild(box);
-      $('.btn.primary', box).focus();
+      swapIn(cellV, function () { cellV.textContent = ''; cellV.appendChild(box); });
+      focusStill($('.btn.primary', box));
     });
   }
 
@@ -5317,11 +5367,17 @@
     }
     function show(sug) {
       var next = detailsBlock(L, sug, { purpose: purpose, date: date, file: file, checkFile: checkFile, reading: function () { return reading; } });
-      if (details) region.replaceChild(next, details); else region.appendChild(next);
-      details = next;
-      hand.hidden = true; // the details are open now; reading again (or a new file) refills them
-      acts1.hidden = !readBtn;
-      var h = $('h2', details); h.setAttribute('tabindex', '-1'); h.focus();
+      // The details open under the first step, and the page rides along as they do (D-189).
+      FWMotion.fold([], function () {
+        if (details) region.replaceChild(next, details); else region.appendChild(next);
+        details = next;
+        hand.hidden = true; // the details are open now; reading again (or a new file) refills them
+        acts1.hidden = !readBtn;
+      }, { host: region, fresh: function () { return [{ n: next }]; }, top: function () {
+        var left = !purpose.value ? purpose : !(file.files && file.files[0]) ? file : null; // a box above that is still empty stays in view
+        return (left ? $('label[for="' + left.id + '"]', f1) : next).getBoundingClientRect().top;
+      } });
+      var h = $('h2', details); h.setAttribute('tabindex', '-1'); focusStill(h);
     }
     // A different file after a reading: the reading no longer belongs to it.
     file.addEventListener('change', function () {
@@ -5633,7 +5689,7 @@
       oldBox.hidden = !rOld.checked; newBox.hidden = !rNew.checked;
     }
     if (sug.project.id && n) rOld.checked = true; else rNew.checked = true;
-    rOld.addEventListener('change', pickProject); rNew.addEventListener('change', pickProject);
+    [rOld, rNew].forEach(function (r) { r.addEventListener('change', function () { FWMotion.fold([oldBox, newBox], pickProject, { host: form, hold: fsP }); }); }); // one folds up while the other opens (D-189)
     pickProject(); projHelp();
 
     // Saving found a project with the same title (perhaps made after this page opened): choose it instead.
@@ -6058,7 +6114,7 @@
 
     var seen = function (sel) { return $all(sel).some(function (n) { return n.getClientRects().length > 0; }); };
     var inHand = function () { // [data-gsi] and a pressed frame: Google's window may be open
-      return state.inHand || !!$('.allot-editor') || (document.activeElement || {}).tagName === 'IFRAME' || (!first && seen('[data-gsi]'));
+      return state.inHand || !!$('.allot-editor:not(.leaving)') || (document.activeElement || {}).tagName === 'IFRAME' || (!first && seen('[data-gsi]'));
     };
     var atRest = function () { // a fresh copy would look the same
       return !used && window.scrollY < 40 && !/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName) && !String(window.getSelection() || '') &&
