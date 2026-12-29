@@ -934,24 +934,25 @@
       [0, 1, 2, 3].forEach(function (i) { coin(26, 16, i * 5, 13, 5, i === 3); });
       return s;
     },
-    // a crawler excavator with an orange bucket: the projects at work (D-080, D-181)
+    // an amphibious excavator seen from the side: two long floats with tracks around them, the cab high above the water,
+    // a long arm and an orange bucket: the projects at work (D-080, D-183). Points are on the page itself, not on the blocks' slant.
     excavator: function () {
       var s = [];
-      // a straight arm piece from a to b (points on the x-z side), h thick, on y from y0 to y0 + t
-      function beam(a, b, h, y0, t) {
-        var dx = b[0] - a[0], dz = b[1] - a[1], len = Math.sqrt(dx * dx + dz * dz);
-        var nx = -dz / len * h, nz = dx / len * h, y1 = y0 + t;
-        s.push({ pts: [[a[0] + nx, y0, a[1] + nz], [b[0] + nx, y0, b[1] + nz], [b[0] + nx, y1, b[1] + nz], [a[0] + nx, y1, a[1] + nz]] });
-        s.push({ pts: [[a[0], y1, a[1]], [b[0], y1, b[1]], [b[0] + nx, y1, b[1] + nz], [a[0] + nx, y1, a[1] + nz]] });
-      }
-      box(0, 0, 0, 50, 9, 7).forEach(function (f) { s.push({ pts: f }); });
-      box(0, 23, 0, 50, 9, 7).forEach(function (f) { s.push({ pts: f }); });
-      box(4, 4, 7, 38, 24, 9).forEach(function (f) { s.push({ pts: f }); });
-      beam([32, 16], [56, 42], 6, 8, 5);
-      beam([53, 46], [68, 18], 4.5, 8.5, 4);
-      box(63, 7, 6, 11, 7, 11).forEach(function (f) { s.push({ pts: f, accent: true }); });
-      box(18, 16, 16, 15, 11, 13).forEach(function (f) { s.push({ pts: f }); });
-      s.push(line([20, 27, 20], [20, 27, 26]));
+      function part(pts, more) { s.push(Object.assign({ pts: pts, side: true }, more)); }
+      function wave(x, y, n) { var w = []; for (var i = 0; i <= n * 8; i++) w.push([x + i, y - Math.sin(i / 4 * Math.PI) * 0.9]); part(w, { open: true }); }
+      part([[14, 27], [17, 23.5], [66, 23.5], [70, 27], [66, 33], [18, 33]], { soft: true }); // the float on the far side
+      part([[23, 29], [27, 23], [45, 23], [49, 29]]); // the frame that carries the cab above the floats
+      part([[5, 32], [9, 28.5], [57, 28.5], [61, 32], [55.5, 41], [10.5, 41]], { soft: true }); // the float on this side, pointed like a boat
+      [13, 21, 29, 37, 45, 52].forEach(function (x) { part([[x, 28.5], [x, 26.8], [x + 2.4, 26.8], [x + 2.4, 28.5]]); }); // the ribs of its track
+      part([[47, 20.5], [48.5, 15], [62, -1], [66, -2.5], [85, 3], [84, 6.5], [66.5, 2], [64.5, 3], [52, 20.5]]); // the arm
+      part([[81.5, 0.5], [85.5, 1.5], [92, 25], [89, 26]]);
+      part([[87.5, 25], [93, 24], [96.5, 29], [94.5, 35], [88, 37.5], [81.5, 35], [86, 31.5]], { accent: true });
+      part([[26, 23], [26, 20.5], [44, 20.5], [44, 23]]);
+      part([[14, 20.5], [14, 11.5], [16.5, 9.5], [36, 9.5], [36, 20.5]]); // the engine
+      [12.5, 15, 17.5].forEach(function (y) { part([[17, y], [23, y]], { open: true }); });
+      part([[34, 20.5], [34, 5], [36, 3], [45, 3], [49, 12], [49, 20.5]]); // the cab and its window
+      part([[37, 6], [43.5, 6], [46, 12], [46, 14.5], [37, 14.5]]);
+      wave(0, 44, 12);
       return s;
     },
     // two ID cards, the top one with an orange on/off switch: switching accounts off or on
@@ -997,10 +998,10 @@
     var NS = 'http://www.w3.org/2000/svg';
     var shapes = ART[name](), minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
     var svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('class', 'art'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
+    svg.setAttribute('class', 'art art-' + name); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
     shapes.forEach(function (sh, i) {
       var d = sh.pts.map(function (p, j) {
-        var q = iso(p);
+        var q = sh.side ? p : iso(p);
         minX = Math.min(minX, q[0]); maxX = Math.max(maxX, q[0]); minY = Math.min(minY, q[1]); maxY = Math.max(maxY, q[1]);
         return (j ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1);
       }).join('') + (sh.open ? '' : 'Z');
@@ -1008,7 +1009,7 @@
       path.setAttribute('d', d);
       path.setAttribute('pathLength', '1');
       if (sh.accent) path.setAttribute('class', 'accent');
-      else if (sh.open) path.setAttribute('class', 'open');
+      else if (sh.open || sh.soft) path.setAttribute('class', sh.soft ? 'soft' : 'open');
       path.style.setProperty('--i', String(i));
       svg.appendChild(path);
     });
@@ -1348,7 +1349,6 @@
   }
   function setPane(p, on) {
     p.classList.toggle('open', on);
-    p.classList.toggle('joined', on);
     $('h2 button', p).setAttribute('aria-expanded', String(on));
     $('.pane-cue span', p).textContent = on ? 'Close' : 'Details';
     p.nextElementSibling.hidden = !on;
@@ -1356,8 +1356,7 @@
   // Pane and drawer share one straight side where the pane stands at the edge.
   function joinPane(p) {
     var d = p.nextElementSibling, at = p.offsetLeft - d.offsetLeft;
-    d.classList.toggle('at-start', at < 2);
-    d.classList.toggle('at-end', d.offsetWidth - at - p.offsetWidth < 2);
+    [p, d].forEach(function (n) { n.classList.toggle('at-start', at < 2); n.classList.toggle('at-end', d.offsetWidth - at - p.offsetWidth < 2); });
   }
   // p: the pane to open, or null to close the open one. quiet: put back after a redraw, so nothing moves.
   function openPane(grid, p, quiet) {
@@ -1460,7 +1459,7 @@
       pane(grid, { id: 'kpi-allot', no: '001', tone: 'dark', title: 'Total funds', art: 'coins',
         fig: hasTotal ? figure('figure', data.allotment, animate, pesoShort, peso(data.allotment)) : words('No total'),
         say: fsNames.length === 1 ? fsNames[0] : !fsNames.length ? 'All fund sources added up' : sources.length === 1 ? 'Only ' + sources[0].name + ' has a total' : fmt(sources.length) + ' fund sources added up',
-        more: [hasTotal ? exact('Total funds', data.allotment) : null, sources.length ? 'Allotted counts approved requests. On its way: released but not yet approved, so not yet taken off what is left.' : 'None of the fund sources picked has a total in the sheet. Admins add it on the Choices page.',
+        more: [hasTotal && sources.length !== 1 ? exact('Total funds', data.allotment) : null, sources.length ? 'Only approved requests count as allotted. Amounts on their way are released but not approved yet, so they are not taken off.' : 'None of the fund sources picked has a total in the sheet. Admins add it on the Choices page.',
           sources.length && noTotal.length ? noTotal.join(', ') + (noTotal.length === 1 ? ' has' : ' have') + ' no total in the sheet.' : null],
         chart: sources.length ? [sourceTable(sources)] : null });
       pane(grid, { id: 'kpi-approved', no: '002', tone: 'cream', title: 'Allotted', fig: figure('figure', data.approved || 0, animate, pesoShort, peso(data.approved || 0)),
@@ -1521,7 +1520,7 @@
     var whose = function (before, name, rows, all) {
       var p = el('p', { 'class': 'say' }, (staff ? 'requested ' : 'requests ') + before + ' ');
       p.appendChild(el('b', {}, name));
-      p.appendChild(document.createTextNode((rows.length > 1 ? ', the most' + (counted ? '' : ' of any ' + all) : '') + counted));
+      p.appendChild(document.createTextNode(rows.length < 2 ? counted : counted ? ', the most among ' + fmt(data.fundedRequests) + ' of ' + requests(data.totalRequests) + '.' : ', the most of any ' + all));
       return p;
     };
     var bigFig = function (r) { return !r ? words('None yet') : staff ? figure('figure', r[big] || 0, animate, pesoShort, peso(r[big] || 0)) : figure('figure', r[big] || 0, animate); };
@@ -1574,7 +1573,7 @@
           [{ key: 'missing', label: 'Missing documents', cls: 'unit', text: function (v) { return fmt(v) + ' missing'; }, exact: function (v) { return count(v, 'document', 'documents') + ' missing on its requests'; } }], 'stack'));
         if (listed.length <= 5) return;
         var b = box.appendChild(el('button', { type: 'button', 'class': 'btn all-rows', id: 'all-projects', 'aria-expanded': String(!!state.allProjects) }, state.allProjects ? 'Show only the first 5' : lacking > listed.length ? 'Show the first ' + fmt(listed.length) + ' projects' : 'Show all ' + fmt(lacking) + ' projects'));
-        b.addEventListener('click', function () { state.allProjects = !state.allProjects; draw(); $('#all-projects').focus({ preventScroll: true }); });
+        b.addEventListener('click', function () { state.allProjects = !state.allProjects; FWMotion.stretch(box.closest('.pane-more'), draw); $('#all-projects').focus({ preventScroll: true }); });
       };
       draw();
       return [box];

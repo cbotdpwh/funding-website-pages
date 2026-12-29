@@ -223,6 +223,7 @@ legend { font-size: var(--text-sm); font-weight: 600; margin-bottom: var(--space
 .tile:hover .art { transform: translateY(-6px); }
 .art path { fill: var(--art-fill); stroke: var(--art-line); stroke-width: 0.75; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 1 1; stroke-dashoffset: 0; animation: draw 1200ms var(--ease-in-out) calc(220ms + var(--n, 0) * 110ms + var(--i, 0) * 45ms) both; }
 .art path.open { fill: none; }
+.art path.soft { fill: color-mix(in srgb, var(--art-line) 16%, var(--art-fill)); }
 .art path.accent { fill: var(--accent); animation: draw 1200ms var(--ease-in-out) calc(220ms + var(--n, 0) * 110ms + var(--i, 0) * 45ms) both, accent-in 360ms var(--ease-out) calc(900ms + var(--n, 0) * 110ms) both; }
 .tile-foot { display: grid; gap: var(--space-2xs); }
 .tile-title { font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.015em; }
@@ -289,7 +290,7 @@ body[data-view="home"] main { padding-bottom: var(--space-2xl); }
 /* D-178: panes. Each shows its name, one big figure and a few words; pressing it opens a drawer under its row with the rest,
    joined to the pane like the tab of a folder to its sheet. The drawer follows its pane in the page, so it is read right after it;
    "dense" lets the next panes fill up the row above the open drawer. */
-.panes { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-flow: row dense; column-gap: var(--pane-gap); margin-bottom: calc(-1 * var(--pane-gap)); --pane-gap: var(--space-sm); }
+.panes { position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-flow: row dense; column-gap: var(--pane-gap); margin-bottom: calc(-1 * var(--pane-gap)); --pane-gap: var(--space-sm); }
 .panes > * { margin-bottom: var(--pane-gap); } /* the space under a row belongs to its panes, so a drawer that folds up takes its own space with it (D-182) */
 .panes.guest > .pane:is(:nth-child(1), :nth-child(3)) { grid-column: span 2; }
 .pane { --bg: var(--surface); --line: var(--border); --art-fill: var(--bg); --art-line: var(--ink); --quiet: var(--ink-muted); }
@@ -297,8 +298,8 @@ body[data-view="home"] main { padding-bottom: var(--space-2xl); }
 .tone-dark:is(.pane, .pane-more) { --bg: var(--frame-2); --line: var(--frame-2); --quiet: var(--on-frame-muted); --art-line: var(--art-line-dark); --strong: var(--on-frame); }
 .tone-cream:is(.pane, .pane-more) { --bg: var(--cream); --line: var(--cream); --quiet: var(--cream-muted); --art-line: var(--cream-ink); --strong: var(--cream-ink); }
 .tone-plain:is(.pane, .pane-more) { --bg: var(--surface); --line: var(--border-strong); --quiet: var(--ink-muted); }
-.pane { position: relative; container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; align-items: baseline; gap: var(--space-3xs) var(--space-xs); padding: var(--space-sm) var(--space-md) var(--space-md); box-shadow: var(--shadow-panel);
-  animation: card-in 560ms var(--ease-out) calc(var(--n, 0) * 70ms) backwards; transition: transform var(--dur-grow) var(--ease-smooth), box-shadow var(--dur-grow) var(--ease-smooth), border-radius var(--dur-fast) var(--ease-out); }
+.pane { position: relative; container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; align-items: baseline; gap: var(--space-3xs) var(--space-xs); --low: var(--space-md); padding: var(--space-sm) var(--space-md) var(--low); box-shadow: var(--shadow-panel);
+  animation: card-in 560ms var(--ease-out) calc(var(--n, 0) * 70ms) backwards; transition: transform var(--dur-grow) var(--ease-smooth), box-shadow var(--dur-grow) var(--ease-smooth); }
 .pane.full { grid-column: 1 / -1; }
 .pane:not(.open):hover { transform: scale(1.02); box-shadow: var(--shadow-lift); z-index: 1; }
 .pane.full:not(.open):hover { transform: scale(1.005); }
@@ -316,28 +317,39 @@ body[data-view="home"] main { padding-bottom: var(--space-2xl); }
 .pane.open .pane-cue::after { transform: translateY(2px) rotate(-135deg); }
 .pane:hover .pane-cue span { text-decoration: underline; text-underline-offset: 0.2em; }
 /* the figure is as big as its pane and its own length (--len, the longest of its row) allow; the drawing stands beside it only where there is room, else it drops out of sight */
-.pane-fig { --size: clamp(1rem, min(165cqi / var(--len, 7), 1.6rem + 8.5cqi), 3.25rem); --h: calc(var(--size) * 1.12); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; height: var(--h); overflow: hidden; }
+.pane-fig { --size: clamp(1rem, min(165cqi / var(--len, 7), 1.6rem + 8.5cqi), 3.25rem); --h: calc(var(--size) * 1.12); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; height: var(--h); overflow: clip; overflow-clip-margin: 4px; }
 .pane.full ~ .pane .pane-fig { --size: clamp(1rem, min(165cqi / var(--len, 7), 1.2rem + 7cqi), 2.5rem); } /* the four at the top matter most, so they are the biggest */
 .pane .figure { font-size: var(--size); font-weight: 700; line-height: 1.12; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pane .figure.words { letter-spacing: -0.02em; font-size: calc(var(--size) * 0.75); line-height: var(--h); }
 .pane .art { flex: none; width: auto; max-width: 6rem; height: calc(var(--h) * 0.9); }
+.pane .art-excavator { height: calc(var(--h) * 1.16); margin-block: calc(var(--h) * -0.08); }
 .pane .say b { font-weight: 600; color: var(--strong); }
 .pane .say { font-size: var(--text-sm); color: var(--quiet); overflow-wrap: anywhere; }
 .pane .kmeter { align-self: end; }
-.pane-more { grid-column: 1 / -1; display: grid; align-content: start; gap: var(--space-sm) var(--space-xl); padding: var(--space-md) var(--space-md) var(--space-lg); box-shadow: var(--shadow-panel); }
-@media (min-width: 64rem) { .pane-more:has(> .pane-chart) { grid-template-columns: minmax(14rem, 22rem) minmax(0, 1fr); } .pane-more:not(:has(> .pane-chart)) > .pane-notes { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); align-items: baseline; gap: var(--space-xl); } /* words alone stand side by side: a low drawer over the whole row */ }
-/* the join: the pane's own colour runs down into its drawer; at the edge of the page both share one straight side */
+.pane-more { grid-column: 1 / -1; display: grid; align-content: start; gap: var(--space-sm) var(--space-xl); padding: var(--space-md); box-shadow: var(--shadow-panel); }
+/* the description first, its sentences side by side, and the details below it (D-183) */
+@media (min-width: 48rem) { .pane-more > .pane-notes { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); align-items: baseline; gap: var(--space-xs) var(--space-xl); } }
+/* the join (D-183): the open pane itself reaches down through the space under its row into its sheet, so there is no separate piece that can stick out.
+   Its two inner corners are drawn round; at the edge of the page pane and sheet share one straight side. */
 .pane-more.at-start { border-start-start-radius: 0; }
 .pane-more.at-end { border-start-end-radius: 0; }
-.pane.open, .pane.joined { z-index: 2; }
-.pane.joined { border-end-start-radius: 0; border-end-end-radius: 0; border-bottom-color: transparent; box-shadow: none; }
-.pane::before { content: ""; position: absolute; z-index: 0; top: calc(100% - 2px); left: -1px; right: -1px; background: var(--bg); border-inline: var(--rule-hair) solid var(--line); height: calc(var(--pane-gap) + 4px); transform: scaleY(0); transform-origin: top; transition: transform 240ms var(--ease-out); }
-.pane.joined::before { transform: none; }
-/* D-182: a pane grows into its details and folds them up again, like Morph in PowerPoint (FWMotion.morph in motion.js) */
+.pane.open { z-index: 2; }
+.pane.open:not(.growing) { margin-bottom: calc(-1 * var(--space-3xs)); padding-bottom: calc(var(--low) + var(--pane-gap) + var(--space-3xs) + 1px); border-bottom-width: 0; border-end-start-radius: 0; border-end-end-radius: 0; box-shadow: none; } /* 2px over the sheet's own edge, so no line shows at a screen zoom of 125% either */
+.pane.open:not(.growing)::before, .pane.open:not(.growing)::after { content: ""; position: absolute; bottom: 0; width: calc(var(--pane-gap) + 1px); height: calc(var(--pane-gap) + 1px); --x: 100%;
+  background: radial-gradient(circle at var(--x) 0, transparent calc(var(--pane-gap) - 1.2px), var(--line) calc(var(--pane-gap) - 0.8px) calc(var(--pane-gap) - 0.2px), var(--bg) calc(var(--pane-gap) + 0.2px)); }
+.pane.open::before { right: calc(100% - 1px); --x: 0 !important; }
+.pane.open::after { left: calc(100% - 1px); }
+.pane.at-start::before, .pane.at-end::after { display: none; }
+/* on the way both are see-through, and FWMotion.morph (motion.js) draws them as one outline behind their words */
+.pane-skin { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; overflow: visible; pointer-events: none; }
+.growing:is(.pane, .pane-more) { background: none; border-color: transparent; box-shadow: none; }
+.pane.growing:hover { transform: none; }
 .pane-more.folding { display: grid !important; pointer-events: none; } /* already closed for a screen reader and the keyboard, still folding up for the eye */
-.pane-more.aside { position: absolute; z-index: 3; inset-inline: 0; background: none; border-color: transparent; box-shadow: none; }
+.pane-more.aside { position: absolute; z-index: 3; inset-inline: 0; }
 .morphing { overflow-anchor: none; } /* the page follows the pressed pane itself */
 .morphing .panes { overflow-y: clip; overflow-clip-margin: 24px; } /* the part of a drawer that is folded away must not keep the page long */
+.pane-more tbody tr { animation: none !important; } /* the details come one after the other by themselves */
+.pane-more .hbar { animation-delay: var(--wait, 0ms); }
 .pane-notes { display: grid; align-content: start; gap: var(--space-xs); min-width: 0; font-size: var(--text-md); }
 .pane-notes p { max-width: 60ch; }
 .pane-notes .exact { color: var(--quiet); }
@@ -574,11 +586,10 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
 @media (max-width: 47.99rem) {
   .tiles { grid-template-columns: minmax(0, 1fr); }
   .panes { --pane-gap: var(--space-xs); }
-  .pane { padding: var(--space-sm); }
+  .pane { --low: var(--space-sm); padding: var(--space-sm); }
   .pane-more { padding: var(--space-md) var(--space-sm); }
   .pane:nth-child(n+5):not(.full) h2 { display: grid; align-content: end; min-height: 2lh; } /* two panes side by side: their figures stay level when one name takes two lines */
   .dash-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pane-more:has(.hbars) > .pane-notes { order: 2; } /* on a phone the list comes before the explanation */
   .hbars .on { display: flex; margin-left: 0; }
   .hbars .on a { min-height: 36px; }
   .hbars tbody tr { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-2xs); }
