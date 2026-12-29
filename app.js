@@ -1818,15 +1818,20 @@
     MATERIALS: ['Quantity', '', 'Unit cost', 'Amount'] };
   // The next two do what unitCell_ and checkUnitSheet_ (src/UnitPrices.gs) do; a test compares them.
   function unitCell(v) {
-    if (typeof v === 'number') return isFinite(v) ? v : null;
-    var t = String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (typeof v === 'number') return isFinite(v) && Math.abs(v) < 1e13 ? v : null;
+    var t = String(v === null || v === undefined ? '' : v).replace(/(?:[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb]|\udb40[\udc00-\udfff])+/g, '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (t.length > 60) t = t.slice(0, 59) + '…';
     if (!t || /^[-–—.\s]+$/.test(t)) return null;
-    var n = t.replace(/^(₱|PHP|P)\s*/i, '').replace(/[,\s]/g, '');
+    if (/\.[\d\s]*,/.test(t)) return t.toUpperCase();
+    var n = t.replace(/^[−–](?=\s*[\d₱P])/i, '-').replace(/^(-?)\s*(₱|PHP|P)\s*/i, '$1').replace(/[,\s]/g, '');
     return /^-?\d{1,13}(\.\d{1,6})?$/.test(n) ? Number(n) : t.toUpperCase();
   }
   function unitCheck(s) {
     function isNum(v) { return typeof v === 'number'; }
+    // An amount with digits that is not a plain number, such as "(4,000.00)": no sum can hold it.
+    function odd(x, of) { x.odd = ['submitted', 'evaluated'].filter(function (side) { return typeof of(side) === 'string' && /\d/.test(of(side)); }); if (!x.odd.length) delete x.odd; }
     s.elements.forEach(function (e) {
+      odd(e, function (side) { return e[side][3]; });
       e.off = ['submitted', 'evaluated'].filter(function (side) {
         var c = e[side];
         if (!isNum(c[0]) || !isNum(c[2]) || !isNum(c[3])) return false;
@@ -1836,6 +1841,7 @@
       if (!e.off.length) delete e.off;
     });
     s.subtotals.forEach(function (t) {
+      odd(t, function (side) { return t[side]; });
       t.off = ['submitted', 'evaluated'].filter(function (side) {
         if (!isNum(t[side])) return false;
         var mine = s.elements.filter(function (e) { return e.group === t.group && !e.separateFund && isNum(e[side][3]); });
@@ -1847,34 +1853,63 @@
     return s;
   }
   function unitMoney(v) { return typeof v === 'number' ? '₱' + v.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : v; }
-  function unitOff(s) { return s.elements.concat(s.subtotals).filter(function (x) { return x.check || x.off; }).length; }
+  function unitBad(x) { return !!(x.check || x.off || x.odd); }
+  function unitOff(s) { return s.elements.concat(s.subtotals).filter(unitBad).length; }
+  function unitNum(n) { return n.toLocaleString('en-PH', { maximumFractionDigits: 6 }); }
+  // The same sheet written a little differently, as unitSame_ (src/UnitPrices.gs) has it.
+  function unitSame(title) { return String(title).toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(); }
   function unitCount(n) { return fmt(n) + (n === 1 ? ' element' : ' elements'); }
-  function unitOffSides(off) { return UNIT_SIDES.filter(function (d) { return off.indexOf(d[0]) >= 0; }).map(function (d) { return d[1].toLowerCase(); }).join(' and '); }
-  // Why a sub-total does not add up. The one worth naming: a separately funded element was counted in it after all.
-  function unitSumNote(s, sum, side) {
-    var all = s.elements.filter(function (e) { return e.group === sum.group && typeof e[side][3] === 'number'; });
-    var total = all.reduce(function (n, e) { return n + e[side][3]; }, 0);
-    return Math.abs(total - sum[side]) <= 0.01 * all.length + 0.051 ? 'The sub-total ' + unitOffSides([side]) + ' includes an element charged to a separate fund.'
-      : 'The amounts above do not add up to the sub-total ' + unitOffSides([side]) + '.';
+  function apartOf(s) { return s.elements.filter(function (e) { return e.separateFund; }); }
+  function unitAdd(list, side) { return list.reduce(function (n, e) { return n + (typeof e[side][3] === 'number' ? e[side][3] : 0); }, 0); }
+  // The money of a separate fund that a written sub-total counts after all, all of it or some of the elements; 0 when it does not.
+  function unitCounted(s, sum, side) {
+    if (typeof sum[side] !== 'number' || !sum.off || sum.off.indexOf(side) < 0) return 0;
+    var mine = s.elements.filter(function (e) { return e.group === sum.group && typeof e[side][3] === 'number'; });
+    var apart = mine.filter(function (e) { return e.separateFund && e[side][3]; }).map(function (e) { return e[side][3]; });
+    var gap = sum[side] - unitAdd(mine.filter(function (e) { return !e.separateFund; }), side), near = 0.01 * mine.length + 0.051, best = 0;
+    var tries = apart.length > 10 ? [apart] : [];
+    if (!tries.length) for (var m = (1 << apart.length) - 1; m > 0; m--) tries.push(apart.filter(function (v, i) { return m & (1 << i); }));
+    tries.forEach(function (t) { var n = t.reduce(function (a, b) { return a + b; }, 0), off = Math.abs(n - gap); if (off <= near) { near = off; best = n; } });
+    return best;
+  }
+  // Why a row says "Check", and what the figures on it do give (D-177), so nobody has to work it out again.
+  function unitNotes(s, x) {
+    var out = x.check ? ['The AI was not sure of a figure.'] : [], item = x.name !== undefined;
+    function as(side) { return side === 'submitted' ? 'As submitted, ' : 'As evaluated, '; }
+    (x.odd || []).forEach(function (side) {
+      out.push(as(side) + 'the ' + (item ? 'amount' : 'sub-total') + ' "' + (item ? x[side][3] : x[side]) + '" is not a plain number, so ' + (item ? 'it is in no sum here.' : 'it cannot be checked.'));
+    });
+    return out.concat((x.off || []).map(function (side) {
+      if (item) {
+        var c = x[side], hours = typeof c[1] === 'number', what = x.group === 'MATERIALS' ? ['quantity', 'unit cost'] : ['number', 'rate'];
+        return as(side) + what[0] + (hours ? ' × hours' : '') + ' × ' + what[1] + ' gives ' + peso(c[0] * (hours ? c[1] : 1) * c[2]) + '.';
+      }
+      var mine = s.elements.filter(function (e) { return e.group === x.group; }), own = mine.filter(function (e) { return !e.separateFund; });
+      var gives = peso(unitAdd(own, side)), counted = unitCounted(s, x, side), apart = unitAdd(mine.filter(function (e) { return e.separateFund; }), side);
+      var odd = own.filter(function (e) { return e.odd && e.odd.indexOf(side) >= 0; }).length;
+      return as(side) + (counted ? 'this counts ' + peso(counted) + ' charged to a separate fund. Without it: ' + gives + '.'
+        : (apart ? 'without the ' + peso(apart) + ' of a separate fund, ' : '') + 'the amounts above add up to ' + gives + (odd ? ', not counting ' + fmt(odd) + ' that ' + (odd === 1 ? 'is no plain number' : 'are no plain numbers') : '') + '.');
+    }));
   }
   // One side of an element in two lines: the amount (or the words in its place), then what it is made of.
   function unitFigure(e, side) {
     var c = e[side], n = c[0], word = c.filter(function (x) { return typeof x === 'string'; })[0], top = c[3];
     if (c.every(function (x) { return x === null; })) return { top: '–', sub: '' };
     if (top === null) top = word !== undefined ? word : 'No amount';
-    function many(one, more) { return typeof n === 'number' ? fmt(n) + ' ' + (n === 1 ? one : more) : n; }
+    function many(one, more) { return typeof n === 'number' ? unitNum(n) + ' ' + (n === 1 ? one : more) : n; }
     var parts = [n === null ? null : e.group === 'LABOR' ? many('person', 'persons') : e.group === 'EQUIPMENT' ? many('unit', 'units') : many(e.unit || '', e.unit || ''),
-      typeof c[1] === 'number' ? fmt(c[1]) + ' h' : c[1], unitMoney(c[2])];
-    parts = parts.filter(function (x) { return x !== null && x !== top; }).map(function (x) { return String(x).trim(); });
+      typeof c[1] === 'number' ? unitNum(c[1]) + ' h' : c[1], unitMoney(c[2])];
+    parts = parts.filter(function (x) { return x !== null && x !== top; }).map(function (x) { return String(x).trim().replace(/^([\d,.]+) (?=.{1,12}$)/, '$1\u00a0'); }); // a line breaks at the ×, not inside a figure
     return { top: typeof top === 'number' ? peso(top) : top, sub: parts.join(typeof c[2] === 'number' ? ' × ' : ', ') };
   }
   // The sheet as a table: Element, As submitted, As evaluated. Narrow places lay each row out as a slip (styles.css).
   // edit = { now, open(x, name), fields(x) } on the review form: every row can be corrected, one at a time.
+  // s.all = the name of a table that holds only s.costs: all sheets added up (unitTotals).
   function unitTable(s, edit) {
     var t = el('table', { 'class': 'unit-t' });
-    t.appendChild(el('caption', { 'class': 'visually-hidden' }, s.item + ': every element, as submitted and as evaluated'));
+    t.appendChild(el('caption', { 'class': 'visually-hidden' }, (s.all || s.item + ': every element') + ', as submitted and as evaluated'));
     var hr = el('tr');
-    hr.appendChild(el('th', { scope: 'col' }, 'Element'));
+    hr.appendChild(el('th', { scope: 'col' }, s.all || 'Element'));
     UNIT_SIDES.forEach(function (d) { hr.appendChild(el('th', { scope: 'col', 'class': 'num' }, d[1])); });
     t.appendChild(el('thead')).appendChild(hr);
     function section(title) {
@@ -1891,7 +1926,7 @@
       th.appendChild(el('span', { 'class': 'unit-name' }, name));
       chips.forEach(function (c) { th.appendChild(el('span', { 'class': 'chip' + (c === 'Check' ? ' wait' : '') }, c)); });
       if (edit) {
-        var fix = th.appendChild(el('button', { type: 'button', 'class': 'linkish', 'aria-label': 'Correct ' + name }, 'Correct'));
+        var fix = th.appendChild(el('button', { type: 'button', 'class': 'linkish', 'aria-label': 'Edit ' + name }, 'Edit')); // not "Correct": beside a figure that reads as "this is right"
         fix.addEventListener('click', function () { edit.open(x); });
         fix._unit = x;
       }
@@ -1908,19 +1943,16 @@
       if (!mine.length && !sum) return;
       var tb = section(g[1]);
       mine.forEach(function (e) {
-        var chips = [], notes = [];
+        var chips = [];
         if (e.separateFund) chips.push('Separate fund');
-        if (e.check || e.off) chips.push('Check');
-        if (e.check) notes.push('The AI was not sure of a figure.');
-        if (e.off) notes.push((g[0] === 'MATERIALS' ? 'Quantity × unit cost' : 'Number × hours × rate') + ' does not give the amount ' + unitOffSides(e.off) + '.');
-        row(tb, e, e.separateFund ? 'apart' : '', e.name, function (side) { return unitFigure(e, side); }, chips, notes);
+        if (unitBad(e)) chips.push('Check');
+        row(tb, e, e.separateFund ? 'apart' : '', e.name, function (side) { return unitFigure(e, side); }, chips, unitNotes(s, e));
       });
-      if (sum) row(tb, sum, 'unit-sum', 'Sub-total, ' + g[1].toLowerCase(), plain(sum), sum.off ? ['Check'] : [],
-        sum.off ? sum.off.map(function (side) { return unitSumNote(s, sum, side); }) : []);
+      if (sum) row(tb, sum, 'unit-sum', 'Sub-total, ' + g[1].toLowerCase(), plain(sum), unitBad(sum) ? ['Check'] : [], unitNotes(s, sum));
     });
     if (s.costs.length) {
-      var cb = section('Cost build-up');
-      s.costs.forEach(function (c) { row(cb, c, '', c.label, plain(c), [], []); });
+      var cb = s.all ? t.appendChild(el('tbody')) : section('Cost build-up');
+      s.costs.forEach(function (c) { row(cb, c, c.sum ? 'unit-sum' : '', c.label, plain(c), [], []); });
     }
     // Laid out as slips, some screen readers stop calling this a table, so its parts are named outright.
     t.setAttribute('role', 'table');
@@ -1935,15 +1967,20 @@
     o = o || {};
     var d = el('details', { 'class': 'read-table unit-sheet' }), name = d.appendChild(el('summary')), body = d.appendChild(el('div', { 'class': 'unit-body' }));
     function title() {
-      var off = unitOff(s);
-      name.textContent = (o.lead || '') + s.item + ' (' + unitCount(s.elements.length) + (off ? ', ' + fmt(off) + ' to check' : '') + ')';
+      var off = unitOff(s), apart = apartOf(s).length;
+      name.textContent = (o.lead || '') + s.item + ' (' + unitCount(s.elements.length) + (apart ? ', ' + fmt(apart) + ' for a separate fund' : '') + (off ? ', ' + fmt(off) + ' to check' : '') + (s.earlier ? ', kept from an earlier reading' : '') + ')';
     }
     var edit = o.changed ? { now: null, open: open, fields: fields } : null;
     function draw() {
       title();
       body.textContent = '';
-      var apart = s.elements.filter(function (e) { return e.separateFund; }).length;
-      if (apart) body.appendChild(el('p', { 'class': 'help' }, unitCount(apart) + ' charged to a separate fund: part of the project, but not of the amount asked for here.'));
+      var apart = apartOf(s).length;
+      if (apart) {
+        var counted = [];
+        s.subtotals.forEach(function (t) { UNIT_SIDES.forEach(function (d) { var n = unitCounted(s, t, d[0]); if (n) counted.push('the ' + t.group.toLowerCase() + ' sub-total ' + d[1].toLowerCase() + ' still counts ' + peso(n) + ' of it'); }); });
+        body.appendChild(el('p', { 'class': counted.length ? 'notice warn' : 'help' }, unitCount(apart) + ' charged to a separate fund: part of the project, but not to be counted in the amount asked for here.' +
+          (counted.length ? ' Here ' + counted.join(', and ') + '.' : '')));
+      }
       body.appendChild(unitTable(s, edit));
       if (!edit) return;
       var add = body.appendChild(el('button', { type: 'button', 'class': 'btn unit-add' }, 'Add an element'));
@@ -1963,6 +2000,7 @@
     function open(x) {
       if (stuck()) return;
       edit.now = x; draw();
+      if (o.go) o.go(); // the file beside the form turns to the page of this sheet
       $('.unit-edit input', body).focus();
     }
     function close(x) {
@@ -1972,13 +2010,20 @@
     }
     // What is typed goes into the sheet at once, so Save never misses it.
     function fields(x, what) {
-      var card = el('div', { 'class': 'unit-card', role: 'group', 'aria-label': 'Correct ' + (what || 'a new element') });
+      var card = el('div', { 'class': 'unit-card', role: 'group', 'aria-label': 'Edit ' + (what || 'a new element') });
+      // The reason for "Check" stays in sight while the figure is put right (D-177).
+      var why = el('div', { 'class': 'unit-why' });
+      function again() {
+        unitCheck(s); title(); o.changed();
+        why.textContent = '';
+        unitNotes(s, x).forEach(function (n) { why.appendChild(el('p', { 'class': 'unit-note' }, n)); });
+      }
       function field(into, label, value, set, k) {
-        var id = 'unit-f' + (++unitSheet.n), w = into.appendChild(el('div', { 'class': 'field' + (k.wide ? ' wide' : '') }));
+        var id = 'unit-f' + (++unitSheet.n), w = into.appendChild(el('div', { 'class': 'field' + (k.wide ? ' wide' : k.last ? ' last' : '') }));
         w.appendChild(el('label', { 'for': id }, label));
         var i = w.appendChild(el('input', { id: id, autocomplete: 'off', maxlength: String(k.max || 60) }));
         if (k.caps) i.classList.add('caps');
-        i.value = value === null || value === undefined ? '' : String(value);
+        i.value = value === null || value === undefined ? '' : typeof value === 'number' ? unitNum(value) : String(value);
         function look() {
           var v = i.value.trim(), bad = k.need ? !v : !k.caps && /\d/.test(v) && typeof unitCell(v) === 'string';
           if (bad) i.setAttribute('aria-invalid', 'true'); else i.removeAttribute('aria-invalid');
@@ -1990,12 +2035,12 @@
           var v = look();
           set(k.caps ? v.toUpperCase() : unitCell(v));
           delete x.check; // a person looked at it
-          unitCheck(s); title(); o.changed();
+          again();
         });
       }
       var foot = el('div', { 'class': 'unit-foot' }), sides = el('div', { 'class': 'unit-sides' });
       if (!x.elements && x.name !== undefined) {
-        var top = card.appendChild(el('div', { 'class': 'unit-grid' }));
+        var top = card.appendChild(el('div', { 'class': 'unit-grid names' }));
         field(top, 'Element', x.name, function (v) { x.name = v; }, { caps: true, need: true, max: 200, wide: true });
         var kw = top.appendChild(el('div', { 'class': 'field' })), kid = 'unit-f' + (++unitSheet.n);
         kw.appendChild(el('label', { 'for': kid }, 'Kind'));
@@ -2007,12 +2052,12 @@
           if (bad) { kind.value = x.group; o.wrong(bad); return; }
           x.group = kind.value;
           if (x.group === 'MATERIALS') { x.submitted[1] = null; x.evaluated[1] = null; }
-          figures(); unitCheck(s); title(); o.changed();
+          figures(); again();
         });
         var lab = foot.appendChild(el('label', { 'class': 'unit-apart' })), apart = lab.appendChild(el('input', { type: 'checkbox' }));
         apart.checked = !!x.separateFund;
         lab.appendChild(el('span', {}, 'Charged to a separate fund'));
-        apart.addEventListener('change', function () { x.separateFund = apart.checked; unitCheck(s); title(); o.changed(); });
+        apart.addEventListener('change', function () { x.separateFund = apart.checked; again(); });
         var rm = foot.appendChild(el('button', { type: 'button', 'class': 'btn quiet' }, 'Remove'));
         rm.addEventListener('click', function () {
           var at = s.elements.indexOf(x);
@@ -2033,18 +2078,24 @@
           g.appendChild(el('p', { 'class': 'unit-side' }, d[1]));
           var grid = g.appendChild(el('div', { 'class': 'unit-grid' }));
           UNIT_CELLS[x.group].forEach(function (label, i) {
-            if (label) field(grid, label, x[d[0]][i], function (v) { x[d[0]][i] = v; }, {});
+            // A material has no hours, unless the file gave some.
+            if (label || x[d[0]][i] !== null) field(grid, label || 'No. of hours', x[d[0]][i], function (v) { x[d[0]][i] = v; }, { last: i === 3 });
           });
         });
       }
       figures();
+      unitNotes(s, x).forEach(function (n) { why.appendChild(el('p', { 'class': 'unit-note' }, n)); });
+      card.appendChild(why);
       card.appendChild(sides);
+      card.appendChild(el('p', { 'class': 'help' }, x.name !== undefined ? 'Type what the file says. The amount and the sub-totals are not worked out again.' : 'Type what the file says, even when it does not add up.'));
+      if (o.go && o.page) foot.appendChild(el('button', { type: 'button', 'class': 'btn quiet unit-page' }, 'Show page ' + o.page)).addEventListener('click', function () { o.go(true); });
       foot.appendChild(el('button', { type: 'button', 'class': 'btn' }, 'Done')).addEventListener('click', function () { close(x); });
       card.appendChild(foot);
       // Enter keeps this row; it never saves the whole form by surprise.
       card.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); close(x); } });
       return card;
     }
+    d.addEventListener('toggle', function () { if (d.open && o.go) o.go(); });
     draw();
     return d;
   }
@@ -2076,7 +2127,15 @@
       }
       // Only the person's own tick counts here: correcting one figure does not mean that the whole sheet was looked at.
       if (ask) r.box.appendChild(o.tick(el('span'), r.title, unitOff(r.sheet) ? '' : 'ai', r.page, r.top));
-      r.box.appendChild(unitSheet(r.sheet, { changed: o.changed, wrong: o.wrong, lead: ask ? 'DUPA: ' : '' }));
+      if (r.out) { r.box.appendChild(el('p', { 'class': 'unit-wait' }, 'Taken out when you save: ' + r.title)); return; }
+      r.box.appendChild(unitSheet(r.sheet, { changed: o.changed, wrong: o.wrong, lead: ask ? 'DUPA: ' : '', page: r.page, go: r.page ? function (up) { o.go(r.page, r.top, up); } : null }));
+      // A copy kept from an earlier reading may be the same sheet under another name: the person can take it out (D-177).
+      if (!ask && r.sheet.earlier && refs.some(function (q) { return !q.sheet.earlier && q.sheet.elements.some(function (e) { return r.sheet.elements.some(function (m) { return m.group === e.group && m.name === e.name; }); }); })) {
+        var box = r.box.appendChild(el('div', { 'class': 'unit-twice' })), hint = el('p', { 'class': 'help', role: 'status' }), gone = el('button', { type: 'button', 'class': 'btn stop' }, 'Hold to take this sheet out');
+        box.appendChild(el('p', { 'class': 'help' }, 'Kept from an earlier reading. Take it out only when the same sheet is here under another name.'));
+        box.appendChild(gone); box.appendChild(hint);
+        FWMotion.hold(gone, { plain: 'Take this sheet out', hint: hint, confirm: function () { r.out = true; r.sheet.elements = []; r.sheet.twice = true; paint(r); o.changed(); var p = $('p', r.box); p.setAttribute('tabindex', '-1'); p.focus(); } });
+      }
     }
     function load(some) {
       some.forEach(function (r) { r.state = 'loading'; paint(r); });
@@ -2095,6 +2154,39 @@
       waiting: function () { return of('loading').length > 0; },
       missing: function () { return refs.filter(function (r) { return r.state !== 'ready'; }).map(function (r) { return r.title; }); } };
   }
+  // Above the sheets: what the office asked for against what was allowed, over all sheets, what another fund pays, and what to look at (D-177).
+  function unitTotals(u) {
+    var box = el('div', { 'class': 'unit-all' }), mine = [], apart = [], names = [], look = [];
+    function few(list) { return list.slice(0, 5).join(', ') + (list.length > 5 ? ' and ' + fmt(list.length - 5) + ' more' : ''); }
+    u.sheets.forEach(function (s) {
+      s.elements.forEach(function (e) { if (e.separateFund) { apart.push(e); names.push(e.name + ' (' + s.item + ')'); } else mine.push(e); });
+      var bad = s.elements.concat(s.subtotals).filter(unitBad).map(function (x) { return x.name !== undefined ? x.name : x.group.toLowerCase() + ' sub-total'; });
+      if (bad.length) look.push(s.item + ': ' + few(bad));
+    });
+    // Figures but no amount that can be added, and no word such as RENT-FREE or OMIT that says why: the sums are without it, so say so.
+    function bare(e, side) {
+      var c = e[side];
+      return typeof c[3] !== 'number' && ((e.odd && e.odd.indexOf(side) >= 0) || (c.some(function (x) { return x !== null; }) && !c.some(function (x) { return typeof x === 'string' && !/\d/.test(x); })));
+    }
+    var out = mine.filter(function (e) { return bare(e, 'submitted') || bare(e, 'evaluated'); }).length;
+    function any(list, side) { return list.some(function (e) { return typeof e[side][3] === 'number'; }); }
+    function sum(list, side) { return any(list, side) ? unitAdd(list, side) : 'No amount'; }
+    function line(label, list, all) { return { label: label, submitted: sum(list, 'submitted'), evaluated: sum(list, 'evaluated'), sum: all }; }
+    var rows = UNIT_GROUPS.map(function (g) { return [g[1], mine.filter(function (e) { return e.group === g[0]; })]; }).filter(function (g) { return g[1].length; }).map(function (g) { return line(g[0], g[1]); });
+    if (rows.length) {
+      rows.push(line('Together', mine, true));
+      box.appendChild(unitTable({ all: 'All sheets added up', elements: [], subtotals: [], costs: rows }));
+    }
+    if (look.length) box.appendChild(el('p', { 'class': 'notice warn' }, 'Look at the file for ' + look.slice(0, 5).join('; ') + (look.length > 5 ? '; and ' + fmt(look.length - 5) + ' more sheets' : '') + '.'));
+    var old = u.sheets.filter(function (s) { return s.earlier; }).map(function (s) { return s.item; });
+    if (old.length) box.appendChild(el('p', { 'class': 'notice warn' }, 'Kept from an earlier reading, because the last one did not bring ' + (old.length === 1 ? 'it' : 'them') + ': ' + few(old) + '. If a sheet is here twice under two names, its amounts are counted twice.'));
+    var silent = apart.filter(function (e) { return !any([e], 'submitted') && !any([e], 'evaluated'); }).length;
+    if (apart.length) box.appendChild(el('p', {}, 'Left out of these sums, because a separate fund pays: ' + few(names) + '. ' +
+      (UNIT_SIDES.some(function (d) { return any(apart, d[0]); }) ? 'Their amounts: ' + UNIT_SIDES.map(function (d) { return (any(apart, d[0]) ? peso(unitAdd(apart, d[0])) : 'no amount given') + ' ' + d[1].toLowerCase(); }).join(', ') + '.' + (silent ? ' ' + fmt(silent) + ' of them ' + (silent === 1 ? 'has' : 'have') + ' no amount on the sheet.' : '') : 'The sheets give no amounts for them.')));
+    box.appendChild(el('p', { 'class': 'help' }, 'Added up by this site from the amounts in the sheets below, before overhead and tax, so it is not meant to match the evaluated total.' +
+      (out ? ' ' + unitCount(out) + (out === 1 ? ' has' : ' have') + ' no amount that can be added.' : '') + (u.missing.length ? ' Sheets that are only in the file are not in it.' : '')));
+    return box;
+  }
   // On the request page: every element kept with this request, sheet by sheet, for whoever has to look back at it later.
   function unitSaved(f) {
     var u = f.units, sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'units-title', id: 'unit-prices' });
@@ -2103,7 +2195,14 @@
       sec.appendChild(el('p', { 'class': 'help' }, 'The labor, equipment and materials of the DUPA are not kept with this request yet.' + (amountHold(f) ? '' : ' Press "Read the file again with AI" to add them.')));
       return sec;
     }
-    if (u.sheets.length) sec.appendChild(el('p', { 'class': 'help' }, 'Every element, as the office submitted it and as it was evaluated. "Check" means that figures do not work out, so look at the file.'));
+    var from = sec.appendChild(el('p', { 'class': 'help' }, u.sheets.length || u.missing.length ? 'Every element, as the office submitted it and as it was evaluated' : 'The AI found no detailed unit price analysis in the program of work'));
+    if (u.document) { from.appendChild(document.createTextNode(', ')); from.appendChild(fileLink(f, u.document)); }
+    var newest = programFile(f);
+    from.appendChild(document.createTextNode('.' + (u.document && newest && newest.id > u.document ? ' The newer program of work, file #' + newest.id + ', has not been read yet.' : '')));
+    if (u.sheets.length) {
+      from.appendChild(document.createTextNode(' "Check" means that figures do not work out, so look at the file.'));
+      sec.appendChild(unitTotals(u));
+    }
     u.sheets.forEach(function (s) { sec.appendChild(unitSheet(s)); });
     if (u.missing.length) sec.appendChild(el('p', { 'class': 'notice warn' }, 'Not kept with this request, only in the file: ' + u.missing.join(', ') + '.'));
     return sec;
@@ -2728,7 +2827,7 @@
       });
       acts.appendChild(read);
     }
-    var hand = el('button', { type: 'button', 'class': 'btn' }, 'Change the allotment');
+    var hand = el('button', { type: 'button', 'class': 'btn' }, 'Change the allotment' + (f.units && f.units.sheets.length ? ' or unit prices' : ''));
     hand.addEventListener('click', function () {
       open(allotmentEditor(f, region, { fromAi: false, update: true, lines: current }, sec, again));
     });
@@ -3587,7 +3686,7 @@
   function allotmentEditor(f, region, p, sec, back) {
     var wrap = el('div', { 'class': 'allot-editor' });
     var form = el('form', { novalidate: '' });
-    var aiSummary = null, preview = null, anyway = false;
+    var preview = null, anyway = false;
     var printed = p.fromAi && p.evaluatedTotal !== null && p.evaluatedTotal !== undefined ? Number(p.evaluatedTotal) : null;
     // A total that does not match means at least one line is wrong, and nobody knows which: no line starts ticked.
     var printedOff = printed !== null && Math.abs((p.lines || []).reduce(function (t, l) { return t + (Number(l.amount) || 0); }, 0) - printed) >= 0.005;
@@ -3622,7 +3721,8 @@
     barText.appendChild(barSum);
     bar.appendChild(barText);
     var barActs = el('div', { 'class': 'actions' });
-    var nextBtn = el('button', { type: 'button', 'class': 'btn' }, 'Next to check');
+    var nextBtn = el('button', { type: 'button', 'class': 'btn' }, 'Next');
+    nextBtn.appendChild(el('span', { 'class': 'bar-more' }, '\u00a0to check')); // out of sight on a phone, so the bar is one row there
     if (p.fromAi) barActs.appendChild(nextBtn);
     var saveWord = p.pending ? 'Save the file and the details' : 'Save the allotment';
     var save = el('button', { type: 'submit', 'class': 'btn primary' }, saveWord);
@@ -3631,15 +3731,19 @@
     var msg = el('p', { 'class': 'help', role: 'status' });
     bar.appendChild(msg);
     form.appendChild(bar);
+    // The heading of a DUPA sheet stays in view right under this bar, so it has to know how tall the bar is.
+    if (window.ResizeObserver) new ResizeObserver(function () { form.style.setProperty('--bar', bar.offsetHeight + 'px'); }).observe(bar);
     var badNow = 0;
     function paintBar(bad) {
       if (bad !== undefined) badNow = bad;
       if (anyway) { anyway = false; save.textContent = saveWord; msg.textContent = ''; msg.classList.remove('error'); }
       var all = ticks().length, left = openTicks().length;
-      var t = left ? (all - left) + ' of ' + all + ' checked' : 'All ' + all + ' checked';
+      var t = (left ? (all - left) + ' of ' + all + ' checked' : 'All ' + all + ' checked') + (units && units.waiting() ? ', DUPA still coming' : '');
       if (done.textContent !== t) done.textContent = t;
       nextBtn.setAttribute('aria-disabled', String(!left));
-      barSum.textContent = 'Total ' + peso(sumNow) + (badNow ? ', ' + badNow + ' without an amount' : printed === null ? '' : Math.abs(sumNow - printed) < 0.005 ? ', matches the file' : ', the file says ' + peso(printed));
+      // The coloured button is the next thing to do: check while something is left, then save (D-177).
+      if (p.fromAi) { nextBtn.classList.toggle('primary', left > 0); save.classList.toggle('primary', !left && !(units && units.waiting())); }
+      barSum.textContent = 'Total ' + peso(sumNow) + (badNow ? ', ' + badNow + ' without an amount' : printed === null ? '' : Math.abs(sumNow - printed) < 0.005 ? ', as on the file' : ', the file says ' + peso(printed));
     }
     nextBtn.addEventListener('click', function () {
       var all = ticks(), from = nextBtn._last ? all.indexOf(nextBtn._last) : -1;
@@ -3656,11 +3760,10 @@
       var n = el('div', { 'class': 'notice warn ai-ready', tabindex: '-1', role: 'group', 'aria-labelledby': 'ai-ready-p' });
       var lead = el('p', { id: 'ai-ready-p' });
       n.appendChild(lead);
-      aiSummary = function () {
-        var all = ticks().length, left = openTicks().length;
-        lead.textContent = 'The AI ticked ' + (all - left) + ' of ' + all + ' (marked AI). ' +
-          (left ? 'Check the other ' + left + ' against the file, then save.' : 'Look them over against the file, then save.') + ' Nothing is saved yet.';
-      };
+      // The count is in the bar under it, and only there: the DUPA sheets still add to it (Q-100).
+      lead.textContent = 'Check what the AI did not tick against the file, then save. Nothing is saved yet.';
+      var over = [[p.detailsLeftOut, 'fact', 80], [p.tablesLeftOut, 'table', 60]].filter(function (c) { return c[0]; });
+      if (over.length) n.appendChild(el('p', {}, over.map(function (c) { return fmt(c[0]) + ' ' + c[1] + (c[0] === 1 ? '' : 's') + ' past the first ' + c[2]; }).join(' and ') + ' will not be kept, only in the file.'));
       var file = p.pending ? null : programFile(f);
       if (file && file.link) { var a = el('a', { href: file.link, target: '_blank', rel: 'noopener' }, 'Open the file'); a.appendChild(el('span', { 'class': 'visually-hidden' }, ' (Google Drive, new tab)')); n.appendChild(a); }
       if (p.notes) {
@@ -3672,7 +3775,13 @@
       wrap.appendChild(n);
     }
     // D-171: the DUPA sheets: of this file, their elements read next; or, for a change made by hand, the saved ones.
-    var unitHelp = { tick: tick, changed: function () { paintBar(); }, wrong: function (box) {
+    // Turns the file beside the form to a page. up = also go to it: on a phone it sits above the form.
+    function goPage(page, top, up) {
+      if (!preview) return;
+      preview._goTo(page, top || 0);
+      if (up && !window.matchMedia('(min-width: 64rem)').matches) preview.scrollIntoView({ block: 'start', behavior: stillMotion() ? 'auto' : 'smooth' });
+    }
+    var unitHelp = { tick: tick, go: goPage, changed: function () { paintBar(); }, wrong: function (box) {
       msg.textContent = box.getAttribute('data-say'); msg.classList.add('error');
       var shut = box.closest('details'); if (shut) shut.open = true;
       box.focus();
@@ -3769,12 +3878,7 @@
           hd.appendChild(el('h3', { id: hid }, g.page ? 'Page ' + g.page + ' of the file' : 'Not placed on a page'));
           if (g.page) {
             var go = el('button', { type: 'button', 'class': 'btn quiet page-go' }, 'Show page ' + g.page);
-            go.addEventListener('click', function () {
-              if (!preview) return;
-              preview._goTo(g.page, 0);
-              // On a phone the preview sits above the form, so the page moves up to it.
-              if (!window.matchMedia('(min-width: 64rem)').matches) preview.scrollIntoView({ block: 'start', behavior: stillMotion() ? 'auto' : 'smooth' });
-            });
+            go.addEventListener('click', function () { goPage(g.page, 0, true); });
             hd.appendChild(go);
           }
           pageBox.appendChild(hd);
@@ -3815,7 +3919,7 @@
         var i = el('input', { 'aria-label': 'Line ' + count + ' ' + label, 'data-k': k, autocomplete: 'off', maxlength: k === 'description' ? '200' : '20' });
         if (k === 'description' || k === 'unit') i.classList.add('caps'); // kept in capitals as you type (D-083)
         if (mode) i.setAttribute('inputmode', mode);
-        if (v !== null && v !== undefined) i.value = String(v);
+        if (v !== null && v !== undefined) i.value = typeof v === 'number' ? unitNum(v) : String(v); // with commas, as on the file
         return i;
       }
       var why = !l || !p.fromAi ? '' : l.check ? 'Check this line: the AI was not sure of a figure' + (l.handwritten ? ' (handwritten).' : '.')
@@ -3891,7 +3995,7 @@
       if (bad) txt += ' ' + bad + (bad === 1 ? ' line has' : ' lines have') + ' no amount yet.';
       else if (printed !== null && Math.abs(s - printed) >= 0.005) {
         txt += ' The file says ' + peso(printed) + ', a difference of ' + peso(Math.abs(Math.round((s - printed) * 100) / 100)) + '. Look for a missed or misread line.';
-      } else if (printed !== null) txt += ' It matches the file.';
+      } else if (printed !== null) txt += ' It is also the total on the file.';
       txt += ' Check that this total is right before saving.';
       sum.textContent = txt;
       if (cmp) drawDiff();
@@ -3943,7 +4047,6 @@
       var first = $('button', start); if (first) first.focus();
     });
     refresh();
-    if (aiSummary) aiSummary();
     if (units) units.start();
 
     form.addEventListener('submit', function (e) {
@@ -3974,8 +4077,10 @@
       if (wrong) { unitHelp.wrong(wrong); return; }
       // D-153: a line nobody ticked is a reminder, not a lock: a second press saves anyway. The same for a DUPA sheet not read (D-172).
       var left = openTicks(), out = units ? units.missing() : [];
+      // A sheet kept from an earlier reading of this same file stays when this reading did not bring it (D-176).
+      var stay = p.fromAi && f.units && f.units.document === p.documentId ? out.filter(function (t) { return f.units.sheets.some(function (s) { return unitSame(s.item) === unitSame(t); }); }) : [];
       if ((left.length || out.length) && !goAhead) {
-        msg.textContent = (out.length ? (units.waiting() ? 'Still being read: ' : 'Not read: ') + 'DUPA ' + out.join(', ') + '. Saving now leaves ' + (out.length === 1 ? 'it' : 'them') + ' out. ' : '') +
+        msg.textContent = (out.length ? (units.waiting() ? 'Still being read: ' : 'Not read: ') + 'DUPA ' + out.join(', ') + '. Saving now ' + (!stay.length ? 'leaves ' + (out.length === 1 ? 'it' : 'them') + ' out' : 'keeps the copy saved before' + (stay.length < out.length ? ' of ' + stay.join(', ') + ' and leaves out the rest' : '')) + '. ' : '') +
           (left.length ? left.length + ' not checked yet: ' + left.slice(0, 3).map(function (b) { return $('.tick-name', b.parentNode).textContent.replace(/: $/, ''); }).join(', ') +
           (left.length > 3 ? ' and ' + (left.length - 3) + ' more' : '') + '. Check them against the file, or press' : (units.waiting() ? 'Wait a moment' : 'Read them again') + ', or press') + ' "Save anyway".';
         msg.classList.add('error');
@@ -3992,6 +4097,7 @@
       fileFirst.then(function () {
         bar.wait('Saving…');
         return call('saveAllotment', { fundId: f.id, documentId: p.documentId, details: p.fromAi ? p.details || [] : undefined, tables: p.fromAi ? p.tables || [] : undefined,
+          detailsLeftOut: p.detailsLeftOut || 0, tablesLeftOut: p.tablesLeftOut || 0,
           fromAi: !!p.fromAi, lines: lines, update: !!p.update, baseline: f.allotStamp || '', operation: readOp() || undefined,
           unitPrices: units ? units.sheets() : undefined, unitMissing: units ? units.missing() : undefined });
       }).then(function (r) { return bar.done('Saved').then(function () { return r; }); }).then(function (r) {
@@ -3999,7 +4105,8 @@
         var bench = r.benchmarks === 'added' ? ' Dredging benchmarks saved.' : r.benchmarks === 'changed' ? ' Dredging benchmarks updated.' : '';
         toast((p.saved ? 'Saved as ' + p.saved.file + '. ' : '') + (r.update ? 'Allotment updated: ' + r.changed + ' changed, ' + r.added + ' new, ' + r.removed + ' set INACTIVE. Every change is in the history.'
           : 'Allotment saved: ' + r.lines + ' work ' + (r.lines === 1 ? 'item' : 'items') + '.') + bench +
-          (r.unitSheets ? ' ' + fmt(r.unitSheets) + (r.unitSheets === 1 ? ' DUPA sheet' : ' DUPA sheets') + ' kept.' : ''));
+          (r.unitSheets ? ' ' + fmt(r.unitSheets) + (r.unitSheets === 1 ? ' DUPA sheet' : ' DUPA sheets') + ' kept.' : '') +
+          (r.unitKept && r.unitKept.length ? ' Not in this reading, so kept from the earlier one: ' + r.unitKept.slice(0, 3).join(', ') + (r.unitKept.length > 3 ? ' and ' + fmt(r.unitKept.length - 3) + ' more' : '') + '.' : ''));
         loadFund(region, { again: true, show: '#allotment' });
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
@@ -4396,35 +4503,45 @@
       var unsure = (t.check || []).indexOf(i) >= 0;
       if (unsure) tr.classList.add('check');
       r.forEach(function (v, j) {
-        var td = el('td', {}, v || '');
-        if (j === 0 && unsure) td.appendChild(el('span', { 'class': 'chip wait' }, 'Check'));
-        tr.appendChild(td);
+        // The name of its column goes with every figure: on a phone the table is laid out as slips (D-177).
+        var c = cell(t.columns[j] || '');
+        c.v.textContent = v || '–';
+        if (j === 0 && unsure) c.v.appendChild(el('span', { 'class': 'chip wait' }, 'Check'));
+        tr.appendChild(c.td);
       });
       tb.appendChild(tr);
     });
     tab.appendChild(tb);
     var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-label': t.title + ', table, scrolls sideways' });
     wrap.appendChild(tab);
+    if (flagged) d.appendChild(el('p', { 'class': 'help' }, 'The AI was unsure of the marked ' + (flagged === 1 ? 'row' : 'rows') + '.'));
     d.appendChild(wrap);
     return d;
+  }
+  // "File #14", as a link when this person may open it.
+  function fileLink(f, id) {
+    var doc = (f.documents || []).filter(function (d) { return d.id === id; })[0];
+    if (!doc || !doc.link) return el('span', {}, 'File #' + id);
+    var a = el('a', { href: doc.link, target: '_blank', rel: 'noopener' }, 'File #' + id);
+    a.appendChild(el('span', { 'class': 'visually-hidden' }, ' (opens in Google Drive, new tab)'));
+    return a;
   }
   function readBlock(f) {
     var read = f.read, tables = read.tables || [];
     var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'read-title', id: 'details' });
     sec.appendChild(el('h2', { id: 'read-title' }, 'Details from the program of work'));
-    var known = f.lastReadDocId !== null && f.lastReadDocId !== undefined, doc = known && (f.documents || []).filter(function (d) { return d.id === f.lastReadDocId; })[0];
+    var known = f.lastReadDocId !== null && f.lastReadDocId !== undefined;
     var from = sec.appendChild(el('p', { 'class': 'help' }, 'As written in the evaluated program of work'));
     if (known) {
       from.appendChild(document.createTextNode(', '));
-      var link = from.appendChild(doc && doc.link ? el('a', { href: doc.link, target: '_blank', rel: 'noopener' }, 'File #' + doc.id) : el('span', {}, 'File #' + f.lastReadDocId));
-      if (doc && doc.link) link.appendChild(el('span', { 'class': 'visually-hidden' }, ' (opens in Google Drive, new tab)'));
+      from.appendChild(fileLink(f, f.lastReadDocId));
     }
     from.appendChild(document.createTextNode('. Read by the AI and saved with the allotment.'));
     if (read.details && read.details.length) sec.appendChild(factGroups(read.details));
     if (tables.length) sec.appendChild(el('h3', { 'class': 'sub-head' }, 'Tables in the file'));
     tables.forEach(function (t) { sec.appendChild(readTable(t, false)); });
     [[read.detailsLeftOut, 'detail', read.details], [read.leftOut, 'table', tables]].forEach(function (c) {
-      if (c[0]) sec.appendChild(el('p', { 'class': 'notice warn' }, fmt(c[0]) + (c[2] && c[2].length ? ' more ' : ' ') + c[1] + (c[0] === 1 ? '' : 's') + ' did not fit in the sheet cell. ' + (c[0] === 1 ? 'It is' : 'They are') + ' only in the file.'));
+      if (c[0]) sec.appendChild(el('p', { 'class': 'notice warn' }, fmt(c[0]) + (c[2] && c[2].length ? ' more ' : ' ') + c[1] + (c[0] === 1 ? '' : 's') + ' did not fit here. ' + (c[0] === 1 ? 'It is' : 'They are') + ' only in the file.'));
     });
     return sec;
   }

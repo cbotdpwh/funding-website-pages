@@ -56,7 +56,7 @@
   --radius-panel: 18px; --radius-card: 22px; --radius-window: 28px; --radius-btn: 999px; --radius-input: 10px; --radius-chip: 999px; --rule-hair: 1px;
   --shadow-panel: 0 2px 12px rgba(25, 45, 60, 0.05);
   /* D-170: one height for every button, field and tab. 44px where a finger presses; 36px on a computer with a mouse (below). */
-  --control: 44px; --frame-h: 88px; --card-pad: var(--space-lg); --cell-y: var(--space-sm);
+  --control: 44px; --bar: 0px; /* how tall the bar over a review form is; set by app.js */ --frame-h: 88px; --card-pad: var(--space-lg); --cell-y: var(--space-sm);
   --shadow-raised: 0 8px 24px rgba(25, 45, 60, 0.18); --shadow-press: 0 1px 2px rgba(25, 45, 60, 0.18);
 }
 @media (min-width: 48rem) { :root { --frame-h: 68px; --card-pad: var(--space-md); --cell-y: 6px; } }
@@ -1130,9 +1130,13 @@ form.fields .short-forms { margin: 0; }
 .read-table summary { cursor: pointer; min-height: calc(var(--control) - 2px); align-content: center; padding: 0 var(--space-sm); font-size: var(--text-sm); font-weight: 600; }
 .read-table summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .read-table[open] summary { border-bottom: var(--rule-hair) solid var(--border); }
+.read-table > .help { padding: var(--space-2xs) var(--space-sm) 0; }
 .read-table .table-scroll { padding: var(--space-2xs) var(--space-sm) var(--space-sm); }
-.read-t td, .read-t th { white-space: normal; min-width: 6rem; vertical-align: top; }
+.ledger.list.read-t { min-width: 0; } /* as wide as its columns need; it scrolls sideways only when they do not fit */
+.read-t td, .read-t thead th { white-space: normal; min-width: 6rem; vertical-align: top; }
 .read-t tr.check td { background: var(--surface-alt); }
+@media (max-width: 47.99rem) { .ledger.list.read-t td { padding-block: 0; } } /* a table from the file is many small figures: closer together on a phone */
+@media (max-width: 22rem) { .ledger.list.read-t td { grid-template-columns: minmax(0, 1fr); gap: 0; } } /* the smallest phones: the column's name above its figure */
 .read-t .chip { margin-left: var(--space-2xs); }
 .unit-list span { white-space: nowrap; } /* a DPCN such as F16-71 never breaks at its dash */
 /* D-126: the file being checked, beside the form on a computer, above it on a phone */
@@ -1438,6 +1442,11 @@ button:disabled[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 .check-count p { font-size: var(--text-sm); max-width: none; }
 .check-count p:first-child { font-size: var(--text-md); font-weight: 600; }
 .check-bar .actions { margin: 0; }
+@media (max-width: 40rem) {
+  .check-bar .actions { gap: var(--space-2xs); }
+  .check-bar .btn { padding-inline: var(--space-sm); font-size: var(--text-sm); }
+  .bar-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 .check-bar > .help { flex-basis: 100%; margin: 0; }
 .check-bar > .help:empty { display: none; }
 .check-bar [aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
@@ -1474,6 +1483,8 @@ button:disabled[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 .unit-t .num { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: break-word; } /* the column grows before an amount breaks */
 .unit-t thead th { white-space: nowrap; overflow-wrap: normal; font-size: var(--text-xs); font-weight: 600; background: var(--thead); }
 .unit-t thead .num { width: 30%; }
+.unit-t thead th { position: sticky; top: calc(var(--bar) - 1px); z-index: 1; } /* "As submitted / As evaluated" stays in view, right under the bar (D-177); 1px under it, so no line of text shows between them */
+.unit-t :is(.linkish, input, select, .btn) { scroll-margin-top: calc(var(--bar) + var(--space-2xl)); }
 .unit-t .unit-group th { padding-top: var(--space-sm); font-weight: 600; color: var(--dpwh-navy-deep); }
 .unit-t .unit-top { display: block; }
 .unit-t .sub { display: block; color: var(--ink-muted); font-size: var(--text-xs); }
@@ -1484,9 +1495,11 @@ button:disabled[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 .unit-t .unit-sum .unit-note { font-weight: 400; }
 .unit-t .apart .num { color: var(--ink-muted); }
 .unit-t .unit-edit td { padding: var(--space-xs) 0; }
+@container unit (max-width: 44rem) { .unit-t thead .num { width: 34%; } } /* room for "3 persons × 1,040 h × ₱104.50" on one line */
 @container unit (max-width: 34rem) {
   .unit-t, .unit-t tbody { display: block; }
   .unit-t thead { white-space: nowrap; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .unit-t thead th { position: static; }
   .unit-t tbody tr { display: flex; flex-wrap: wrap; gap: var(--space-3xs) var(--space-sm); padding-block: var(--space-xs); border-bottom: var(--rule-hair) solid var(--border); }
   .unit-t tbody :is(th, td) { display: block; padding: 0; border: 0; }
   .unit-t tbody th, .unit-t .unit-edit td { flex: 1 0 100%; min-width: 0; }
@@ -1497,12 +1510,29 @@ button:disabled[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 .unit-wait { flex: 1; min-width: 0; margin: 0 0 0 calc(44px + var(--space-2xs)); padding: var(--space-xs) var(--space-sm); border: var(--rule-hair) dashed var(--border-strong); border-radius: var(--radius-panel); color: var(--ink-muted); font-size: var(--text-sm); }
 .unit-news { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-sm); }
 .unit-add { justify-self: start; }
+/* all sheets added up, above the sheets (D-177) */
+.unit-all { container: unit / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); margin-bottom: var(--space-xs); }
+.unit-all p { font-size: var(--text-sm); }
+.unit-all .unit-top { font-weight: 600; }
+/* while the prices are being corrected, the saved copy of the same sheets is out of the way */
+.fund-block:has(.allot-editor .unit-sheet) ~ #unit-prices { display: none; }
+:is(.unit-body, .unit-all) > .notice { max-width: none; padding: var(--space-xs) var(--space-sm); font-size: var(--text-sm); }
+.unit-why:empty { display: none; }
+.unit-card .unit-note { color: var(--wait-ink); font-size: var(--text-sm); }
 .unit-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); padding: var(--space-sm); border: var(--rule-hair) solid var(--pastel-blue-line); border-radius: var(--radius-input); background: var(--surface); }
 .unit-sides { display: grid; gap: var(--space-xs); }
 .unit-grid { display: grid; gap: var(--space-xs); grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)); }
 .unit-grid .field { max-width: none; }
 .unit-grid .wide { grid-column: 1 / -1; }
-.unit-side { margin: 0 0 var(--space-3xs); font-size: var(--text-sm); font-weight: 600; }
+/* what was asked and what was allowed are two blocks with a heading each; the names of the boxes are small and grey (learned rule 12) */
+.unit-side { margin: 0 0 var(--space-2xs); padding: var(--space-3xs) var(--space-xs); border-radius: var(--radius-input); background: var(--thead); color: var(--dpwh-navy-deep); font-size: var(--text-sm); font-weight: 600; }
+.unit-card label { font-size: var(--text-xs); font-weight: 400; color: var(--ink-muted); }
+.unit-card .unit-apart { font-size: var(--text-sm); color: var(--ink); }
+.unit-grid.names { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+@container unit (max-width: 34rem) { .unit-grid .last { grid-column: 1 / -1; } } /* an amount gets the whole line */
+@media (min-width: 64rem) { .unit-page { display: none; } } /* there the file is beside the form and has turned already */
+.unit-twice { display: grid; justify-items: start; gap: var(--space-2xs); }
+.read-item:has(> .unit-twice) { display: grid; }
 .unit-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2xs) var(--space-sm); }
 .unit-apart { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: var(--control); margin-right: auto; font-size: var(--text-sm); cursor: pointer; }
 .unit-apart input { width: 20px; height: 20px; margin: 0; accent-color: var(--dpwh-navy); }
