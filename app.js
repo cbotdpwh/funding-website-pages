@@ -1024,6 +1024,7 @@
   function figure(cls, value, animate, format, spoken) {
     format = format || fmt;
     var p = el('p', spoken ? { 'class': cls, title: spoken } : { 'class': cls });
+    p.setAttribute('data-len', format(value).length);
     var shown = el('span', { 'aria-hidden': 'true' }, animate ? format(0) : format(value));
     p.appendChild(shown);
     p.appendChild(el('span', { 'class': 'visually-hidden' }, spoken || format(value)));
@@ -1293,31 +1294,83 @@
     });
   }
 
-  // A figure card: number, art (on some), label, big figure, note, meter.
-  function kpiCard(n, tone, id, label, fig, note, meterShare, meterText, art) {
-    var k = el('section', { 'class': 'kpi tone-' + tone + (art ? ' has-art' : ''), 'aria-labelledby': id });
-    k.style.setProperty('--n', String(n - 1));
-    k.appendChild(el('span', { 'class': 'kpi-no', 'aria-hidden': 'true' }, ('00' + n).slice(-3)));
-    if (art) k.appendChild(drawArt(art));
-    k.appendChild(el('h2', { id: id, 'class': 'kpi-label' }, label));
-    k.appendChild(fig);
-    if (note) k.appendChild(note.nodeType ? note : el('p', { 'class': 'note' }, note));
-    if (meterShare !== null && meterShare !== undefined) {
-      var m = el('span', { 'class': 'kmeter', 'aria-hidden': 'true' });
-      var f = el('span'); f.style.width = Math.max(0, Math.min(100, meterShare)) + '%'; m.appendChild(f);
-      k.appendChild(m);
-      k.appendChild(el('p', { 'class': 'note' }, meterText));
+  // D-178: a pane of the dashboard shows a name, one big figure and a few words. Pressing it opens a drawer right under
+  // its row with the rest: what the figure means, exact amounts, bars and tables. One drawer is open at a time.
+  // o: id, no, tone, cls, title, fig, say, share (0 to 100 draws a bar), art, body (drawn under the name instead of a figure),
+  // more (sentences for the drawer), chart (its bars or table)
+  function pane(grid, o) {
+    var p = el('section', { 'class': 'pane tone-' + o.tone + (o.cls ? ' ' + o.cls : ''), 'aria-labelledby': o.id });
+    p.style.setProperty('--n', String(grid.childNodes.length / 2));
+    p.appendChild(el('span', { 'class': 'kpi-no', 'aria-hidden': 'true' }, o.no));
+    var b = el('button', { type: 'button', id: o.id, 'aria-expanded': 'false', 'aria-controls': o.id + '-more' }, o.title);
+    p.appendChild(el('h2')).appendChild(b);
+    var cue = p.appendChild(el('span', { 'class': 'pane-cue', 'aria-hidden': 'true' }));
+    cue.appendChild(el('span', {}, 'Details'));
+    if (o.fig) {
+      var row = p.appendChild(el('div', { 'class': 'pane-fig' }));
+      row.appendChild(o.fig);
+      if (o.art) row.appendChild(drawArt(o.art));
     }
-    return k;
+    if (o.say) p.appendChild(o.say.nodeType ? o.say : el('p', { 'class': 'say' }, o.say));
+    if (o.share !== null && o.share !== undefined) {
+      var m = el('span', { 'class': 'kmeter', 'aria-hidden': 'true' });
+      m.appendChild(el('span')).style.width = Math.max(0, Math.min(100, o.share)) + '%';
+      p.appendChild(m);
+    }
+    if (o.body) p.appendChild(o.body);
+    var d = el('div', { 'class': 'pane-more tone-' + o.tone, id: o.id + '-more', role: 'group', 'aria-label': o.title + ', details', hidden: '' });
+    var notes = d.appendChild(el('div', { 'class': 'pane-notes' }));
+    o.more.forEach(function (x) { if (x) notes.appendChild(x.nodeType ? x : el('p', {}, x)); });
+    if (o.chart) { var c = d.appendChild(el('div', { 'class': 'pane-chart' })); o.chart.forEach(function (x) { c.appendChild(x); }); }
+    b.addEventListener('click', function () { openPane(grid, b.getAttribute('aria-expanded') === 'true' ? null : p); });
+    grid.appendChild(p); grid.appendChild(d);
+    if (!state.paneKeys) { // once for the page: Escape closes the open drawer, and turning a tablet joins it again
+      state.paneKeys = true;
+      document.addEventListener('keydown', function (e) {
+        var on = e.key === 'Escape' && !e.target.closest('.dash-filters') && $('.pane.open');
+        if (on) { openPane(on.parentNode, null); $('h2 button', on).focus(); }
+      });
+      window.addEventListener('resize', function () { var on = $('.pane.open'); if (on) joinPane(on); });
+    }
+    return p;
   }
-  function dashCard(n, cls, id, title, sub, art) {
-    var c = el('section', { 'class': 'dcard ' + cls + (art ? ' has-art' : ''), 'aria-labelledby': id });
-    c.style.setProperty('--n', String(n));
-    c.appendChild(el('span', { 'class': 'kpi-no', 'aria-hidden': 'true' }, ('0' + n).slice(-2)));
-    if (art) c.appendChild(drawArt(art));
-    c.appendChild(el('h2', { id: id }, title));
-    if (sub) c.appendChild(el('p', { 'class': 'sub' }, sub));
-    return c;
+  // Figures of one row share one size, set by the longest of them, so none is cut and all line up.
+  function fitFigures(grid) {
+    var full = $('.pane.full', grid), rows = [[], []];
+    $all('.pane', grid).forEach(function (p) { if (p !== full) rows[full && full.compareDocumentPosition(p) & 4 ? 1 : 0].push(p); });
+    rows.forEach(function (row) {
+      var len = Math.max.apply(null, [6].concat(row.map(function (p) { return Number($('.figure', p).getAttribute('data-len')) || 0; })));
+      row.forEach(function (p) { p.style.setProperty('--len', String(len)); });
+    });
+  }
+  function setPane(p, on) {
+    p.classList.toggle('open', on);
+    $('h2 button', p).setAttribute('aria-expanded', String(on));
+    $('.pane-cue span', p).textContent = on ? 'Close' : 'Details';
+    p.nextElementSibling.hidden = !on;
+  }
+  // Pane and drawer share one straight side where the pane stands at the edge.
+  function joinPane(p) {
+    var d = p.nextElementSibling, at = p.offsetLeft - d.offsetLeft;
+    d.classList.toggle('at-start', at < 2);
+    d.classList.toggle('at-end', d.offsetWidth - at - p.offsetWidth < 2);
+  }
+  // p: the pane to open, or null to close the open one. quiet: put back after a redraw, so nothing moves.
+  function openPane(grid, p, quiet) {
+    var was = $('.pane.open', grid), top = p && p.getBoundingClientRect().top;
+    if (was) setPane(was, false);
+    state.dashPane = p ? $('h2 button', p).id : null; // stays open when a filter or fresh figures draw the page again
+    if (!p) return;
+    setPane(p, true);
+    joinPane(p);
+    if (quiet) return;
+    // a drawer closing above must not move the pane that was pressed
+    window.scrollBy({ top: p.getBoundingClientRect().top - top, behavior: 'instant' });
+    var d = p.nextElementSibling;
+    FWMotion.move(d, [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+    // bring the drawer into view, but never push its pane off the top
+    var over = d.getBoundingClientRect().bottom - (window.innerHeight - 88), room = p.getBoundingClientRect().top - 12;
+    if (over > 0 && room > 0) window.scrollBy({ top: Math.min(over, room), behavior: stillMotion() ? 'instant' : 'smooth' });
   }
   // Horizontal bars as a real table (a screen reader reads the figures; the
   // bars are drawing only). series: [{ key, label, cls, text(v), exact(v) }].
@@ -1372,6 +1425,7 @@
     dashFilters(data);
     var figs = $('#dash-figures', body);
     if (!figs) { figs = el('div', { id: 'dash-figures' }); body.appendChild(figs); }
+    var focused = figs.contains(document.activeElement) ? document.activeElement.id : ''; // fresh figures must not take the keyboard's place away
     figs.textContent = '';
     figs.classList.remove('updating');
     figs.classList.toggle('calm', !animate);
@@ -1385,49 +1439,48 @@
       if (!s || !s.signedIn) hint.appendChild(el('a', { href: url('signin') }, 'Sign in'));
       figs.appendChild(hint);
     }
-    var kpis = el('div', { 'class': 'kpis' + (staff ? '' : ' two') });
+    var grid = el('div', { 'class': 'panes' + (staff ? '' : ' guest') });
+    figs.appendChild(grid);
     var fsOn = String(data.filters.fs === undefined ? 'all' : data.filters.fs).split(',');
-    var fsName = (data.options.sources || []).filter(function (x) { return fsOn.indexOf(String(x.id)) >= 0; }).map(function (x) { return x.name; }).join(', ');
+    var fsNames = (data.options.sources || []).filter(function (x) { return fsOn.indexOf(String(x.id)) >= 0; }).map(function (x) { return x.name; });
     var trend = trendLine(data);
     var count = function (n, one, many) { return fmt(n) + ' ' + (n === 1 ? one : many); };
-    // Requests evaluated: every request counts here, with or without a fund source (D-110).
-    var evNote = el('div', { 'class': 'note-group' });
-    evNote.appendChild(el('p', { 'class': 'note' }, 'Of ' + count(data.totalRequests, 'request', 'requests') + (data.waitingCount ? '; ' + fmt(data.waitingCount) + ' still FOR EVALUATION' : '')));
-    if (trend) evNote.appendChild(trend);
+    var requests = function (n) { return count(n, 'request', 'requests'); };
+    var words = function (text) { return el('p', { 'class': 'figure words' }, text); };
+    // Which requests the money figures and charts leave out: those with no fund source yet, even under all fund sources (D-110),
+    // and those sent back for evaluation, which keep their source but are not counted under it (D-116).
+    var out = [];
+    if (data.noSourceYet) out.push(requests(data.noSourceYet) + ' with no fund source yet');
+    if (data.sentBack) out.push((out.length ? fmt(data.sentBack) : requests(data.sentBack)) + ' returned to the evaluator');
+    var leftOut = out.length && data.totalRequests ? 'Left out here: ' + out.join(' and ') + '. They still count in the request figures.' : null;
+    var evalShare = data.totalRequests ? pct(data.evaluatedCount, data.totalRequests) : null;
+    var evalMore = [data.totalRequests ? evalShare + '% of the requests are evaluated' + (data.waitingCount ? '; ' + fmt(data.waitingCount) + ' still FOR EVALUATION.' : '.') : null, 'Every request counts here, with or without a fund source.', trend];
     if (staff) {
       // Money (D-110): the ticked fund sources' total, what is allotted (approved, D-100) and what is left.
-      var hasAllot = data.allotment !== null && data.allotment !== undefined;
-      var srcLine = fsName ? (hasAllot ? fsName : fsName + ' has no total in the sheet') : 'All fund sources added up';
-      kpis.appendChild(kpiCard(1, 'dark', 'kpi-allot', 'Total funds',
-        hasAllot ? figure('figure', data.allotment, animate, pesoShort, peso(data.allotment)) : el('p', { 'class': 'figure' }, 'No total'), srcLine, null, null, 'coins'));
-      kpis.appendChild(kpiCard(2, 'cream', 'kpi-approved', 'Allotted', figure('figure', data.approved || 0, animate, pesoShort, peso(data.approved || 0)),
-        data.approvedCount ? 'In ' + count(data.approvedCount, 'approved request', 'approved requests') : 'No request approved yet',
-        hasAllot ? pct(data.approved || 0, data.allotment) : null, pct(data.approved || 0, data.allotment) + '% of the total funds'));
-      var leftNote = el('div', { 'class': 'note-group' });
-      if (hasAllot && data.left < 0) leftNote.appendChild(el('p', { 'class': 'note' }, 'More is allotted than the total, by ' + pesoShort(-data.left)));
-      if (data.onTheWay) leftNote.appendChild(el('p', { 'class': 'note' }, pesoShort(data.onTheWay) + ' more is on its way: ' + count(data.onTheWayCount, 'request', 'requests') + ' released, not yet approved'));
-      kpis.appendChild(kpiCard(3, 'cream', 'kpi-left', 'Funds left',
-        hasAllot ? figure('figure', data.left, animate, pesoShort, peso(data.left)) : el('p', { 'class': 'figure' }, 'No total'),
-        leftNote.childNodes.length ? leftNote : null,
-        hasAllot ? pct(Math.max(0, data.left), data.allotment) : null, pct(Math.max(0, data.left), data.allotment) + '% of the total funds left'));
-      kpis.appendChild(kpiCard(4, 'cream', 'kpi-eval', 'Requests evaluated', figure('figure', data.evaluatedCount, animate), evNote,
-        data.totalRequests ? pct(data.evaluatedCount, data.totalRequests) : null, pct(data.evaluatedCount, data.totalRequests) + '% of requests evaluated'));
+      var hasTotal = data.allotment !== null && data.allotment !== undefined;
+      var sources = (data.bySource || []).filter(function (r) { return r.allotment !== null; });
+      var noTotal = (data.bySource || []).filter(function (r) { return r.allotment === null; }).map(function (r) { return r.name; });
+      var ofTotal = function (n) { return pct(n, data.allotment) + '% of the total funds'; };
+      pane(grid, { id: 'kpi-allot', no: '001', tone: 'dark', title: 'Total funds', art: 'coins',
+        fig: hasTotal ? figure('figure', data.allotment, animate, pesoShort, peso(data.allotment)) : words('No total'),
+        say: fsNames.length === 1 ? fsNames[0] : !fsNames.length ? 'All fund sources added up' : sources.length === 1 ? 'Only ' + sources[0].name + ' has a total' : fmt(sources.length) + ' fund sources added up',
+        more: [hasTotal ? exact('Total funds', data.allotment) : null, sources.length ? 'Allotted counts approved requests. On its way: released but not yet approved, so not yet taken off what is left.' : 'None of the fund sources picked has a total in the sheet. Admins add it on the Choices page.',
+          sources.length && noTotal.length ? noTotal.join(', ') + (noTotal.length === 1 ? ' has' : ' have') + ' no total in the sheet.' : null],
+        chart: sources.length ? [sourceTable(sources)] : null });
+      pane(grid, { id: 'kpi-approved', no: '002', tone: 'cream', title: 'Allotted', fig: figure('figure', data.approved || 0, animate, pesoShort, peso(data.approved || 0)),
+        say: hasTotal ? ofTotal(data.approved || 0) : 'No total to compare with', share: hasTotal ? pct(data.approved || 0, data.allotment) : null,
+        more: [exact('Allotted', data.approved || 0), data.approvedCount ? 'The evaluated totals of ' + count(data.approvedCount, 'approved request', 'approved requests') + '.' : 'No request approved yet.', leftOut] });
+      pane(grid, { id: 'kpi-left', no: '003', tone: 'cream', title: 'Funds left', fig: hasTotal ? figure('figure', data.left, animate, pesoShort, peso(data.left)) : words('No total'),
+        say: !hasTotal ? null : data.left < 0 ? 'More is allotted than the total' : ofTotal(data.left), share: hasTotal ? pct(Math.max(0, data.left), data.allotment) : null,
+        more: [hasTotal ? exact('Funds left', data.left) : null, 'Total funds minus what is allotted.',
+          data.onTheWay ? pesoShort(data.onTheWay) + ' more will come off once the ' + (data.onTheWayCount === 1 ? 'one released request is' : fmt(data.onTheWayCount) + ' released requests are') + ' approved.' : null] });
+      pane(grid, { id: 'kpi-eval', no: '004', tone: 'cream', title: 'Requests evaluated', fig: figure('figure', data.evaluatedCount, animate),
+        say: 'of ' + requests(data.totalRequests), share: evalShare, more: evalMore });
     } else {
-      var reqNote = el('div', { 'class': 'note-group' });
-      if (trend) reqNote.appendChild(trend);
-      kpis.appendChild(kpiCard(1, 'dark', 'kpi-total', 'Funding requests', figure('figure', data.totalRequests, animate), reqNote.childNodes.length ? reqNote : null));
-      kpis.appendChild(kpiCard(2, 'cream', 'kpi-eval', 'Requests evaluated', figure('figure', data.evaluatedCount, animate),
-        data.waitingCount ? fmt(data.waitingCount) + ' still FOR EVALUATION' : null, data.totalRequests ? pct(data.evaluatedCount, data.totalRequests) : null, pct(data.evaluatedCount, data.totalRequests) + '% of requests evaluated'));
-    }
-    figs.appendChild(kpis);
-    // Money figures leave out requests with no fund source yet, even under all fund sources (D-110).
-    // ...and requests sent back for evaluation keep their source but are not counted under it (D-116).
-    if ((data.noSourceYet || data.sentBack) && data.totalRequests) {
-      var out = [];
-      if (data.noSourceYet) out.push(count(data.noSourceYet, 'request', 'requests') + ' with no fund source yet');
-      if (data.sentBack) out.push((out.length ? fmt(data.sentBack) : count(data.sentBack, 'request', 'requests')) + ' returned to the evaluator');
-      var hint = (staff ? 'Money figures leave out ' : 'The region and purpose charts leave out ') + out.join(' and ') + '. Every request still counts in the request figures.';
-      figs.appendChild(el('p', { 'class': 'dash-hint' }, hint));
+      pane(grid, { id: 'kpi-total', no: '001', tone: 'dark', title: 'Funding requests', fig: figure('figure', data.totalRequests, animate), art: 'coins',
+        say: data.waitingCount ? fmt(data.waitingCount) + ' still FOR EVALUATION' : null, more: ['Every request counts here, with or without a fund source.', trend] });
+      pane(grid, { id: 'kpi-eval', no: '002', tone: 'cream', title: 'Requests evaluated', fig: figure('figure', data.evaluatedCount, animate),
+        say: 'of ' + requests(data.totalRequests), share: evalShare, more: evalMore.slice(0, 2) });
     }
 
     if (!data.totalRequests) {
@@ -1443,94 +1496,101 @@
         else if (isNewcomer(s)) empty.appendChild(el('a', { 'class': 'btn', href: url('request') }, 'Request access'));
       }
       figs.appendChild(empty);
+      again();
       return;
     }
 
     // Where every request stands (D-110): every request at each status, fund source or not.
-    var no = 0;
-    var st = dashCard(++no, 'full tone-dark', 'd-stand', 'Where every request stands', 'Requests at each status, with or without a fund source, in the order the work moves');
     var ul = el('ul', { 'class': 'stand' });
     data.byStatus.forEach(function (r, i) {
-      var li = el('li', { 'class': (/^(FOR EVALUATION|RETURNED)/i.test(r.status) ? 'attn' : '') + (r.count ? '' : ' zero') });
+      var li = el('li', { 'class': (/^FOR EVALUATION/i.test(r.status) ? 'attn' : '') + (r.count ? '' : ' zero') });
       li.style.setProperty('--r', String(i));
       li.appendChild(el('b', {}, fmt(r.count)));
       li.appendChild(el('span', {}, r.status));
       ul.appendChild(li);
     });
-    st.appendChild(ul);
-    figs.appendChild(st);
+    pane(grid, { id: 'd-stand', no: '01', tone: 'dark', cls: 'full', title: 'Where every request stands', body: ul,
+      more: ['How many requests are at each status, in the order the work moves. Every request counts, with or without a fund source.', 'An orange edge marks the ones that wait for the evaluator.'] });
 
-    var grid = el('div', { 'class': 'bento' });
     var noFunded = data.fundedRequests === 0;
-    var noFundedText = 'No request here has a fund source yet. The fund source is picked when a request is RELEASED FROM FED.';
+    // none under the ticked sources is not the same as none with a source: the others may be under another one
+    var noneYet = data.noSourceYet >= data.totalRequests ? 'No request has a fund source yet'
+      : 'No request under ' + (fsNames.length === 1 ? fsNames[0] : fsNames.length ? 'these fund sources' : 'a fund source') + ' yet';
+    var noFundedText = noneYet + '. A request gets its fund source when it goes FOR SIGNATURE OF SECTION CHIEFS.';
+    // the biggest one goes on the face of the pane, all of them in the drawer
+    var most = function (rows, key) { return rows.reduce(function (a, r) { return !a || (r[key] || 0) > (a[key] || 0) ? r : a; }, null); };
+    var big = staff ? 'requested' : 'count';
+    // whose figure it is, so that it is never taken for the total
+    var counted = data.fundedRequests < data.totalRequests ? '. Counts ' + fmt(data.fundedRequests) + ' of ' + requests(data.totalRequests) + '.' : '';
+    var whose = function (before, name, rows, all) {
+      var p = el('p', { 'class': 'say' }, (staff ? 'requested ' : 'requests ') + before + ' ');
+      p.appendChild(el('b', {}, name));
+      p.appendChild(document.createTextNode((rows.length > 1 ? ', the most' + (counted ? '' : ' of any ' + all) : '') + counted));
+      return p;
+    };
+    var bigFig = function (r) { return !r ? words('None yet') : staff ? figure('figure', r[big] || 0, animate, pesoShort, peso(r[big] || 0)) : figure('figure', r[big] || 0, animate); };
     // Where the funds go (requests with a ticked fund source)
-    var rc = dashCard(++no, staff ? 'wide' : 'full', 'd-where', 'Where the funds go',
-      staff ? 'Requested and evaluated amounts, by the region of the requesting office' : 'Requests received and evaluated, by the region of the requesting office');
-    if (noFunded) rc.appendChild(el('p', { 'class': 'sub' }, noFundedText));
-    else if (!data.byRegion.length) rc.appendChild(el('p', { 'class': 'sub' }, 'No request has a requesting office yet, so there is no region to show.'));
-    else {
-      rc.appendChild(legend(staff ? [['req', 'Requested'], ['eval', 'Evaluated']] : [['req', 'Requests'], ['eval', 'Evaluated']]));
-      rc.appendChild(barTable('Funds by region', 'Region', data.byRegion, function (r) { return regionLabel(r.region); }, staff
-        ? [Object.assign({ key: 'requested', label: 'Requested', cls: 'req' }, PESO), Object.assign({ key: 'evaluated', label: 'Evaluated', cls: 'eval' }, PESO)]
-        : [Object.assign({ key: 'count', label: 'Requests', cls: 'req' }, COUNT), Object.assign({ key: 'evaluatedCount', label: 'Evaluated', cls: 'eval' }, COUNT)]));
-    }
-    if (data.noRegion && !noFunded) rc.appendChild(el('p', { 'class': 'foot-note' }, fmt(data.noRegion) + (data.noRegion === 1 ? ' request is' : ' requests are') + ' not shown here: no requesting office yet.'));
-    grid.appendChild(rc);
-
-    // Funds by fund source (staff): total, allotted, left, and what is on its way (D-110)
-    if (staff) {
-      var sc = dashCard(++no, 'side tone-cream', 'd-sources', 'Funds by source', 'Total, allotted and left for each fund source picked above');
-      var rowsS = (data.bySource || []).filter(function (r) { return r.allotment !== null; });
-      if (!rowsS.length) sc.appendChild(el('p', { 'class': 'sub' }, 'None of the fund sources picked has a total in the sheet. Admins add it on the Choices page.'));
-      else {
-        var t = el('table', { 'class': 'srcs' });
-        t.appendChild(el('caption', { 'class': 'visually-hidden' }, 'Funds by fund source'));
-        var hr = el('tr'); ['Fund source', 'Total', 'Allotted', 'Left'].forEach(function (h, i) { hr.appendChild(el('th', { scope: 'col', 'class': i ? 'num' : '' }, h)); });
-        var th = el('thead'); th.appendChild(hr); t.appendChild(th);
-        var tb = el('tbody');
-        rowsS.forEach(function (r, i) {
-          var tr = el('tr'); tr.style.setProperty('--r', String(i));
-          var nm = el('th', { scope: 'row' }, r.name);
-          if (r.onTheWay) nm.appendChild(el('span', { 'class': 'way' }, pesoShort(r.onTheWay) + ' on its way'));
-          tr.appendChild(nm);
-          [r.allotment, r.approved, r.left].forEach(function (v) { tr.appendChild(el('td', { 'class': 'num' + (v < 0 ? ' over' : ''), title: peso(v) }, pesoShort(v))); });
-          tb.appendChild(tr);
-        });
-        t.appendChild(tb);
-        sc.appendChild(t);
-        sc.appendChild(el('p', { 'class': 'foot-note' }, 'Allotted counts approved requests. On its way: released, not yet approved.'));
-      }
-      grid.appendChild(sc);
-    }
+    var topR = noFunded ? null : most(data.byRegion, big);
+    pane(grid, { id: 'd-where', no: '02', tone: 'plain', title: 'Where the funds go', fig: bigFig(topR),
+      say: topR ? whose(staff ? 'by' : 'from', regionLabel(topR.region), data.byRegion, 'region') : noFunded ? noneYet : 'No requesting office yet',
+      more: [staff ? 'Requested and evaluated amounts, by the region of the requesting office.' : 'Requests received and evaluated, by the region of the requesting office.',
+        noFunded ? noFundedText : topR ? null : 'No request has a requesting office yet, so there is no region to show.',
+        data.noRegion && !noFunded ? fmt(data.noRegion) + (data.noRegion === 1 ? ' request is' : ' requests are') + ' not shown here: no requesting office yet.' : null,
+        leftOut],
+      chart: topR && [legend(staff ? [['req', 'Requested'], ['eval', 'Evaluated']] : [['req', 'Requests'], ['eval', 'Evaluated']]),
+        barTable('Funds by region', 'Region', data.byRegion, function (r) { return regionLabel(r.region); }, staff
+          ? [Object.assign({ key: 'requested', label: 'Requested', cls: 'req' }, PESO), Object.assign({ key: 'evaluated', label: 'Evaluated', cls: 'eval' }, PESO)]
+          : [Object.assign({ key: 'count', label: 'Requests', cls: 'req' }, COUNT), Object.assign({ key: 'evaluatedCount', label: 'Evaluated', cls: 'eval' }, COUNT)])] });
 
     // What we fund
-    var pc = dashCard(++no, 'tone-cream', 'd-what', 'What we fund', staff ? 'Requested amount by fund purpose' : 'Funding requests by fund purpose');
-    if (noFunded) pc.appendChild(el('p', { 'class': 'sub' }, noFundedText));
-    else pc.appendChild(barTable('Requests by fund purpose', 'Purpose', data.byPurpose, function (r) { return r.purpose; },
-      [staff ? Object.assign({ key: 'requested', label: 'Requested', cls: 'req' }, PESO) : Object.assign({ key: 'count', label: 'Requests', cls: 'req' }, COUNT)], 'stack'));
-    grid.appendChild(pc);
+    var topP = noFunded ? null : most(data.byPurpose, big);
+    pane(grid, { id: 'd-what', no: '03', tone: 'cream', title: 'What we fund', fig: bigFig(topP),
+      say: topP ? whose('for', topP.purpose, data.byPurpose, 'purpose') : noneYet,
+      more: [(staff ? 'Requested amount' : 'Funding requests') + ' by fund purpose.', noFunded ? noFundedText : null, leftOut],
+      chart: topP && [barTable('Requests by fund purpose', 'Purpose', data.byPurpose, function (r) { return r.purpose; },
+          [staff ? Object.assign({ key: 'requested', label: 'Requested', cls: 'req' }, PESO) : Object.assign({ key: 'count', label: 'Requests', cls: 'req' }, COUNT)], 'stack')] });
 
-    // Ready for review: checklist documents still missing
-    var dc = dashCard(++no, 'docs', 'd-docs', 'Ready for review', null, 'checklist');
-    dc.appendChild(figure('figure', data.checklistMissing, animate));
-    dc.appendChild(el('p', { 'class': 'sub' }, data.checklistMissing ? (data.checklistMissing === 1 ? 'Checklist document still to upload' : 'Checklist documents still to upload') : 'Nothing missing: every checklist document is in'));
-    if (staff && data.checklistMissing) dc.appendChild(el('a', { 'class': 'more', href: url('requests', { sort: 'missing' }) }, 'See the requests missing documents'));
-    grid.appendChild(dc);
+    // Documents to upload (called Ready for review before D-178): checklist documents still missing
+    pane(grid, { id: 'd-docs', no: '04', tone: 'plain', title: 'Documents to upload', fig: figure('figure', data.checklistMissing, animate), art: 'checklist',
+      say: data.checklistMissing ? 'still missing from the checklists' : 'Every checklist document is in',
+      more: [data.checklistMissing ? 'A request is ready for review once every document on its checklist is in. This adds up the ones still missing on all of them.' : 'Nothing missing: every checklist document is in.',
+        staff && data.checklistMissing ? el('a', { 'class': 'more', href: url('requests', { sort: 'missing' }) }, 'See the requests missing documents') : null] });
 
-    // Documents per equipment (some documents are needed per unit, Q-048)
-    var ec = dashCard(++no, 'tone-cream equip', 'd-equip', 'Documents per equipment', 'Documents still missing on the requests for each unit', 'excavator');
-    if (data.byEquipment.length) {
-      ec.appendChild(barTable('Missing documents per unit', 'Unit (DPCN)', data.byEquipment, function (r) { return r.dpcn; },
-        [{ key: 'missing', label: 'Missing documents', cls: 'unit', text: function (v) { return fmt(v) + ' missing'; }, exact: function (v) { return fmt(v) + (v === 1 ? ' document' : ' documents') + ' missing on its requests'; } }], 'short'));
-      var more = data.equipmentWithMissing > data.byEquipment.length ? 'Plus ' + fmt(data.equipmentWithMissing - data.byEquipment.length) + ' more units. ' : '';
-      ec.appendChild(el('p', { 'class': 'foot-note' }, more + 'A request for two units counts for both.'));
-    } else {
-      ec.appendChild(el('p', { 'class': 'foot-note' }, data.equipmentLinked ? 'No unit has missing documents.' : 'No equipment is linked to these requests yet.'));
-    }
-    grid.appendChild(ec);
-    figs.appendChild(grid);
+    // Units missing documents (called Documents per equipment before D-178; some documents are needed per unit, Q-048)
+    var units = data.byEquipment.length, unitsMissing = Math.max(units, data.equipmentWithMissing || 0);
+    pane(grid, { id: 'd-equip', no: '05', tone: 'cream', title: 'Units missing documents', fig: figure('figure', unitsMissing, animate), art: 'excavator',
+      say: unitsMissing === 1 ? 'unit on requests with documents missing' : unitsMissing ? 'units on requests with documents missing' : data.equipmentLinked ? 'No unit has missing documents' : 'No equipment linked yet',
+      more: units ? ['Documents still missing on the requests for each unit. A request for two units counts for both.', unitsMissing > units ? 'Shown here: the ' + fmt(units) + ' units missing the most.' : null]
+        : [data.equipmentLinked ? 'No unit has missing documents.' : 'No equipment is linked to these requests yet.'],
+      chart: units ? [barTable('Missing documents per unit', 'Unit (DPCN)', data.byEquipment, function (r) { return r.dpcn; },
+          [{ key: 'missing', label: 'Missing documents', cls: 'unit', text: function (v) { return fmt(v) + ' missing'; }, exact: function (v) { return fmt(v) + (v === 1 ? ' document' : ' documents') + ' missing on its requests'; } }], 'short')] : null });
     var forms = shortForms(body); // with the fund sources in the filters
     if (forms) figs.appendChild(forms);
+    again(); // last, when the page has its full height again, so it does not jump
+
+    function exact(name, v) { var p = el('p', { 'class': 'exact' }, name + ' '); p.appendChild(el('b', {}, peso(v))); return p; }
+    function again() {
+      fitFigures(grid);
+      var b = state.dashPane && document.getElementById(state.dashPane);
+      if (b) openPane(grid, b.closest('.pane'), true);
+      if (focused && document.getElementById(focused)) document.getElementById(focused).focus({ preventScroll: true });
+    }
+  }
+  // Funds by fund source (staff): total, allotted, left, and what is on its way (D-110)
+  function sourceTable(rows) {
+    var t = el('table', { 'class': 'srcs' });
+    t.appendChild(el('caption', { 'class': 'visually-hidden' }, 'Funds by fund source'));
+    var hr = el('tr');
+    ['Fund source', 'Total', 'Allotted', 'Left'].forEach(function (h, i) { hr.appendChild(el('th', { scope: 'col', 'class': i ? 'num' : '' }, h)); });
+    t.appendChild(el('thead')).appendChild(hr);
+    var tb = t.appendChild(el('tbody'));
+    rows.forEach(function (r, i) {
+      var tr = tb.appendChild(el('tr')); tr.style.setProperty('--r', String(i));
+      var nm = tr.appendChild(el('th', { scope: 'row' }, r.name));
+      if (r.onTheWay) nm.appendChild(el('span', { 'class': 'way' }, peso(r.onTheWay) + ' on its way'));
+      [['Total', r.allotment], ['Allotted', r.approved], ['Left', r.left]].forEach(function (c) { tr.appendChild(el('td', { 'class': 'num' + (c[1] < 0 ? ' over' : ''), 'data-label': c[0] }, peso(c[1]))); });
+    });
+    return t;
   }
 
   function dashboardLoading() {
@@ -1539,9 +1599,9 @@
     var figs = $('#dash-figures', body);
     if (!figs) { figs = el('div', { id: 'dash-figures' }); body.appendChild(figs); }
     figs.textContent = '';
-    var grid = el('div', { 'class': 'kpis skeleton', 'aria-hidden': 'true' });
+    var grid = el('div', { 'class': 'panes skeleton', 'aria-hidden': 'true' });
     ['dark', 'cream', 'cream', 'cream'].forEach(function (tone) {
-      var d = el('div', { 'class': 'kpi tone-' + tone });
+      var d = el('div', { 'class': 'pane tone-' + tone });
       d.appendChild(el('span')); d.appendChild(el('span', { 'class': 'tall' }));
       grid.appendChild(d);
     });
@@ -2271,7 +2331,7 @@
       var money = el('div');
       money.appendChild(allotmentBlock(f, region));
       if (f.units || (f.canEvaluate && f.aiReady && f.lastReadDocId !== null && f.lastReadDocId !== undefined)) money.appendChild(unitSaved(f)); // D-171
-      if (f.read && (f.read.tables.length || f.read.details.length)) money.appendChild(readBlock(f));
+      if (f.read && (f.read.tables.length || f.read.details.length || f.read.leftOut || f.read.detailsLeftOut)) money.appendChild(readBlock(f));
       // D-128: the history is asked for after the page shows (an older back office still sends it with the page)
       var past = el('div');
       past.appendChild(f.history && !f.history.later ? historyBlock(f.history, f) : historyLater(f));
@@ -2592,7 +2652,7 @@
     foot.appendChild(fr); t.appendChild(foot);
     var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-label': 'Allotment table, scrolls sideways' }); wrap.appendChild(t);
     sec.appendChild(wrap);
-    if (f.dupa && f.dupa.length) sec.appendChild(dupaTable(f.dupa, 'DUPA: cost per unit', 'As read from the DUPA and checked when the allotment was saved.'));
+    if (f.dupa && f.dupa.length) sec.appendChild(dupaTable(f.dupa, 'DUPA: cost per unit', 'As read from the DUPA and saved with the allotment.'));
     if (f.operational) sec.appendChild(benchmarksView(f));
     if (f.workItems && f.evaluation) sec.appendChild(allotmentChange(f, region, sec));
     return sec;
@@ -3680,7 +3740,7 @@
       var top = box.appendChild(el('div', { 'class': 'tick-head' }));
       top.appendChild(tick(box, 'Facts in the heading', unsure.length ? '' : 'ai', g.page, g.top));
       top.appendChild(el(H, {}, 'Facts in the heading'));
-      box.appendChild(factsList(g.items));
+      box.appendChild(factRows(g.items, ' in-file'));
       if (unsure.length) box.appendChild(el('p', { 'class': 'line-note' }, 'Check: the AI was not sure of ' + unsure.map(function (d) { return d.label; }).join(', ') + '.'));
       return box;
     }
@@ -4287,15 +4347,38 @@
   }
 
   // D-141: what the AI read besides the lines: the labelled facts of the heading and every table, laid out as in the file.
-  function factsList(details) {
-    var dl = el('dl', { 'class': 'read-facts' });
-    details.forEach(function (d) {
-      var w = el('div');
-      w.appendChild(el('dt', {}, d.label));
-      w.appendChild(el('dd', {}, d.value));
-      dl.appendChild(w);
+  // D-180: on the request page they stand in named groups, found from the words of the label (the first match counts). The labels and values stay as
+  // written in the file, in its order, and a label that fits nowhere is shown in the last group, so nothing is left out.
+  // While a reading is checked they keep the order of the file, so they can be followed line by line next to it (D-153).
+  var FACT_GROUPS = ['Project and place', 'Work', 'Schedule', 'Cost and other details'], FACT_REST = FACT_GROUPS[3];
+  var FACT_WORDS = [['Cost and other details', /cost|amount|price|\bvat\b|budget|\bfunds?\b|appropriation|profit|\bocm\b|rental|\btotal as\b|\bgrand total\b/i],
+    ['Work', /output|volume|hours?\b|quantity|\bscope\b|\bnature\b|haul|distance/i], ['Project and place', /\bstations?\b|station limits|starting station/i],
+    ['Schedule', /\bdates?\b|duration|\bdays?\b|\bmonths?\b|schedule|\bstart|completion/i],
+    ['Project and place', /project|location|\boffice\b|\blimits\b|region|district|province|\bcity\b|municipality|barangay|\briver\b|\bsite\b/i],
+    ['Work', /dredg|equipment|item|description|depth|width|length|capacity|velocity|\barea\b|units?\b|\brate\b/i]];
+  function factRows(list, cls) {
+    var dl = el('dl', { 'class': 'read-facts' + (cls || '') });
+    list.forEach(function (d) {
+      var w = dl.appendChild(el('div'));
+      var dt = w.appendChild(el('dt'));
+      String(d.label).split('/').forEach(function (part, i) { if (i) { dt.appendChild(document.createTextNode('/')); dt.appendChild(el('wbr')); } dt.appendChild(document.createTextNode(part)); }); // MOBILIZATION/DEMOBILIZATION breaks after its slash
+      w.appendChild(el('dd', {}, String(d.value).replace(/\b(STA\.?) (?=\d)/g, '$1\u00a0'))); // a station number stays with its STA
     });
     return dl;
+  }
+  function factGroups(details) {
+    var box = el('div', { 'class': 'fact-groups' }), lists = {};
+    details.forEach(function (d) {
+      var g = (FACT_WORDS.filter(function (w) { return w[1].test(d.label); })[0] || [FACT_REST])[0];
+      (lists[g] = lists[g] || []).push(d);
+    });
+    FACT_GROUPS.forEach(function (g) {
+      if (!lists[g]) return;
+      var part = box.appendChild(el('div', { 'class': 'fact-group' }));
+      part.appendChild(el('h3', {}, g));
+      part.appendChild(factRows(lists[g]));
+    });
+    return box;
   }
   function readTable(t, open) {
     var d = el('details', { 'class': 'read-table' });
@@ -4325,22 +4408,24 @@
     d.appendChild(wrap);
     return d;
   }
-  function readView(read, title, note) {
-    var box = el('div', { 'class': 'read-view' });
-    if (title) box.appendChild(el('h3', {}, title));
-    if (note) box.appendChild(el('p', { 'class': 'help' }, note));
-    if (read.details && read.details.length) {
-      box.appendChild(factsList(read.details));
-    }
-    (read.tables || []).forEach(function (t) { box.appendChild(readTable(t, false)); });
-    if (read.leftOut) box.appendChild(el('p', { 'class': 'notice warn' }, fmt(read.leftOut) + (read.leftOut === 1 ? ' more table did' : ' more tables did') + ' not fit in the sheet cell. ' + (read.leftOut === 1 ? 'It is' : 'They are') + ' only in the file.'));
-    return box;
-  }
   function readBlock(f) {
+    var read = f.read, tables = read.tables || [];
     var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'read-title', id: 'details' });
     sec.appendChild(el('h2', { id: 'read-title' }, 'Details from the program of work'));
-    var from = f.lastReadDocId !== null && f.lastReadDocId !== undefined ? ' file #' + f.lastReadDocId : ' the evaluated program of work';
-    sec.appendChild(readView(f.read, '', 'Read by the AI from' + from + ' and kept in EVALUATION_DETAILS when the allotment was saved. Open a table to see it.'));
+    var known = f.lastReadDocId !== null && f.lastReadDocId !== undefined, doc = known && (f.documents || []).filter(function (d) { return d.id === f.lastReadDocId; })[0];
+    var from = sec.appendChild(el('p', { 'class': 'help' }, 'As written in the evaluated program of work'));
+    if (known) {
+      from.appendChild(document.createTextNode(', '));
+      var link = from.appendChild(doc && doc.link ? el('a', { href: doc.link, target: '_blank', rel: 'noopener' }, 'File #' + doc.id) : el('span', {}, 'File #' + f.lastReadDocId));
+      if (doc && doc.link) link.appendChild(el('span', { 'class': 'visually-hidden' }, ' (opens in Google Drive, new tab)'));
+    }
+    from.appendChild(document.createTextNode('. Read by the AI and saved with the allotment.'));
+    if (read.details && read.details.length) sec.appendChild(factGroups(read.details));
+    if (tables.length) sec.appendChild(el('h3', { 'class': 'sub-head' }, 'Tables in the file'));
+    tables.forEach(function (t) { sec.appendChild(readTable(t, false)); });
+    [[read.detailsLeftOut, 'detail', read.details], [read.leftOut, 'table', tables]].forEach(function (c) {
+      if (c[0]) sec.appendChild(el('p', { 'class': 'notice warn' }, fmt(c[0]) + (c[2] && c[2].length ? ' more ' : ' ') + c[1] + (c[0] === 1 ? '' : 's') + ' did not fit in the sheet cell. ' + (c[0] === 1 ? 'It is' : 'They are') + ' only in the file.'));
+    });
     return sec;
   }
 

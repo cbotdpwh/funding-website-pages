@@ -271,10 +271,10 @@
     if (!mark) { mark = nav.appendChild(make('tabs-mark')); nav.classList.add('has-mark'); }
     var put = function () {
       var on = nav.querySelector('a[aria-current]');
-      if (on) mark.style.transform = 'translateX(' + on.offsetLeft + 'px) scaleX(' + on.offsetWidth + ')';
+      if (on) mark.style.transform = 'translateX(' + on.offsetLeft + 'px) scaleX(' + on.offsetWidth / 200 + ')'; // the line is 200 px, not 1: a screen at 150% rounds 1 px up to 2 dots, which made it a fifth too long (D-179)
     };
     put();
-    if (!nav._fwWatch && window.ResizeObserver) { nav._fwWatch = new ResizeObserver(put); nav._fwWatch.observe(nav.querySelector('a')); nav._fwWatch.observe(nav); }
+    if (!nav._fwWatch && window.ResizeObserver) { nav._fwWatch = new ResizeObserver(put); nav._fwWatch.observe(nav); Array.prototype.forEach.call(nav.querySelectorAll('a'), function (a) { nav._fwWatch.observe(a); }); }
     return put;
   }
 
