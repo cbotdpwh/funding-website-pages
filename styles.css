@@ -1451,6 +1451,46 @@ button:disabled[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 .ai-notes summary { cursor: pointer; min-height: var(--control); align-content: center; }
 .allot-editor form > .notice { max-width: none; padding-block: var(--space-xs); font-size: var(--text-sm); }
 
+/* D-171: the detailed unit price analysis, element by element: three columns, or one slip per element where it is narrow */
+.unit-body { container: unit / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); padding: var(--space-xs) var(--space-sm) var(--space-sm); }
+.unit-t { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.unit-t :is(th, td) { padding: var(--space-2xs) var(--space-xs); text-align: left; vertical-align: top; font-weight: 400; border-bottom: var(--rule-hair) solid var(--border); overflow-wrap: anywhere; }
+.unit-t .num { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: break-word; } /* the column grows before an amount breaks */
+.unit-t thead th { white-space: nowrap; overflow-wrap: normal; font-size: var(--text-xs); font-weight: 600; background: var(--thead); }
+.unit-t thead .num { width: 30%; }
+.unit-t .unit-group th { padding-top: var(--space-sm); font-weight: 600; color: var(--dpwh-navy-deep); }
+.unit-t .unit-top { display: block; }
+.unit-t .sub { display: block; color: var(--ink-muted); font-size: var(--text-xs); }
+.unit-t :is(.unit-name, .chip) { margin-right: var(--space-2xs); }
+.unit-t .linkish { min-height: 24px; font-size: var(--text-xs); }
+.unit-t .unit-note { display: block; color: var(--wait-ink); font-size: var(--text-xs); }
+.unit-t .unit-sum :is(th, td) { font-weight: 600; background: var(--surface-alt); }
+.unit-t .unit-sum .unit-note { font-weight: 400; }
+.unit-t .apart .num { color: var(--ink-muted); }
+.unit-t .unit-edit td { padding: var(--space-xs) 0; }
+@container unit (max-width: 34rem) {
+  .unit-t, .unit-t tbody { display: block; }
+  .unit-t thead { white-space: nowrap; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .unit-t tbody tr { display: flex; flex-wrap: wrap; gap: var(--space-3xs) var(--space-sm); padding-block: var(--space-xs); border-bottom: var(--rule-hair) solid var(--border); }
+  .unit-t tbody :is(th, td) { display: block; padding: 0; border: 0; }
+  .unit-t tbody th, .unit-t .unit-edit td { flex: 1 0 100%; min-width: 0; }
+  .unit-t td.num { flex: 1 1 6.5rem; text-align: left; } /* side by side, unless a long amount needs the whole line */
+  .unit-t td.num::before { content: attr(data-label); display: block; color: var(--ink-muted); font-size: var(--text-xs); font-weight: 400; }
+  .unit-t tbody .unit-sum { background: var(--surface-alt); }
+}
+.unit-wait { flex: 1; min-width: 0; margin: 0 0 0 calc(44px + var(--space-2xs)); padding: var(--space-xs) var(--space-sm); border: var(--rule-hair) dashed var(--border-strong); border-radius: var(--radius-panel); color: var(--ink-muted); font-size: var(--text-sm); }
+.unit-news { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-sm); }
+.unit-add { justify-self: start; }
+.unit-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); padding: var(--space-sm); border: var(--rule-hair) solid var(--pastel-blue-line); border-radius: var(--radius-input); background: var(--surface); }
+.unit-sides { display: grid; gap: var(--space-xs); }
+.unit-grid { display: grid; gap: var(--space-xs); grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)); }
+.unit-grid .field { max-width: none; }
+.unit-grid .wide { grid-column: 1 / -1; }
+.unit-side { margin: 0 0 var(--space-3xs); font-size: var(--text-sm); font-weight: 600; }
+.unit-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2xs) var(--space-sm); }
+.unit-apart { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: var(--control); margin-right: auto; font-size: var(--text-sm); cursor: pointer; }
+.unit-apart input { width: 20px; height: 20px; margin: 0; accent-color: var(--dpwh-navy); }
+
 /* ==== movement with a job (D-163 to D-166; web/motion.js) ==== */
 /* ---- a button that becomes its own progress bar: the colour flows in from the left, like the water in the loading screen ---- */
 .btn { --bar-track: var(--surface-alt); --bar-fill: var(--tint-blue); --bar-ink: var(--ink); }
