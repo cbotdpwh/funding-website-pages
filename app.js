@@ -9,6 +9,7 @@
   var CLIENT_KEY = 'fw_client_id';
   var HELLO_KEY = 'fw_hello'; // set once the eagle has welcomed this tab
   var FLASH_KEY = 'fw_flash'; // a confirmation to show on the next page (after a save that opens another page)
+  var NEWER_KEY = 'fw_newer'; // what a page that loads a newer version of the site by itself leaves for the next one (D-187)
   var ROTATE_KEY = 'fw_tip_rotate'; // set once the "turn your phone sideways" tip was dismissed
   var PAGES = ['home', 'dashboard', 'new', 'requests', 'fund', 'signin', 'request', 'approvals', 'users', 'choices', 'simulate'];
   var q = new URLSearchParams(location.search);
@@ -60,6 +61,8 @@
     } catch (e) {}
     return null;
   }
+  // Something on this page is the person's own work (typed, chosen, being saved or read): the page is not loaded again by itself (D-187).
+  function mine() { state.inHand = true; if (state.stay) state.stay(); }
   function isMember(s) { return !!(s && s.signedIn && s.userId && (s.role === 'OWNER' || s.role === 'ADMIN' || s.role === 'USER')); }
   function isNewcomer(s) { return !!(s && s.signedIn && !isMember(s) && !isAdmin(s)); }
   // Members open their front page, people without a role the access request, and
@@ -134,6 +137,7 @@
   function call(action) {
     var args = Array.prototype.slice.call(arguments, 1);
     if (!window.FW_CONFIG || !FW_CONFIG.apiUrl) return Promise.reject(new Error('CONFIG: the back-office address is missing in config.js.'));
+    if (LONG_ACTIONS.indexOf(action) >= 0 || NO_RETRY.indexOf(action) >= 0) mine(); // a save, an upload or a reading
     var req = { action: action, idToken: token(), args: args };
     if (ONCE_ACTIONS.indexOf(action) >= 0) req.once = onceKey();
     var lost = new Error('Could not reach the back office. Check the connection and try again.');
@@ -1584,6 +1588,7 @@
       fitFigures(grid);
       var b = state.dashPane && document.getElementById(state.dashPane);
       if (b) openPane(grid, b.closest('.pane'), true);
+      if (state.backTo) { window.scrollTo(0, state.backTo); state.backTo = 0; } // the same place after a newer version was loaded (D-187)
       if (focused && document.getElementById(focused)) document.getElementById(focused).focus({ preventScroll: true });
     }
   }
@@ -5994,7 +5999,7 @@
     }
     // A save that opened this page left a confirmation to show here.
     var flash = store(sessionStorage, FLASH_KEY);
-    if (flash) { store(sessionStorage, FLASH_KEY, null); setTimeout(function () { toast(flash); }, 600); }
+    if (flash) { state.flash = flash; store(sessionStorage, FLASH_KEY, null); setTimeout(function () { toast(flash); }, 600); }
     // The welcome screen leaves once the first answers are in (and any page loader has finished).
     if (splash) Promise.all(settled.map(function (p) { return p.then(null, function () {}); })).then(function () { splash.release(); });
   }
@@ -6033,8 +6038,100 @@
     location.reload();
   });
 
+  // ---------- a newer version of the site loads by itself (D-187) ----------
+  // The site's files carry the moment they were published in their address (app.js?v=20261229132140-32b9cb3). The page asks for
+  // its own address again (the page's name only, never the words searched for) and reads that tag; when it is later than its own, the page loads once more. Nobody loses anything by it:
+  //   something typed, chosen, saved, uploaded or read by the AI here: it waits, and the next page opened is the new one;
+  //   just opened, just back on this tab, or a minute untouched, with nothing open: it loads at once;
+  //   anything else (an open pane, a page scrolled down): a small note offers it.
+  function keepFresh() {
+    var stamp = function (tag) { return (/^(\d{14})-[0-9a-f]+$/.exec(tag || '') || [])[1] || ''; };
+    var own = stamp(APP_TAG), newest = own, asked = 0, came = Date.now(), moved = came, pressed = false, first = true, used = false, going = '', note = null, later = '', kept = {};
+    if (!own || !window.fetch) return; // a copy that was not published, such as a preview
+    var keep = function () { var t = JSON.stringify(kept); store(sessionStorage, NEWER_KEY, t); return store(sessionStorage, NEWER_KEY) === t; };
+    try { kept = JSON.parse(store(sessionStorage, NEWER_KEY) || '{}') || {}; } catch (e) {}
+    if (kept.from) { // the page before this one loaded this one in its place
+      if (own > kept.from) setTimeout(function () { toast('The site was updated.'); }, 900);
+      state.dashPane = kept.pane || null; state.backTo = kept.y || 0; // the same pane open, at the same place
+      kept = { done: kept.done }; keep();
+    }
+
+    var seen = function (sel) { return $all(sel).some(function (n) { return n.getClientRects().length > 0; }); };
+    var inHand = function () { // [data-gsi] and a pressed frame: Google's window may be open
+      return state.inHand || !!$('.allot-editor') || (document.activeElement || {}).tagName === 'IFRAME' || (!first && seen('[data-gsi]'));
+    };
+    var atRest = function () { // a fresh copy would look the same
+      return !used && window.scrollY < 40 && !/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName) && !String(window.getSelection() || '') &&
+        !seen('[aria-expanded="true"], details[open], dialog[open], .confirm, [aria-busy="true"]') &&
+        !$all('.toolbar input').some(function (n) { return n.value.trim() !== (new URLSearchParams(location.search).get('q') || '').trim(); }); // typed, not searched yet
+    };
+    function drop() { if (note) { if (note.contains(document.activeElement)) $('#main').focus({ preventScroll: true }); note.remove(); note = null; } }
+    // On a slow line the page stays usable for seconds while the new one is fetched. Whoever starts something in that time stays here.
+    function stay() {
+      if (!going) return;
+      going = ''; window.stop(); kept = { done: kept.done }; keep();
+      store(sessionStorage, FLASH_KEY, null); store(sessionStorage, HELLO_KEY, '1');
+    }
+    state.stay = function () { drop(); stay(); };
+    function load(wished) {
+      // By itself only once for each page and version, so an old copy still on its way can never send the page round and round.
+      var key = newest + ' ' + BOOT.page, done = kept.done || [];
+      if (!wished && done.indexOf(key) >= 0) return offer();
+      kept = { done: done.concat(key).slice(-20), from: own, pane: state.dashPane || null, y: Math.round(window.scrollY) };
+      if (!keep() && !wished) return offer(); // this browser keeps nothing: never by itself
+      if (first && state.flash) store(sessionStorage, FLASH_KEY, state.flash); // "Request #12 saved" is said again
+      if (first && $('.splash')) store(sessionStorage, HELLO_KEY, null); // the eagle's welcome starts again
+      if (first && window.FWLoader && FWLoader.again) FWLoader.again();
+      going = wished ? 'wished' : 'itself';
+      location.reload();
+    }
+    function offer() {
+      if (note || later === newest) return;
+      note = el('div', { 'class': 'toast newer' });
+      var words = el('div', {}), go = el('button', { type: 'button', 'class': 'linkish' }, 'Show it now'), no = el('button', { type: 'button', 'class': 'linkish' }, 'Later');
+      words.appendChild(el('p', {}, 'A newer version of the site is ready.'));
+      words.appendChild(go); words.appendChild(no); note.appendChild(icon('turnRight')); note.appendChild(words);
+      go.addEventListener('click', function () { if (inHand()) drop(); else load(true); });
+      no.addEventListener('click', function () { later = newest; drop(); });
+      $('#toasts').appendChild(note);
+    }
+    function settle() {
+      if (newest <= own || going) return;
+      if (inHand()) return drop();
+      var now = Date.now(), rest = now - moved, justCame = !pressed && now - came < 10000;
+      // Not in a tab nobody sees, and not after half an hour without anyone: loading asks the back office who is signed in,
+      // and that must never lengthen a sign-in somebody walked away from.
+      if ((first && justCame) || (!document.hidden && atRest() && (justCame || (rest > 60000 && rest < 1800000)))) load(); else offer();
+    }
+    function ask() {
+      asked = Date.now();
+      fetch(url(BOOT.page), { cache: 'no-cache' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (page) {
+        var found = stamp((/app\.js\?v=([\w-]+)/.exec(page) || [])[1]);
+        if (found > newest) newest = found;
+        settle();
+      }).catch(function () { /* no connection: asked again later */ });
+    }
+    function back() { came = moved = Date.now(); pressed = false; first = false; if (came - asked > 60000) ask(); else settle(); }
+    ['pointerdown', 'keydown', 'wheel', 'touchstart', 'pointermove'].forEach(function (t) {
+      document.addEventListener(t, function () { moved = Date.now(); if (t !== 'pointermove') { pressed = true; if (going === 'itself') stay(); } }, { capture: true, passive: true });
+    });
+    ['input', 'change', 'drop'].forEach(function (t) { // the filters and the search live in the address, so they are not lost
+      document.addEventListener(t, function (e) { if (!(e.target.closest && e.target.closest('.toolbar, .pick'))) mine(); }, true);
+    });
+    document.addEventListener('click', function (e) {
+      var on = e.target.closest ? e.target : null;
+      if (on && on.closest('input[type="file"]')) mine(); // the window to pick a file opens now; its answer comes later
+      else if (on && on.closest('#main button') && !on.closest('.pane, .pane-more, .toolbar, .pick')) used = true;
+    }, true);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) back(); });
+    window.addEventListener('pageshow', function (e) { if (e.persisted) back(); });
+    setInterval(function () { if (Date.now() - asked > 600000) ask(); else settle(); }, 15000);
+    ask();
+  }
+
   wireNav();
   eagleLoop();
+  keepFresh();
   start();
   document.documentElement.classList.remove('dock-wait');
   window.FW_STARTED = true; // index.html shows a "did not load fully" notice when this never gets set
