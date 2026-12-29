@@ -13,11 +13,25 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
   <link rel="icon" type="image/png" href="dpwh-seal-96.png">
-  <link rel="stylesheet" href="styles.css?v=c817d52">
+  <link rel="stylesheet" href="styles.css?v=2588fb2">
   <!-- coming from a panel or menu click: keep the page hidden until its loading screen is up (D-099) -->
   <!-- never shown inside another site's frame (a trick to make people click without seeing what they click) -->
   <script>if (window.top !== window.self) document.documentElement.style.display = 'none';</script>
-  <script>try { var fwGo = JSON.parse(sessionStorage.getItem('fw_go') || 'null'); if (fwGo && Date.now() - fwGo.at < 15000) document.documentElement.className += ' arriving'; } catch (e) {}</script>
+  <script>try { var fwGo = JSON.parse(sessionStorage.getItem('fw_go') || 'null'); if (fwGo && Date.now() - fwGo.at < 15000) { document.documentElement.className += ' arriving dock-wait';
+    // draw nothing until the end of the page is read, so the loading screen and the menu carry on without a blink (D-165)
+    var fwWait = document.createElement('link'); fwWait.rel = 'expect'; fwWait.href = '#fw-end'; fwWait.setAttribute('blocking', 'render'); document.head.appendChild(fwWait);
+    // the loading screen grows out of the place pressed on the page before; this page carries the same circle on (web/loader.js growFrom)
+    if (fwGo.x >= 0 && fwGo.y >= 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) window.addEventListener('pagereveal', function (e) {
+      var v = e.viewTransition, root = document.documentElement;
+      if (!v || !root.animate) return;
+      root.classList.add('fw-grow');
+      v.ready.then(function () {
+        var at = 'px at ' + fwGo.x + 'px ' + fwGo.y + 'px)';
+        root.animate([{ clipPath: 'circle(0' + at }, { clipPath: 'circle(' + Math.ceil(Math.hypot(innerWidth, innerHeight)) + at }],
+          { duration: 520, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'both', pseudoElement: '::view-transition-new(root)' }).currentTime = Math.min(519, Date.now() - fwGo.at);
+      }).catch(function () {});
+      v.finished.catch(function () {}).then(function () { root.classList.remove('fw-grow'); });
+    }); } } catch (e) {}</script>
   <link rel="preload" as="image" href="eagle.webp" type="image/webp">
 </head>
 <body>
@@ -157,7 +171,7 @@
   </div>
   </main>
 
-  <!-- The menu (D-069): a floating dark pill at the bottom; the cream pill of the current page slides to the page you open.
+  <!-- The menu (D-069): a floating dark pill at the bottom; the cream pill of the current page slides to the page you open (web/motion.js, D-165).
        On phones it is a bar across the whole bottom edge, and the admin pages sit behind "More" (D-162).
        Hidden on the front page, which has its own big buttons; each item shows only to the roles that may use it (D-072). -->
   <nav class="dock" aria-label="Main">
@@ -213,15 +227,17 @@
     </form>
   </template>
 
-  <script src="config.js?v=c817d52"></script>
-  <script src="loader.js?v=c817d52"></script>
-  <script src="app.js?v=c817d52"></script>
+  <script src="config.js?v=2588fb2"></script>
+  <script src="loader.js?v=2588fb2"></script>
+  <script src="motion.js?v=2588fb2"></script>
+  <script src="app.js?v=2588fb2"></script>
+  <span id="fw-end" hidden></span>
   <!-- If the site's program never started (a file failed to arrive, or the browser kept a broken copy),
-       say so with a Reload button instead of leaving a blank page. "?v=c817d52" becomes the release tag when published. -->
+       say so with a Reload button instead of leaving a blank page. "?v=2588fb2" becomes the release tag when published. -->
   <script>
   window.addEventListener('load', function () {
     if (window.FW_STARTED) return;
-    document.documentElement.classList.remove('arriving');
+    document.documentElement.classList.remove('arriving', 'dock-wait');
     var main = document.getElementById('main'), box = main && main.querySelector('.container');
     if (!box || document.getElementById('load-failed')) return;
     var note = document.createElement('div');

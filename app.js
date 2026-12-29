@@ -1,5 +1,6 @@
 (function () {
   'use strict';
+  if (!window.FWMotion) return; // motion.js did not arrive: index.html then says so, with a Reload button
   var TOKEN_KEY = 'fw_id_token';
   var SESSION_KEY = 'fw_session';
   var DASH_KEY = 'fw_dashboard';
@@ -212,6 +213,7 @@
     // On phones the admin pages sit behind "More" (D-162), so "More" is marked while you are on one of them.
     var more = $('.dock .more-btn');
     if (more && $('.dock .more-list a[aria-current]')) more.setAttribute('aria-current', 'true'); else if (more) more.removeAttribute('aria-current');
+    FWMotion.placeDock();
   }
 
   function paintAccount() {
@@ -227,6 +229,7 @@
     $all('[data-member-only]').forEach(function (n) { n.hidden = !isMember(s); });
     $all('[data-newcomer-only]').forEach(function (n) { n.hidden = !isNewcomer(s); });
     $all('[data-guest-only]').forEach(function (n) { n.hidden = !!(s && s.signedIn); });
+    FWMotion.placeDock(); // the places shown may have changed (D-165)
   }
 
   // ---------- Google sign-in ----------
@@ -361,13 +364,13 @@
       }
       if (bad) { bad.focus(); return; }
       var btn = $('button[type="submit"]', form);
-      btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'Sending…';
+      var bar = FWMotion.progress(btn, 'Sending…'); // D-164: the button is its own progress bar
       call('requestRole', {
         lastName: known ? '' : $('#f-last', form).value,
         firstName: known ? '' : $('#f-first', form).value,
         middleName: known ? '' : $('#f-middle', form).value,
         requestedRoleId: Number($('input[name="role"]:checked', form).value)
-      }).then(function (r) {
+      }).then(function (r) { return bar.done('Sent').then(function () { return r; }); }).then(function (r) {
         body.textContent = '';
         var ok = el('div', { 'class': 'panel' });
         ok.appendChild(el('h2', {}, 'Request #' + r.approvalId + ' sent'));
@@ -377,7 +380,7 @@
         ok.setAttribute('tabindex', '-1'); ok.focus();
       }).catch(function (e) {
         if (isAuthError(e)) { setToken(''); start(); return; }
-        btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = 'Send request';
+        bar.fail();
         msg.textContent = niceError(e); msg.classList.add('error');
       });
     });
@@ -396,27 +399,61 @@
       body.appendChild(el('p', { 'class': 'notice' }, 'Only an admin can review role requests and change requests. You are signed in as ' + roleLabel(s.role).toLowerCase() + '.'));
       return;
     }
-    // D-132: two kinds of approvals on one page, each with Waiting and All.
-    var kinds = el('nav', { 'class': 'tabs', 'aria-label': 'Kind of approval' });
-    [['roles', 'Role requests'], ['changes', 'Change requests']].forEach(function (t) {
-      var extra = { kind: t[0] };
-      if (BOOT.status === 'all') extra.status = 'all';
-      var a = el('a', { href: url('approvals', extra) }, t[1]);
-      if (BOOT.kind === t[0]) a.setAttribute('aria-current', 'page');
-      kinds.appendChild(a);
-    });
-    body.appendChild(kinds);
-    var tabs = el('nav', { 'class': 'tabs tabs-sub', 'aria-label': 'Filter requests' });
-    [['pending', 'Waiting'], ['all', 'All requests']].forEach(function (t) {
-      var extra = { kind: BOOT.kind, status: t[0] };
-      var a = el('a', { href: url('approvals', extra) }, t[1]);
-      if (BOOT.status === t[0]) a.setAttribute('aria-current', 'true');
-      tabs.appendChild(a);
-    });
-    body.appendChild(tabs);
-    var region = el('div', { 'aria-live': 'polite', 'aria-busy': 'true' });
-    body.appendChild(region);
-    if (BOOT.kind === 'changes') loadChanges(region); else loadLedger(region);
+    // D-132: two kinds of approvals on one page, each with Waiting and All. D-165: a tab changes only the list under it.
+    var kinds = approvalTabs('tabs', 'Kind of approval', [['roles', 'Role requests'], ['changes', 'Change requests']]);
+    var tabs = approvalTabs('tabs tabs-sub', 'Filter requests', [['pending', 'Waiting'], ['all', 'All requests']]);
+    var holder = el('div', { 'aria-live': 'polite' });
+    [kinds, tabs, holder].forEach(function (n) { body.appendChild(n); });
+    var markKinds = null, markTabs = null;
+    function mark() {
+      $all('a', kinds).forEach(function (a) {
+        var k = a.getAttribute('data-tab'), extra = { kind: k };
+        if (BOOT.status === 'all') extra.status = 'all';
+        a.setAttribute('href', url('approvals', extra));
+        if (BOOT.kind === k) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      });
+      $all('a', tabs).forEach(function (a) {
+        var st = a.getAttribute('data-tab');
+        a.setAttribute('href', url('approvals', { kind: BOOT.kind, status: st }));
+        if (BOOT.status === st) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
+      });
+      if (markKinds) { markKinds(); markTabs(); } else { markKinds = FWMotion.tabs(kinds); markTabs = FWMotion.tabs(tabs); }
+    }
+    // dir: which way the new list comes in: 1 from the right, -1 from the left, 0 on the first showing
+    function open(dir) {
+      mark();
+      holder.textContent = ''; // the list before this one is taken off the page, so a late answer for it changes nothing
+      var region = el('div', { 'aria-busy': 'true', 'class': 'list-region' });
+      holder.appendChild(region);
+      if (dir) FWMotion.move(region, [{ opacity: 0, transform: 'translateX(' + dir * 20 + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 280, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+      if (BOOT.kind === 'changes') loadChanges(region, { small: !!dir }); else loadLedger(region, { small: !!dir });
+    }
+    function go(kind, status) {
+      var place = function (k, st) { return (k === 'changes' ? 2 : 0) + (st === 'all' ? 1 : 0); };
+      var dir = place(kind, status) > place(BOOT.kind, BOOT.status) ? 1 : -1;
+      BOOT.kind = kind; BOOT.status = status; BOOT.focusId = null;
+      open(dir);
+    }
+    body.onclick = function (e) {
+      var a = e.target.closest('.tabs a');
+      if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      if (a.hasAttribute('aria-current')) return;
+      var isKind = kinds.contains(a), t = a.getAttribute('data-tab');
+      try { history.pushState(null, '', a.href); } catch (x) { /* the list still changes */ }
+      go(isKind ? t : BOOT.kind, isKind ? BOOT.status : t);
+    };
+    window.onpopstate = function () { // Back and Forward between tabs
+      if (BOOT.page !== 'approvals' || !holder.isConnected) return;
+      var now = new URLSearchParams(location.search);
+      go(now.get('kind') === 'changes' ? 'changes' : 'roles', now.get('status') === 'all' ? 'all' : 'pending');
+    };
+    open(0);
+  }
+  function approvalTabs(cls, label, list) {
+    var nav = el('nav', { 'class': cls, 'aria-label': label });
+    list.forEach(function (t) { nav.appendChild(el('a', { 'data-tab': t[0] }, t[1])); });
+    return nav;
   }
 
   // ---------- change requests (D-132) ----------
@@ -430,55 +467,68 @@
     table.appendChild(el('tbody'));
     return table;
   }
-  function changeValue(r, v) { return v === '' || v === null || v === undefined ? '–' : r.money ? peso(Number(v)) : v; }
-  function loadChanges(region, focusAfter) {
-    region.textContent = '';
+  // D-166: how a list is fetched. The first time: grey rows and the page's loading screen (small = the small loader inside the
+  // list, after a tab). again: after a decision the list stays where it is, dimmed, until the fresh one is in.
+  function listWait(region, shell, cols, label, scene, o) {
     region.setAttribute('aria-busy', 'true');
-    var table = changesShell();
+    if (o.again) { FWMotion.hush(region, true); return { done: function () { return Promise.resolve(); }, stop: function () {} }; }
+    region.textContent = '';
+    var table = shell();
     for (var i = 0; i < 3; i++) {
       var tr = el('tr', { 'class': 'skeleton', 'aria-hidden': 'true' });
-      CH_COLS.forEach(function (c) { var x = cell(c); x.v.appendChild(el('span')); x.v.style.width = '100%'; tr.appendChild(x.td); });
+      cols.forEach(function (c) { var x = cell(c); x.v.appendChild(el('span')); x.v.style.width = '100%'; tr.appendChild(x.td); });
       $('tbody', table).appendChild(tr);
     }
-    var ld = loaderIn(region, 'Loading change requests', { scene: 'roles' });
+    var ld = loaderIn(region, label, o.small ? { compact: true, delay: 300 } : { scene: scene });
     region.appendChild(table);
+    return ld;
+  }
+  function listReady(region) { region.setAttribute('aria-busy', 'false'); FWMotion.hush(region, false); }
+  function changeValue(r, v) { return v === '' || v === null || v === undefined ? '–' : r.money ? peso(Number(v)) : v; }
+  function loadChanges(region, o) {
+    o = o || {};
+    var ld = listWait(region, changesShell, CH_COLS, 'Loading change requests', 'roles', o);
     call('listChanges', BOOT.status).then(function (res) {
       return ld.done().then(function () { return res; });
     }).then(function (res) {
-      region.setAttribute('aria-busy', 'false');
-      region.textContent = '';
-      if (res.ready === false) {
-        region.appendChild(emptyBox('inbox', 'Change requests are not set up yet', 'This sheet has no MODIFICATIONS_APPROVAL_LOG tab yet. Role requests work as before.'));
-        return;
-      }
-      if (!res.rows.length) {
-        var empty = BOOT.status === 'all'
-          ? emptyBox('inbox', 'No change requests yet', 'They appear here when someone asks to change a detail of a request, such as its purpose or amount.')
-          : emptyBox('check', 'Nothing is waiting', 'Every change request has been decided. Past decisions are under All requests.');
-        if (BOOT.status !== 'all') empty.appendChild(el('a', { 'class': 'btn', href: url('approvals', { kind: 'changes', status: 'all' }) }, 'See all change requests'));
-        region.appendChild(empty);
-        if (focusAfter) { var l = $('a', empty); if (l) l.focus(); }
-        return;
-      }
-      var t = changesShell();
-      res.rows.forEach(function (r) { $('tbody', t).appendChild(changeRow(r, region)); });
-      tableRoles(t);
-      var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-label': 'Change requests, table, scrolls sideways' });
-      wrap.appendChild(t);
-      region.appendChild(wrap);
-      var f = $('tr.focus', t);
-      if (f) f.scrollIntoView({ block: 'center' });
-      // after a decision, keyboard focus goes to the next change waiting, not back to the top of the page
-      if (focusAfter) { var nb = $('.ledger.changes button.go', region) || wrap; nb.focus(); }
+      listReady(region);
+      FWMotion.redraw(region, function () { drawChanges(region, res, o.again); });
+      var f = $('tr.focus', region);
+      if (f && !o.again) f.scrollIntoView({ block: 'center' });
     }).catch(function (e) {
       ld.stop();
-      region.setAttribute('aria-busy', 'false');
+      listReady(region);
       if (isAuthError(e)) { setToken(''); start(); return; }
       errorBox(region, 'change requests', e, function () { loadChanges(region); });
     });
   }
+  function drawChanges(region, res, focusAfter) {
+    region.textContent = '';
+    if (res.ready === false) {
+      region.appendChild(emptyBox('inbox', 'Change requests are not set up yet', 'This sheet has no MODIFICATIONS_APPROVAL_LOG tab yet. Role requests work as before.'));
+      return;
+    }
+    if (!res.rows.length) {
+      var empty = BOOT.status === 'all'
+        ? emptyBox('inbox', 'No change requests yet', 'They appear here when someone asks to change a detail of a request, such as its purpose or amount.')
+        : emptyBox('check', 'Nothing is waiting', 'Every change request has been decided. Past decisions are under All requests.');
+      if (BOOT.status !== 'all') empty.appendChild(el('a', { 'class': 'btn', href: url('approvals', { kind: 'changes', status: 'all' }) }, 'See all change requests'));
+      region.appendChild(empty);
+      if (focusAfter) { var l = $('a', empty); if (l) l.focus(); }
+      return;
+    }
+    var t = changesShell();
+    res.rows.forEach(function (r) { $('tbody', t).appendChild(changeRow(r, region)); });
+    tableRoles(t);
+    var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-label': 'Change requests, table, scrolls sideways' });
+    wrap.appendChild(t);
+    region.appendChild(wrap);
+    // after a decision, keyboard focus goes to the next change waiting, not back to the top of the page
+    if (focusAfter) { var nb = $('.ledger.changes button.go', region) || wrap; nb.focus({ preventScroll: true }); }
+  }
   function changeRow(r, region) {
     var tr = el('tr', r.changeId === BOOT.focusId ? { 'class': 'focus' } : {});
+    tr.setAttribute('data-row', 'c' + r.changeId);
     var c;
     c = cell('No.', 'num'); c.v.textContent = '#' + r.changeId; tr.appendChild(c.td);
     c = cell('Request'); c.v.appendChild(el('a', { href: url('fund', { id: r.fundId }) }, 'Request #' + r.fundId)); tr.appendChild(c.td);
@@ -552,28 +602,51 @@
     }
     if (decision === 'APPROVE' && r.over) box.appendChild(el('p', { 'class': 'help warn-text', id: 'cw-' + r.changeId }, 'This puts ' + (r.overSource || 'the fund source') + ' ' + peso(r.over) + ' over its total allotment.'));
     var warned = decision === 'APPROVE' && (r.field === 'fund_purpose' || r.closing || r.over);
-    var yes = el('button', { type: 'button', 'class': 'btn primary', 'aria-describedby': 'cq-' + r.changeId + (warned ? ' cw-' + r.changeId : '') }, decision === 'APPROVE' ? 'Yes, approve' : 'Yes, deny');
-    var no = el('button', { type: 'button', 'class': 'btn', 'data-cancel': '' }, 'Cancel');
-    var msg = el('p', { 'class': 'help', role: 'status' });
-    box.appendChild(yes); box.appendChild(no); box.appendChild(msg);
-    cellEl.appendChild(box);
-    var stopWait = null;
-    if (closingApprove) { stopWait = countdownButton(yes, 'Yes, approve'); msg.textContent = 'The approve button turns on after ' + CLOSE_WAIT_S + ' seconds.'; no.focus(); }
-    else yes.focus();
-    no.addEventListener('click', function () { if (stopWait) stopWait(); changeButtons(cellEl, r, region); var b = $('button', cellEl); if (b) b.focus(); });
-    yes.addEventListener('click', function () {
-      yes.disabled = true; no.disabled = true; yes.setAttribute('aria-busy', 'true'); yes.textContent = 'Saving…';
-      call('decideChange', r.changeId, decision).then(function (res) {
+    // D-163: closing a request for good, or deleting its checklist files, is held; any other decision is one press.
+    var careful = closingApprove || (decision === 'APPROVE' && r.field === 'fund_purpose' && r.checklistFiles > 0);
+    confirmButtons(box, {
+      yes: careful ? 'Hold to approve' : decision === 'APPROVE' ? 'Yes, approve' : 'Yes, deny', careful: careful, plain: 'Yes, approve',
+      ids: 'cq-' + r.changeId + (warned ? ' cw-' + r.changeId : ''),
+      busy: decision === 'APPROVE' ? 'Approving…' : 'Denying…', done: decision === 'APPROVE' ? 'Approved' : 'Denied',
+      cancel: function () { changeButtons(cellEl, r, region); var b = $('button', cellEl); if (b) b.focus(); },
+      send: function () { return call('decideChange', r.changeId, decision); },
+      after: function (res) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
         var extra = res && res.notMoved && res.notMoved.length ? ' ' + res.notMoved.length + ' file(s) could not be moved in Drive; they are off the request all the same.' : '';
         toast('Change #' + r.changeId + (decision === 'APPROVE' ? ' approved. Request #' + r.fundId + ' is updated.' : ' denied.') + ' Saved and logged.' + extra + overNote(res) + uploaderNote(res));
-        loadChanges(region, true);
-      }).catch(function (e) {
-        if (isAuthError(e)) { setToken(''); start(); return; }
-        yes.disabled = false; no.disabled = false; yes.removeAttribute('aria-busy'); yes.textContent = decision === 'APPROVE' ? 'Yes, approve' : 'Yes, deny';
-        msg.textContent = niceError(e); msg.classList.add('error');
-      });
+        loadChanges(region, { again: true });
+      }
     });
+    cellEl.appendChild(box);
+    $(careful ? '[data-cancel]' : '.btn.primary', box).focus();
+  }
+
+  // The two buttons under a "sure?" question (D-163, D-164). A careful step (it closes, removes, deletes or hands over)
+  // is held until the button fills; any other step is one press. The button then shows the saving itself.
+  // o: yes, careful, plain, ids (what describes the button), busy, done, cancel(), send() -> promise, after(answer)
+  function confirmButtons(box, o) {
+    var yes = el('button', { type: 'button', 'class': 'btn ' + (o.careful ? 'stop' : 'primary'), 'aria-describedby': o.ids }, o.yes);
+    var no = el('button', { type: 'button', 'class': 'btn', 'data-cancel': '' }, 'Cancel');
+    var msg = el('p', { 'class': 'help', role: 'status' });
+    var grip = null;
+    box.appendChild(yes); box.appendChild(no); box.appendChild(msg);
+    function run() {
+      msg.textContent = ''; msg.classList.remove('error');
+      no.disabled = true;
+      var bar = FWMotion.progress(yes, o.busy);
+      o.send().then(function (res) { return bar.done(o.done).then(function () { o.after(res); }); }).catch(function (e) {
+        if (isAuthError(e)) { setToken(''); start(); return; }
+        no.disabled = false;
+        bar.fail();
+        if (grip) grip.again();
+        msg.textContent = niceError(e); msg.classList.add('error');
+        if (!document.activeElement || document.activeElement === document.body) yes.focus(); // it was off while saving
+      });
+    }
+    no.addEventListener('click', o.cancel);
+    if (o.careful) grip = FWMotion.hold(yes, { plain: o.plain, hint: msg, confirm: run });
+    else yes.addEventListener('click', run);
+    return { yes: yes, no: no };
   }
 
   var COLS = ['No.', 'Person', 'Now', 'Asks for', 'Requested', 'Status', 'Action'];
@@ -589,48 +662,38 @@
     return table;
   }
 
-  function loadLedger(region) {
-    region.textContent = '';
-    region.setAttribute('aria-busy', 'true');
-    var table = ledgerShell();
-    for (var i = 0; i < 3; i++) {
-      var tr = el('tr', { 'class': 'skeleton', 'aria-hidden': 'true' });
-      COLS.forEach(function (c) { var x = cell(c); x.v.appendChild(el('span')); x.v.style.width = '100%'; tr.appendChild(x.td); });
-      $('tbody', table).appendChild(tr);
-    }
-    var ld = loaderIn(region, 'Loading role requests', { scene: 'roles' });
-    region.appendChild(table);
-
+  function loadLedger(region, o) {
+    o = o || {};
+    var ld = listWait(region, ledgerShell, COLS, 'Loading role requests', 'roles', o);
     call('listApprovals', BOOT.status).then(function (res) {
       return ld.done().then(function () { return res; });
     }).then(function (res) {
-      region.setAttribute('aria-busy', 'false');
-      region.textContent = '';
-      if (!res.rows.length) {
-        var empty = BOOT.status === 'all'
-          ? emptyBox('inbox', 'No requests yet', 'Requests appear here when someone asks for the user or admin role.')
-          : emptyBox('check', 'Nothing is waiting', 'Every request has been decided. Past decisions are under All requests.');
-        if (BOOT.status !== 'all') empty.appendChild(el('a', { 'class': 'btn', href: url('approvals', { status: 'all' }) }, 'See all requests'));
-        region.appendChild(empty);
-        return;
-      }
-      var t = ledgerShell();
-      res.rows.forEach(function (r) { $('tbody', t).appendChild(ledgerRow(r, region)); });
-      region.appendChild(t);
-      var f = $('tr.focus', t);
-      if (f) f.scrollIntoView({ block: 'center' });
+      listReady(region);
+      FWMotion.redraw(region, function () { drawLedger(region, res, o.again); });
+      var f = $('tr.focus', region);
+      if (f && !o.again) f.scrollIntoView({ block: 'center' });
     }).catch(function (e) {
       ld.stop();
-      region.setAttribute('aria-busy', 'false');
+      listReady(region);
       if (isAuthError(e)) { setToken(''); start(); return; }
-      region.textContent = '';
-      var box = el('div', { 'class': 'notice error', role: 'alert' });
-      box.appendChild(el('p', {}, 'Could not load requests: ' + niceError(e)));
-      var retry = el('button', { type: 'button', 'class': 'btn' }, 'Try again');
-      retry.addEventListener('click', function () { loadLedger(region); });
-      var a = el('div', { 'class': 'actions' }); a.appendChild(retry); box.appendChild(a);
-      region.appendChild(box);
+      errorBox(region, 'requests', e, function () { loadLedger(region); });
     });
+  }
+  function drawLedger(region, res, focusAfter) {
+    region.textContent = '';
+    if (!res.rows.length) {
+      var empty = BOOT.status === 'all'
+        ? emptyBox('inbox', 'No requests yet', 'Requests appear here when someone asks for the user or admin role.')
+        : emptyBox('check', 'Nothing is waiting', 'Every request has been decided. Past decisions are under All requests.');
+      if (BOOT.status !== 'all') empty.appendChild(el('a', { 'class': 'btn', href: url('approvals', { status: 'all' }) }, 'See all requests'));
+      region.appendChild(empty);
+      if (focusAfter) { var l = $('a', empty); if (l) l.focus(); }
+      return;
+    }
+    var t = ledgerShell();
+    res.rows.forEach(function (r) { $('tbody', t).appendChild(ledgerRow(r, region)); });
+    region.appendChild(t);
+    if (focusAfter) { var nb = $('button.go', t) || $('.tabs a[aria-current]'); if (nb) nb.focus({ preventScroll: true }); }
   }
 
   function statusChip(status) {
@@ -647,6 +710,7 @@
 
   function ledgerRow(r, region) {
     var tr = el('tr', r.approvalId === BOOT.focusId ? { 'class': 'focus' } : {});
+    tr.setAttribute('data-row', 'r' + r.approvalId);
     var c;
     c = cell('No.', 'num'); c.v.textContent = '#' + r.approvalId; tr.appendChild(c.td);
     c = cell('Person'); c.v.appendChild(el('span', {}, r.name || '(no name)')); c.v.appendChild(el('span', { 'class': 'sub' }, r.email)); tr.appendChild(c.td);
@@ -685,26 +749,19 @@
       : 'Deny ' + (r.name || r.email) + '’s request for the ' + roleLabel(r.requestedRole).toLowerCase() + ' role?';
     var p = el('p', { id: 'q-' + r.approvalId }, q);
     box.appendChild(p);
-    var yes = el('button', { type: 'button', 'class': 'btn primary', 'aria-describedby': 'q-' + r.approvalId }, decision === 'APPROVE' ? 'Yes, approve' : 'Yes, deny');
-    var no = el('button', { type: 'button', 'class': 'btn', 'data-cancel': '' }, 'Cancel');
-    var msg = el('p', { 'class': 'help', role: 'status' });
-    box.appendChild(yes); box.appendChild(no); box.appendChild(msg);
-    cell.appendChild(box);
-    yes.focus();
-    no.addEventListener('click', function () { actionButtons(cell, r, region); var b = $('button', cell); if (b) b.focus(); });
-    yes.addEventListener('click', function () {
-      yes.disabled = true; no.disabled = true; yes.setAttribute('aria-busy', 'true'); yes.textContent = 'Saving…';
-      call('decide', r.approvalId, decision).then(function () {
+    confirmButtons(box, {
+      yes: decision === 'APPROVE' ? 'Yes, approve' : 'Yes, deny', ids: 'q-' + r.approvalId,
+      busy: decision === 'APPROVE' ? 'Approving…' : 'Denying…', done: decision === 'APPROVE' ? 'Approved' : 'Denied',
+      cancel: function () { actionButtons(cell, r, region); var b = $('button', cell); if (b) b.focus(); },
+      send: function () { return call('decide', r.approvalId, decision); },
+      after: function () {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
         toast('Request #' + r.approvalId + (decision === 'APPROVE' ? ' approved' : ' denied') + '. Saved and logged.');
-        loadLedger(region);
-      }).catch(function (e) {
-        if (isAuthError(e)) { setToken(''); start(); return; }
-        yes.disabled = false; no.disabled = false; yes.removeAttribute('aria-busy');
-        yes.textContent = decision === 'APPROVE' ? 'Yes, approve' : 'Yes, deny';
-        msg.textContent = niceError(e); msg.classList.add('error');
-      });
+        loadLedger(region, { again: true });
+      }
     });
+    cell.appendChild(box);
+    $('.btn.primary', box).focus();
   }
 
   // ---------- shared states ----------
@@ -978,7 +1035,7 @@
     } else shown.textContent = format(value);
     return p;
   }
-  function stillMotion() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  function stillMotion() { return FWMotion.still(); }
 
   // ---------- front page (D-072) ----------
   // Big numbered doors to the work, drawn by role: users see their work only;
@@ -1877,15 +1934,18 @@
     loadFund(body);
   }
 
-  function loadFund(region, after) {
+  // o.again: after a save the page stays, dimmed, until the fresh one is in (D-166); o.show: the part to bring into view and light up.
+  function loadFund(region, o) {
+    o = o || {};
     region.setAttribute('aria-busy', 'true');
-    region.textContent = '';
-    dropPreviews();
-    var ld = loaderIn(region, 'Opening request #' + BOOT.focusId, { scene: 'update' });
+    if (o.again) FWMotion.hush(region, true); else { region.textContent = ''; dropPreviews(); }
+    var ld = o.again ? { done: function () { return Promise.resolve(); }, stop: function () {} } : loaderIn(region, 'Opening request #' + BOOT.focusId, { scene: 'update' });
     call('fund', BOOT.focusId).then(function (f) {
       return ld.done().then(function () { return f; });
     }).then(function (f) {
-      region.setAttribute('aria-busy', 'false');
+      var at = window.scrollY;
+      if (o.again) dropPreviews();
+      listReady(region);
       region.textContent = '';
       $('#fund-title').textContent = 'Request #' + f.id;
       $('#fund-sub').textContent = f.project || 'Project not read yet';
@@ -1910,9 +1970,14 @@
       var parts = region.insertBefore(fundParts(f, region), region.firstChild.nextSibling); // under the facts
       var forms = shortForms(region);
       if (forms) region.insertBefore(forms, parts.nextSibling);
-      if (after) { try { after(f); } catch (ignore) { /* the page itself loaded fine */ } }
+      if (o.again) {
+        window.scrollTo({ top: at, behavior: 'instant' });
+        FWMotion.move(region, [{ opacity: 0.4 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' });
+        savedHere(o.show ? $(o.show, region) : null);
+      }
     }).catch(function (e) {
       ld.stop();
+      FWMotion.hush(region, false);
       if (isAuthError(e)) { setToken(''); start(); return; }
       if (/was not found|not a request number/.test(String(e && e.message))) {
         region.setAttribute('aria-busy', 'false');
@@ -1924,6 +1989,16 @@
       }
       errorBox(region, 'request #' + BOOT.focusId, e, function () { loadFund(region); });
     });
+  }
+
+  // Where a save landed: brought into view if it is off the screen, lit for a moment, and focused for the keyboard.
+  function savedHere(node) {
+    if (!node) return;
+    var part = node.closest('li, section') || node, r = part.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight - 90) part.scrollIntoView({ block: 'center' });
+    FWMotion.glow(node.closest('.fund-card') || part);
+    var head = node.matches('section') ? $('h2, h3', node) : node;
+    if (head) { head.setAttribute('tabindex', '-1'); head.classList.add('saved-head'); head.focus({ preventScroll: true }); }
   }
 
   // D-118: FOR EVALUATION (RETURNED) = sent back to the evaluator, to be evaluated again (by name, D-074;
@@ -2094,14 +2169,15 @@
         flag(input, bad);
         if (bad) { input.focus(); return; }
       }
-      send.disabled = true; cancel.disabled = true; send.setAttribute('aria-busy', 'true'); send.textContent = 'Sending…';
-      call('askChange', { fundId: f.id, field: sel.value, value: sel.value === 'request_total' ? v.replace(/[,\s]/g, '') : v, reason: reason.value }).then(function (r) {
+      cancel.disabled = true;
+      var bar = FWMotion.progress(send, 'Sending…');
+      call('askChange', { fundId: f.id, field: sel.value, value: sel.value === 'request_total' ? v.replace(/[,\s]/g, '') : v, reason: reason.value }).then(function (r) { return bar.done('Sent').then(function () { return r; }); }).then(function (r) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); // the Approvals count changed
         toast('Change #' + r.changeId + ' sent for approval. An admin or the owner decides it; the request stays as it is until then.');
-        loadFund(region, function () { var h = $('#changes'); if (h) h.scrollIntoView({ block: 'center' }); });
+        loadFund(region, { again: true, show: '#changes' });
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
-        send.disabled = false; cancel.disabled = false; send.removeAttribute('aria-busy'); send.textContent = 'Send for approval';
+        cancel.disabled = false; bar.fail();
         msg.textContent = sentence(err); msg.classList.add('error');
         msg.setAttribute('tabindex', '-1'); msg.focus();
       });
@@ -2252,7 +2328,7 @@
       var readLabel = newer ? 'Read the newer file with AI' : byHand ? 'Read the file with AI' : 'Read the file again with AI';
       var read = el('button', { type: 'button', 'class': newer || byHand ? 'btn primary' : 'btn' }, readLabel);
       read.addEventListener('click', function () {
-        read.disabled = true; read.setAttribute('aria-busy', 'true'); read.textContent = 'Reading…';
+        var bar = FWMotion.progress(read, 'Reading…');
         msg.classList.remove('error');
         msg.textContent = 'The AI is reading ' + readingWhat(f) + '. This can take up to a minute. You can switch to another tab meanwhile: this tab\'s title shows \u2713 Done when it is ready.';
         call('readProgram', { fundId: f.id, documentId: file.id }).then(function (p) {
@@ -2260,7 +2336,7 @@
           open(allotmentEditor(f, region, p, sec, again));
         }).catch(function (e) {
           if (isAuthError(e)) { setToken(''); start(); return; }
-          read.disabled = false; read.removeAttribute('aria-busy'); read.textContent = readLabel;
+          bar.fail();
           msg.textContent = niceError(e); msg.classList.add('error');
           msg.setAttribute('tabindex', '-1'); msg.focus();
         });
@@ -2332,15 +2408,15 @@
         input.focus(); return;
       }
       if (v === (f.saa || '')) { msg.textContent = 'Nothing changed. That number is already saved.'; msg.classList.add('error'); input.focus(); return; }
-      btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'Saving…';
-      call('saveSaa', { fundId: f.id, saaCtrlNumber: v }).then(function (r) {
+      var bar = FWMotion.progress(btn, 'Saving…');
+      call('saveSaa', { fundId: f.id, saaCtrlNumber: v }).then(function (r) { return bar.done(r.pending ? 'Sent' : 'Saved').then(function () { return r; }); }).then(function (r) {
         store(sessionStorage, LIST_KEY, null);
         if (r.pending) { store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); } // the Approvals count changed
         toast(r.pending ? 'Sent for approval as change request #' + r.changeId + '. An admin approves or denies it.' : 'SAA control number saved: ' + r.saaCtrlNumber + '.');
-        loadFund(region);
+        loadFund(region, { again: true, show: '#saa-title' });
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
-        btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = BTN;
+        bar.fail();
         msg.textContent = niceError(err); msg.classList.add('error');
         msg.setAttribute('tabindex', '-1'); msg.focus();
       });
@@ -2403,25 +2479,9 @@
   function forgetSent(picked, err) {
     if (picked && /attach (it|the file) again/i.test(String((err && err.message) || err))) picked._fwSent = null;
   }
-  function percent(share) { return Math.min(99, Math.round(share * 100)) + '%'; }
   // D-136: the status is recorded on its own. The evaluated program of work is uploaded on its checklist item.
   // D-143 to D-146: only the moves the status path allows are offered; a USER's change waits for an admin;
-  // an admin confirms (closing moves after a 3-second wait); remarks go with every change.
-  var CLOSE_WAIT_S = 3;
-  function countdownButton(btn, label) {
-    // The button stays off for a few seconds, so a closing move is never one hurried click.
-    var left = CLOSE_WAIT_S;
-    btn.disabled = true; btn.setAttribute('aria-disabled', 'true');
-    btn.textContent = label + ' (' + left + ')';
-    var timer = setInterval(function () {
-      left--;
-      if (!btn.isConnected) { clearInterval(timer); return; }
-      if (left > 0) { btn.textContent = label + ' (' + left + ')'; return; }
-      clearInterval(timer);
-      btn.disabled = false; btn.removeAttribute('aria-disabled'); btn.textContent = label;
-    }, 1000);
-    return function () { clearInterval(timer); };
-  }
+  // an admin confirms (a closing move is held, D-163); remarks go with every change.
   // D-147: after a status change the person who uploaded the request is emailed; say so, or say to tell them by hand.
   function overNote(res) { return res && res.over ? ' The fund source is now ' + peso(res.over) + ' over its total allotment.' : ''; }
   function uploaderNote(res) {
@@ -2528,7 +2588,7 @@
     var BTN = direct ? 'Save status' : 'Send for approval';
     var btn = el('button', { type: 'submit', 'class': 'btn primary' }, BTN);
     acts.appendChild(btn); form.appendChild(acts);
-    var confirmBox = null, stopCount = null;
+    var confirmBox = null;
 
     function mark(input, text) {
       var help = $('#' + input.id + '-h', form);
@@ -2539,20 +2599,14 @@
     }
     var helpText = {};
     [src, st].forEach(function (i) { helpText[i.id] = $('#' + i.id + '-h', form).textContent; });
-    function closeConfirm() { if (stopCount) stopCount(); stopCount = null; if (confirmBox) confirmBox.remove(); confirmBox = null; btn.hidden = false; }
-    function send(rule) {
-      btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = direct ? 'Saving…' : 'Sending…';
-      call('evaluate', { fundId: f.id, fundSource: rule && src.value ? Number(src.value) : null, fundStatus: Number(st.value), remarks: rm.value.trim(), file: null }).then(function (res) {
-        store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
-        toast(res && res.pending ? 'Sent for approval as change request #' + res.changeId + '. An admin approves or denies it.' : 'Status saved and logged.' + overNote(res) + uploaderNote(res));
-        loadFund(region);
-      }).catch(function (err) {
-        if (isAuthError(err)) { setToken(''); start(); return; }
-        closeConfirm();
-        btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = BTN;
-        msg.textContent = niceError(err); msg.classList.add('error');
-        msg.setAttribute('tabindex', '-1'); msg.focus();
-      });
+    function closeConfirm() { if (confirmBox) confirmBox.remove(); confirmBox = null; btn.hidden = false; }
+    function save(rule) {
+      return call('evaluate', { fundId: f.id, fundSource: rule && src.value ? Number(src.value) : null, fundStatus: Number(st.value), remarks: rm.value.trim(), file: null });
+    }
+    function saved(res) {
+      store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
+      toast(res && res.pending ? 'Sent for approval as change request #' + res.changeId + '. An admin approves or denies it.' : 'Status saved and logged.' + overNote(res) + uploaderNote(res));
+      loadFund(region, { again: true, show: '#evaluation' });
     }
     form.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -2567,8 +2621,17 @@
         (over() && !rm.value.trim() && mark(rm, 'Write the remarks: ' + OVER_HELP.replace(/^Required: /, '')));
       if (bad) { bad.focus(); return; }
       if (gaps().length) { gapBox.setAttribute('tabindex', '-1'); gapBox.focus(); return; }
-      if (!direct) { send(rule); return; }
-      // An admin or the owner confirms; a closing move waits 3 seconds before Confirm works.
+      if (!direct) { // a user's change goes to an admin
+        var bar = FWMotion.progress(btn, 'Sending…');
+        save(rule).then(function (res) { return bar.done('Sent').then(function () { saved(res); }); }).catch(function (err) {
+          if (isAuthError(err)) { setToken(''); start(); return; }
+          bar.fail();
+          msg.textContent = niceError(err); msg.classList.add('error');
+          msg.setAttribute('tabindex', '-1'); msg.focus();
+        });
+        return;
+      }
+      // An admin or the owner confirms; a closing move is held until the button fills (D-163).
       var closing = c.kind === 'close';
       confirmBox = el('div', { 'class': 'confirm', role: 'group', 'aria-labelledby': 'e-confirm-q' });
       confirmBox.appendChild(el('p', { id: 'e-confirm-q' }, 'Change request #' + f.id + ' from ' + f.status + ' to ' + c.name + '?'));
@@ -2579,19 +2642,15 @@
       }
       var past = over();
       if (past) confirmBox.appendChild(el('p', { 'class': 'help warn-text', id: 'e-confirm-w' }, overText()));
-      var yes = el('button', { type: 'button', 'class': 'btn primary', 'aria-describedby': 'e-confirm-q' + (closing || past ? ' e-confirm-w' : '') }, 'Confirm');
-      var no = el('button', { type: 'button', 'class': 'btn' }, 'Cancel');
-      var wait = el('p', { 'class': 'help', 'aria-live': 'polite' }, closing ? 'The Confirm button turns on after ' + CLOSE_WAIT_S + ' seconds.' : '');
-      confirmBox.appendChild(yes); confirmBox.appendChild(no); confirmBox.appendChild(wait);
+      var pair = confirmButtons(confirmBox, {
+        yes: closing ? 'Hold to close the request' : 'Confirm', careful: closing, plain: 'Yes, close the request',
+        ids: 'e-confirm-q' + (closing || past ? ' e-confirm-w' : ''), busy: 'Saving…', done: 'Saved',
+        cancel: function () { closeConfirm(); btn.focus(); },
+        send: function () { return save(rule); }, after: saved
+      });
       acts.appendChild(confirmBox);
       btn.hidden = true;
-      if (closing) {
-        stopCount = countdownButton(yes, 'Confirm');
-        setTimeout(function () { if (wait.isConnected) wait.textContent = 'You can confirm now.'; }, CLOSE_WAIT_S * 1000);
-      }
-      no.focus();
-      no.addEventListener('click', function () { closeConfirm(); btn.focus(); });
-      yes.addEventListener('click', function () { if (yes.disabled) return; yes.disabled = true; no.disabled = true; send(rule); });
+      pair.no.focus();
     });
     sec.appendChild(form);
     return sec;
@@ -3071,7 +3130,7 @@
     if (f.aiReady && file) {
       var read = el('button', { type: 'button', 'class': 'btn primary' }, 'Read with AI');
       read.addEventListener('click', function () {
-        read.disabled = true; read.setAttribute('aria-busy', 'true'); read.textContent = 'Reading…';
+        var bar = FWMotion.progress(read, 'Reading…');
         msg.classList.remove('error');
         msg.textContent = 'The AI is reading ' + readingWhat(f) + '. This can take up to a minute. You can switch to another tab meanwhile: this tab\'s title shows \u2713 Done when it is ready.';
         call('readProgram', { fundId: f.id, documentId: file.id }).then(function (p) {
@@ -3080,7 +3139,7 @@
           showEditor(ed);
         }).catch(function (e) {
           if (isAuthError(e)) { setToken(''); start(); return; }
-          read.disabled = false; read.removeAttribute('aria-busy'); read.textContent = 'Read with AI';
+          bar.fail();
           msg.textContent = niceError(e); msg.classList.add('error');
           msg.setAttribute('tabindex', '-1'); msg.focus();
         });
@@ -3466,7 +3525,7 @@
     lineLists.forEach(function (g) { g.lines.forEach(function (l) { addLine(l, g.el); }); });
     add.addEventListener('click', function () { var r = addLine(null, lineLists[lineLists.length - 1].el); refresh(); $('select', r).focus(); });
     cancel.addEventListener('click', function () {
-      if (p.pending) { loadFund(region); return; } // nothing was saved: the page goes back as it was
+      if (p.pending) { loadFund(region, { again: true, show: '#allotment' }); return; } // nothing was saved: the page goes back as it was
       var start = back ? back() : allotmentStart(f, region, sec);
       sec.replaceChild(start, wrap);
       var first = $('button', start); if (first) first.focus();
@@ -3507,30 +3566,29 @@
         anyway = true; save.textContent = 'Save anyway';
         return;
       }
-      save.disabled = true; save.setAttribute('aria-busy', 'true'); save.textContent = 'Saving…';
+      var bar = FWMotion.progress(save, p.pending && !p.saved ? 'Uploading…' : 'Saving…');
       // D-141: a picked file is saved first (it ticks its checklist item), then the details that point at it.
-      var fileFirst = p.pending && !p.saved ? p.pending.save().then(function (r) {
+      var fileFirst = p.pending && !p.saved ? p.pending.save(function (share) { bar.share(share, 'Uploading'); }).then(function (r) {
         p.saved = r; p.documentId = r.documentId;
         if (r.documentId) keepFew(LOCAL_FILES, r.documentId, p.pending.picked); // D-126: shown later without fetching it back
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
       }) : Promise.resolve();
       fileFirst.then(function () {
+        bar.wait('Saving…');
         return call('saveAllotment', { fundId: f.id, documentId: p.documentId, details: p.fromAi ? p.details || [] : undefined, tables: p.fromAi ? p.tables || [] : undefined,
           fromAi: !!p.fromAi, lines: lines, update: !!p.update, baseline: f.allotStamp || '', operation: readOp() || undefined });
-      }).then(function (r) {
+      }).then(function (r) { return bar.done('Saved').then(function () { return r; }); }).then(function (r) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, LIST_KEY, null);
         var bench = r.benchmarks === 'added' ? ' Dredging benchmarks saved.' : r.benchmarks === 'changed' ? ' Dredging benchmarks updated.' : '';
         toast((p.saved ? 'Saved as ' + p.saved.file + '. ' : '') + (r.update ? 'Allotment updated: ' + r.changed + ' changed, ' + r.added + ' new, ' + r.removed + ' set INACTIVE. Every change is in the history.'
           : 'Allotment saved: ' + r.lines + ' work ' + (r.lines === 1 ? 'item' : 'items') + '.') + bench);
-        loadFund(region);
+        loadFund(region, { again: true, show: '#allotment' });
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
-        save.disabled = false; save.removeAttribute('aria-busy');
+        bar.fail(p.pending && p.saved ? 'Save the details' : saveWord);
         if (p.pending && p.saved) {
-          save.textContent = 'Save the details';
           msg.textContent = 'The file is saved as ' + p.saved.file + ', but the details are not: ' + niceError(err) + ' Press Save the details again.';
         } else {
-          save.textContent = saveWord;
           if (p.pending) forgetSent(p.pending.picked, err);
           msg.textContent = niceError(err);
         }
@@ -3619,7 +3677,7 @@
             return call('checklistUpload', { fundId: f.id, elementId: c.elementId, row: c.row, file: sent });
           }, function (r, picked) {
             toast('Saved as ' + r.file + '. ' + c.item + ' is ACCOMPLISHED.');
-            loadFund(region, function () { var h = $('#ck-' + c.elementId); if (h) h.scrollIntoView({ block: 'center' }); });
+            loadFund(region, { again: true, show: '#ck-' + c.elementId });
           })
         }));
       });
@@ -3652,7 +3710,7 @@
               return call('optionalUpload', { fundId: f.id, optionalId: d.id, file: sent });
             }, function (r) {
               toast('Saved as ' + r.file + '.');
-              loadFund(region, function () { var h = $('#od-' + d.id); if (h) h.scrollIntoView({ block: 'center' }); });
+              loadFund(region, { again: true, show: '#od-' + d.id });
             }) : null }));
         });
         go.appendChild(uo);
@@ -3742,18 +3800,19 @@
         (!picked.size && flag(file, 'This file is empty.'));
       if (bad) { bad.focus(); return; }
       var what = isNew() ? { newName: typedName() } : { optionalId: Number(pick.value) };
-      btn.disabled = true; cancel.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'Uploading…';
-      sendFile(picked, kind, function (share) { btn.textContent = 'Uploading ' + percent(share) + '…'; }).then(function (sent) {
-        btn.textContent = 'Saving…';
+      cancel.disabled = true;
+      var bar = FWMotion.progress(btn, 'Uploading…');
+      sendFile(picked, kind, function (share) { bar.share(share, 'Uploading'); }).then(function (sent) {
+        if (sent.uploadId) bar.wait('Saving…'); // a small file travels inside the save itself
         what.fundId = f.id; what.file = sent;
         return call('optionalUpload', what);
-      }).then(function (r) {
+      }).then(function (r) { return bar.done('Uploaded').then(function () { return r; }); }).then(function (r) {
         toast('Saved as ' + r.file + '.' + (r.added ? ' ' + r.name + ' is now in the list of document names.' : ''));
-        loadFund(region, function () { var h = $('#od-' + r.optionalId); if (h) h.scrollIntoView({ block: 'center' }); });
+        loadFund(region, { again: true, show: '#od-' + r.optionalId });
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
         forgetSent(picked, err);
-        btn.disabled = false; cancel.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = 'Upload document';
+        cancel.disabled = false; bar.fail();
         msg.textContent = niceError(err); msg.classList.add('error');
         msg.setAttribute('tabindex', '-1'); msg.focus();
       });
@@ -3794,15 +3853,18 @@
       var bad = !UPLOAD_TYPES[kind] ? 'Attach a PDF, PNG or JPG file.' : picked.size > UPLOAD_MAX ? UPLOAD_TOO_BIG : !picked.size ? 'This file is empty.' : '';
       msg.classList.toggle('error', !!bad);
       if (bad) { msg.textContent = bad; input.value = ''; return; }
-      input.disabled = true; pick.classList.add('is-busy'); word.textContent = 'Uploading…';
-      msg.textContent = 'Uploading ' + picked.name + '…';
-      sendFile(picked, kind, function (share) { msg.textContent = 'Uploading ' + picked.name + ', ' + percent(share) + '…'; }).then(save).then(function (r) {
+      var bar = FWMotion.progress(pick, 'Uploading…');
+      msg.textContent = picked.name;
+      sendFile(picked, kind, function (share) { bar.share(share, 'Uploading'); }).then(function (sent) {
+        if (sent.uploadId) bar.wait('Saving…');
+        return save(sent);
+      }).then(function (r) { return bar.done('Uploaded').then(function () { return r; }); }).then(function (r) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
         done(r, picked);
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
         forgetSent(picked, err);
-        input.disabled = false; input.value = ''; pick.classList.remove('is-busy'); word.textContent = idle;
+        input.value = ''; bar.fail();
         msg.textContent = niceError(err); msg.classList.add('error');
       });
     });
@@ -3814,7 +3876,7 @@
   // are saved together when the person presses Save. Nothing is saved before that.
   function programAct(f, region, key, hasFiles, saveFile) {
     // No work items to check against (ITEM_CATALOG empty): the file is simply uploaded, as any other item.
-    if (!f.workItems || !f.workItems.length) return uploadAct(key, hasFiles, saveFile, function (r) { toast('Saved as ' + r.file + '.'); loadFund(region); });
+    if (!f.workItems || !f.workItems.length) return uploadAct(key, hasFiles, saveFile, function (r) { toast('Saved as ' + r.file + '.'); loadFund(region, { again: true, show: '#' + key }); });
     var row = el('div', { 'class': 'check-act' });
     var pick = el('label', { 'class': 'btn upl' });
     var input = el('input', { type: 'file', 'class': 'visually-hidden', accept: '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg',
@@ -3825,9 +3887,10 @@
     row.appendChild(pick);
     var msg = el('span', { 'class': 'help', id: key + '-m', role: 'status' });
     row.appendChild(msg);
-    function reset() { input.disabled = false; input.value = ''; pick.classList.remove('is-busy'); word.textContent = idle; }
+    var bar = null;
+    function reset(failed) { input.value = ''; if (bar) { if (failed) bar.fail(); else bar.reset(); } bar = null; }
     function open(p, picked, kind) {
-      p.pending = { picked: picked, save: function () { return sendFile(picked, kind).then(saveFile); } };
+      p.pending = { picked: picked, save: function (onShare) { return sendFile(picked, kind, onShare).then(saveFile); } };
       p.update = !!((f.allotment && f.allotment.rows.length) || f.details);
       var sec = $('#allotment', region);
       if (!sec) return;
@@ -3845,15 +3908,16 @@
       msg.classList.toggle('error', !!bad);
       if (bad) { msg.textContent = bad; input.value = ''; return; }
       if (!f.aiReady) { open({ fromAi: false, lines: [] }, picked, kind); return; }
-      input.disabled = true; pick.classList.add('is-busy'); word.textContent = 'Reading…';
-      msg.textContent = 'Sending ' + picked.name + ' to the AI…';
-      sendFile(picked, kind, function (share) { msg.textContent = 'Sending ' + picked.name + ', ' + percent(share) + '…'; }).then(function (sent) {
+      bar = FWMotion.progress(pick, 'Sending…');
+      msg.textContent = 'Sending ' + picked.name + ' to the AI.';
+      sendFile(picked, kind, function (share) { if (bar) bar.share(share, 'Sending'); }).then(function (sent) {
+        bar.wait('Reading…');
         msg.textContent = 'The AI is reading ' + picked.name + '. This can take up to a minute; nothing is saved yet. You can switch tabs meanwhile: this tab\'s title shows \u2713 Done when it is ready.';
         return call('readProgram', { fundId: f.id, file: sent });
       }).then(function (p) { open(p, picked, kind); }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
         forgetSent(picked, err);
-        reset();
+        reset(true);
         msg.textContent = niceError(err) + ' '; msg.classList.add('error');
         var hand = el('button', { type: 'button', 'class': 'linkish' }, 'Type the work items instead');
         hand.addEventListener('click', function () { msg.textContent = ''; msg.classList.remove('error'); open({ fromAi: false, lines: [] }, picked, kind); });
@@ -4022,8 +4086,9 @@
     cancel.addEventListener('click', function () { holder.textContent = ''; keep.forEach(function (n) { holder.appendChild(n); }); editBtn.focus(); });
     form.addEventListener('submit', function (e) {
       e.preventDefault();
-      save.disabled = true; cancel.disabled = true; save.setAttribute('aria-busy', 'true'); save.textContent = 'Saving…';
-      call('editRemarks', { historyId: r.id, remarks: ta.value }).then(function () {
+      cancel.disabled = true;
+      var bar = FWMotion.progress(save, 'Saving…');
+      call('editRemarks', { historyId: r.id, remarks: ta.value }).then(function () { return bar.done('Saved'); }).then(function () {
         toast('Remarks of status update #' + r.id + ' saved and logged.');
         var sec = holder.closest('section');
         var again = historyLater(f);
@@ -4031,7 +4096,7 @@
         var h2 = $('#hist-title', again); if (h2) h2.focus();
       }).catch(function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
-        save.disabled = false; cancel.disabled = false; save.removeAttribute('aria-busy'); save.textContent = 'Save remarks';
+        cancel.disabled = false; bar.fail();
         msg.textContent = niceError(err); msg.classList.add('error');
       });
     });
@@ -4072,10 +4137,10 @@
 
   // ---------- people (admins and the owner) ----------
   var ACTION_TEXT = {
-    DEACTIVATE: { button: 'Remove', yes: 'Yes, remove', ask: function (u) { return 'Remove ' + who(u) + '? They lose access; their records stay.'; } },
+    DEACTIVATE: { button: 'Remove', yes: 'Yes, remove', hold: 'Hold to remove', ask: function (u) { return 'Remove ' + who(u) + '? They lose access; their records stay.'; } },
     REACTIVATE: { button: 'Restore', yes: 'Yes, restore', ask: function (u) { return 'Restore ' + who(u) + ' as ' + roleLabel(u.role).toLowerCase() + '?'; } },
     MAKE_USER: { button: 'Make user', yes: 'Yes, make user', ask: function (u) { return 'Change ' + who(u) + ' from admin to user?'; } },
-    TRANSFER_OWNER: { button: 'Make owner', yes: 'Yes, hand over', ask: function (u) { return 'Hand the owner role to ' + who(u) + '? You become an admin, and only the new owner can undo this.'; } }
+    TRANSFER_OWNER: { button: 'Make owner', yes: 'Yes, hand over', hold: 'Hold to hand over', ask: function (u) { return 'Hand the owner role to ' + who(u) + '? You become an admin, and only the new owner can undo this.'; } }
   };
   function who(u) { return u.name || u.email; }
   var UCOLS = ['No.', 'Person', 'Role', 'Access', 'Action'];
@@ -4136,7 +4201,7 @@
     if (r) r.value = BOOT.people.role;
     if (a) a.value = BOOT.people.access;
     try { history.replaceState(null, '', peopleUrl()); } catch (e) {}
-    if (peopleRes) drawPeople(region);
+    if (peopleRes) FWMotion.redraw(region, function () { drawPeople(region); }); // D-166: rows that stay glide to their new place
   }
   function peopleUrl() {
     var x = {};
@@ -4207,33 +4272,27 @@
     return table;
   }
 
-  function loadUsers(region, focusUserId) {
+  function loadUsers(region, focusUserId, o) {
     peopleRes = null; // a filter change while this loads must not redraw the list from before
     var said = $('#users-said'); if (said) said.textContent = '';
-    region.textContent = '';
-    region.setAttribute('aria-busy', 'true');
-    var table = usersShell();
-    for (var i = 0; i < 3; i++) {
-      var tr = el('tr', { 'class': 'skeleton', 'aria-hidden': 'true' });
-      UCOLS.forEach(function (c) { var x = cell(c); x.v.appendChild(el('span')); tr.appendChild(x.td); });
-      $('tbody', table).appendChild(tr);
-    }
-    var ld = loaderIn(region, 'Loading people', { scene: 'people' });
-    region.appendChild(table);
+    var ld = listWait(region, usersShell, UCOLS, 'Loading people', 'people', o || {});
     call('listUsers').then(function (res) {
       return ld.done().then(function () { return res; });
     }).then(function (res) {
       peopleRes = res;
-      drawPeople(region, focusUserId);
+      listReady(region);
+      FWMotion.redraw(region, function () { drawPeople(region, focusUserId); });
+      if (focusUserId) FWMotion.glow($('tr[data-user="' + focusUserId + '"]', region));
     }).catch(function (e) {
       ld.stop();
+      listReady(region);
       if (isAuthError(e)) { setToken(''); start(); return; }
       errorBox(region, 'people', e, function () { loadUsers(region); });
     });
   }
 
   function userRow(u, region) {
-    var tr = el('tr', { 'data-user': String(u.userId) });
+    var tr = el('tr', { 'data-user': String(u.userId), 'data-row': 'u' + u.userId });
     var c;
     c = cell('No.', 'num'); c.v.textContent = '#' + u.userId; tr.appendChild(c.td);
     c = cell('Person'); c.v.appendChild(el('span', {}, (u.name || '(no name)') + (u.isMe ? ' (you)' : ''))); c.v.appendChild(el('span', { 'class': 'sub' }, u.email)); tr.appendChild(c.td);
@@ -4265,26 +4324,20 @@
     cellV.textContent = '';
     var box = el('div', { 'class': 'confirm' });
     box.appendChild(el('p', { id: 'u-' + u.userId }, t.ask(u)));
-    var yes = el('button', { type: 'button', 'class': 'btn primary', 'aria-describedby': 'u-' + u.userId }, t.yes);
-    var no = el('button', { type: 'button', 'class': 'btn', 'data-cancel': '' }, 'Cancel');
-    var msg = el('p', { 'class': 'help', role: 'status' });
-    box.appendChild(yes); box.appendChild(no); box.appendChild(msg);
-    cellV.appendChild(box);
-    yes.focus();
-    no.addEventListener('click', function () { userButtons(cellV, u, region); var b = $('button', cellV); if (b) b.focus(); });
-    yes.addEventListener('click', function () {
-      yes.disabled = true; no.disabled = true; yes.setAttribute('aria-busy', 'true'); yes.textContent = 'Saving…';
-      call('updateUser', u.userId, act).then(function () {
+    var careful = act === 'DEACTIVATE' || act === 'TRANSFER_OWNER'; // D-163: taking access away or handing the site over is held
+    confirmButtons(box, {
+      yes: careful ? t.hold : t.yes, careful: careful, plain: t.yes, ids: 'u-' + u.userId, busy: 'Saving…', done: 'Saved',
+      cancel: function () { userButtons(cellV, u, region); var b = $('button', cellV); if (b) b.focus(); },
+      send: function () { return call('updateUser', u.userId, act); },
+      after: function () {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
         toast({ DEACTIVATE: 'Removed ', REACTIVATE: 'Restored ', MAKE_USER: 'Changed to user: ', TRANSFER_OWNER: 'Owner role handed to ' }[act] + who(u) + '. Saved and logged.');
         if (act === 'TRANSFER_OWNER') { store(sessionStorage, SESSION_KEY, null); start(); return; }
-        loadUsers(region, u.userId);
-      }).catch(function (e) {
-        if (isAuthError(e)) { setToken(''); start(); return; }
-        yes.disabled = false; no.disabled = false; yes.removeAttribute('aria-busy'); yes.textContent = t.yes;
-        msg.textContent = niceError(e); msg.classList.add('error');
-      });
+        loadUsers(region, u.userId, { again: true });
+      }
     });
+    cellV.appendChild(box);
+    $(careful ? '[data-cancel]' : '.btn.primary', box).focus();
   }
 
   // ---------- choices (Chaste, 2026-12-13, D-095) ----------
@@ -4333,15 +4386,17 @@
     sec.appendChild(msg);
     btn.addEventListener('click', function () {
       msg.textContent = ''; msg.classList.remove('error');
-      btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'Refreshing…';
-      call('refreshAnswers').then(function () {
+      var bar = FWMotion.progress(btn, 'Refreshing…');
+      call('refreshAnswers').then(function () { return bar.done('Refreshed'); }).then(function () {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
         msg.textContent = 'Refreshed. Every page now reads the sheet afresh; the first visit to each page takes a little longer.';
         loadChoices(region, { again: true });
+        bar.reset();
       }).catch(function (e) {
         if (isAuthError(e)) { setToken(''); start(); return; }
+        bar.fail();
         msg.textContent = niceError(e); msg.classList.add('error');
-      }).then(function () { btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = 'Refresh the site'; });
+      });
     });
     return sec;
   }
@@ -4351,22 +4406,24 @@
     keep = keep || {};
     region.setAttribute('aria-busy', 'true');
     if (!keep.again) region.classList.remove('choice-grid'); // the first loader and an error box use the full width
-    var ld = loaderIn(region, keep.again ? 'Refreshing the choices' : 'Loading the choices', keep.again ? { compact: true, delay: 250 } : { scene: 'choices' });
+    if (keep.again) FWMotion.hush(region, true); // D-166: the lists stay where they are until the fresh ones are in
+    var ld = keep.again ? { done: function () { return Promise.resolve(); }, stop: function () {} } : loaderIn(region, 'Loading the choices', { scene: 'choices' });
     call('listChoices').then(function (res) {
       return ld.done().then(function () { return res; });
     }).then(function (res) {
-      region.setAttribute('aria-busy', 'false');
+      listReady(region);
       region.textContent = '';
       region.classList.add('choice-grid'); // two lists side by side on wide screens (D-077: use the whole window)
-      var calm = stillMotion();
+      var calm = stillMotion() || keep.again;
       res.lists.forEach(function (list, i) {
         var sec = choicePanel(list, res.purposes, region, keep);
         if (!calm) sec.style.setProperty('--n', String(i));
         region.appendChild(sec);
       });
-      if (keep.focus) { var f = $(keep.focus, region); if (f) f.focus(); }
+      if (keep.focus) { var f = $(keep.focus, region); if (f) { f.focus({ preventScroll: true }); FWMotion.glow(f.closest('tr')); } }
     }).catch(function (e) {
       ld.stop();
+      listReady(region);
       if (isAuthError(e)) { setToken(''); start(); return; }
       region.classList.remove('choice-grid');
       errorBox(region, 'the choices', e, function () { loadChoices(region); });
@@ -4374,7 +4431,7 @@
   }
 
   function choicePanel(list, purposes, region, keep) {
-    var sec = el('section', { 'class': 'panel choice-panel' + (stillMotion() ? '' : ' rise-in'), 'aria-labelledby': 'ch-' + list.key });
+    var sec = el('section', { 'class': 'panel choice-panel' + (stillMotion() || keep.again ? '' : ' rise-in'), 'aria-labelledby': 'ch-' + list.key });
     var head = el('div', { 'class': 'choice-head' });
     head.appendChild(el('h2', { id: 'ch-' + list.key }, list.title));
     var on = list.rows.filter(function (r) { return r.active; }).length;
@@ -4448,40 +4505,38 @@
     sw.appendChild(el('span', { 'class': 'switch-text', 'aria-hidden': 'true' }, r.active ? 'On' : 'Off'));
     cellV.appendChild(sw);
     sw.addEventListener('click', function () {
-      if (!r.active) { saveSwitch(cellV, sw, null, list, r, true, region, pick); return; }
+      if (!r.active) { switchOn(cellV, sw, list, r, region, pick); return; }
       $all('.choice-table .confirm [data-cancel]').forEach(function (b) { b.click(); });
       cellV.textContent = '';
       var box = el('div', { 'class': 'confirm' });
       var qid = 'cq-' + list.key + '-' + r.id;
       box.appendChild(el('p', { id: qid }, 'Switch off ' + r.name + '? New forms stop offering it. Requests that already use it keep it.'));
-      var yes = el('button', { type: 'button', 'class': 'btn primary', 'aria-describedby': qid }, 'Yes, switch off');
-      var no = el('button', { type: 'button', 'class': 'btn', 'data-cancel': '' }, 'Cancel');
-      var msg = el('p', { 'class': 'help', role: 'status' });
-      box.appendChild(yes); box.appendChild(no); box.appendChild(msg);
+      // One press is enough here: a choice can be switched back on at any time (D-163).
+      confirmButtons(box, {
+        yes: 'Yes, switch off', ids: qid, busy: 'Saving…', done: 'Switched off',
+        cancel: function () { choiceSwitch(cellV, list, r, region, pick); $('button', cellV).focus(); },
+        send: function () { return call('setChoiceStatus', list.key, r.id, false); },
+        after: function () { switched(list, r, false, region, pick); }
+      });
       cellV.appendChild(box);
-      yes.focus();
-      no.addEventListener('click', function () { choiceSwitch(cellV, list, r, region, pick); $('button', cellV).focus(); });
-      yes.addEventListener('click', function () { saveSwitch(cellV, yes, no, list, r, false, region, pick, msg); });
+      $('.btn.primary', box).focus();
     });
   }
 
-  function saveSwitch(cellV, btn, other, list, r, active, region, pick, msg) {
-    var label = btn.textContent;
-    btn.disabled = true; if (other) other.disabled = true; btn.setAttribute('aria-busy', 'true');
-    if (btn.classList.contains('switch')) { btn.setAttribute('aria-checked', active ? 'true' : 'false'); $('.switch-text', btn).textContent = active ? 'On' : 'Off'; } // the knob moves at once
-    else btn.textContent = 'Saving…';
-    call('setChoiceStatus', list.key, r.id, active).then(function () {
-      choicesChanged();
-      toast((active ? 'Switched on: ' : 'Switched off: ') + r.name + '. Saved and logged.');
-      loadChoices(region, { again: true, purpose: pick ? Number(pick.value) : null, focus: '[data-choice="' + list.key + '-' + r.id + '"] .switch' });
-    }).catch(function (e) {
+  function switched(list, r, active, region, pick) {
+    choicesChanged();
+    toast((active ? 'Switched on: ' : 'Switched off: ') + r.name + '. Saved and logged.');
+    loadChoices(region, { again: true, purpose: pick ? Number(pick.value) : null, focus: '[data-choice="' + list.key + '-' + r.id + '"] .switch' });
+  }
+  function switchOn(cellV, sw, list, r, region, pick) {
+    var show = function (on) { sw.setAttribute('aria-checked', on ? 'true' : 'false'); $('.switch-text', sw).textContent = on ? 'On' : 'Off'; };
+    sw.disabled = true; sw.setAttribute('aria-busy', 'true');
+    show(true); // the knob moves at once
+    call('setChoiceStatus', list.key, r.id, true).then(function () { switched(list, r, true, region, pick); }).catch(function (e) {
       if (isAuthError(e)) { setToken(''); start(); return; }
-      btn.disabled = false; if (other) other.disabled = false; btn.removeAttribute('aria-busy');
-      if (btn.classList.contains('switch')) {
-        btn.setAttribute('aria-checked', r.active ? 'true' : 'false'); $('.switch-text', btn).textContent = r.active ? 'On' : 'Off';
-        var m = el('p', { 'class': 'help error', role: 'alert' }, niceError(e));
-        cellV.appendChild(m);
-      } else { btn.textContent = label; msg.textContent = niceError(e); msg.classList.add('error'); }
+      sw.disabled = false; sw.removeAttribute('aria-busy');
+      show(false);
+      cellV.appendChild(el('p', { 'class': 'help error', role: 'alert' }, niceError(e)));
     });
   }
 
@@ -4518,14 +4573,14 @@
       var item = { name: text };
       if (amt) item.amount = amt.value;
       if (pick) item.purposeId = Number(pick.value);
-      b.disabled = true; b.setAttribute('aria-busy', 'true'); b.textContent = 'Adding…';
-      call('addChoice', list.key, item).then(function (res) {
+      var bar = FWMotion.progress(b, 'Adding…');
+      call('addChoice', list.key, item).then(function (res) { return bar.done('Added').then(function () { return res; }); }).then(function (res) {
         choicesChanged();
         toast('Added ' + res.name + (pick ? ' to ' + pick.options[pick.selectedIndex].text : '') + '. Saved and logged.');
         loadChoices(region, { again: true, purpose: pick ? Number(pick.value) : null, focus: '#' + nid });
       }).catch(function (e) {
         if (isAuthError(e)) { setToken(''); start(); return; }
-        b.disabled = false; b.removeAttribute('aria-busy'); b.textContent = 'Add';
+        bar.fail();
         msg.textContent = niceError(e); msg.classList.add('error');
       });
     });
@@ -4698,12 +4753,9 @@
       var bad = checkFile();
       if (bad) { bad.focus(); return; }
       var picked = file.files[0];
-      readBtn.disabled = true; readBtn.setAttribute('aria-busy', 'true'); readBtn.textContent = 'Reading…';
-      msg1.textContent = 'The AI is reading the file. This can take up to a minute. You can switch to another tab meanwhile: this tab\'s title shows \u2713 Done when it is ready.';
-      sendFile(picked, fileKind(picked), function (share) {
-        if (share < 1) msg1.textContent = 'Sending the file to the server, ' + percent(share) + '…';
-        else msg1.textContent = 'The AI is reading the file. This can take up to a minute. You can switch to another tab meanwhile: this tab\'s title shows \u2713 Done when it is ready.';
-      }).then(function (sent) {
+      var bar = FWMotion.progress(readBtn, 'Sending…');
+      sendFile(picked, fileKind(picked), function (share) { bar.share(share, 'Sending'); }).then(function (sent) {
+        bar.wait('Reading…');
         msg1.textContent = 'The AI is reading the file. This can take up to a minute. You can switch to another tab meanwhile: this tab\'s title shows \u2713 Done when it is ready.';
         return call('readRequest', { file: sent }).then(function (sug) {
           if (file.files[0] !== picked) return; // the file was changed while it was being read
@@ -4711,13 +4763,12 @@
           msg1.textContent = '';
           show(sug);
         });
-      }).catch(function (err) {
+      }).then(function () { bar.reset(); }, function (err) {
         if (isAuthError(err)) { setToken(''); start(); return; }
         forgetSent(picked, err);
+        bar.fail();
         msg1.textContent = sentence(err); msg1.classList.add('error');
         msg1.setAttribute('tabindex', '-1'); msg1.focus();
-      }).then(function () {
-        readBtn.disabled = false; readBtn.removeAttribute('aria-busy'); readBtn.textContent = 'Read with AI';
       });
     });
     hand.addEventListener('click', function () {
@@ -5036,16 +5087,16 @@
       bad = bad || ((!/^\d{1,12}(\.\d{1,2})?$/.test(raw) || !(Number(raw) > 0)) && flag(total, 'Type the amount in pesos, for example 4612500.00')) || null;
       if (bad) { bad.focus(); return; }
       var picked = step1.file.files[0], rd = step1.reading();
-      save.disabled = true; save.setAttribute('aria-busy', 'true'); save.textContent = 'Saving…';
-      sendFile(picked, fileKind(picked), function (share) { save.textContent = 'Uploading ' + percent(share) + '…'; }).then(function (sent) {
-        save.textContent = 'Saving…';
+      var bar = FWMotion.progress(save, 'Uploading…');
+      sendFile(picked, fileKind(picked), function (share) { bar.share(share, 'Uploading'); }).then(function (sent) {
+        if (sent.uploadId) bar.wait('Saving…'); // a small file travels inside the save itself
         return call('saveRequest', {
           purposeId: Number(step1.purpose.value), received: step1.date.value, requestTotal: raw,
           project: rOld.checked ? { id: Number(projSel.value) } : { title: t, officeId: Number(office.value), place: p },
           equipmentIds: chosen.map(function (c) { return c.id; }), unknownDpcn: unknown,
           fromAi: !!(rd && rd.file === picked), file: sent
         });
-      }).then(function (r) {
+      }).then(function (r) { return bar.done('Saved').then(function () { return r; }); }).then(function (r) {
         store(sessionStorage, DASH_KEY, null); store(sessionStorage, HOME_KEY, null); store(sessionStorage, LIST_KEY, null);
         store(sessionStorage, FLASH_KEY, 'Request #' + r.fundId + ' saved. The file is stored as ' + r.file + '.' +
           (r.flagged && r.flagged.length ? ' The admins were told about ' + r.flagged.join(', ') + '.' : ''));
@@ -5054,11 +5105,10 @@
         if (isAuthError(err)) { setToken(''); start(); return; }
         forgetSent(picked, err);
         var m = String((err && err.message) || err);
-        save.removeAttribute('aria-busy');
+        bar.fail();
         if (/only partly saved/.test(m)) {
-          save.textContent = 'Not saved';
+          save.textContent = 'Not saved'; save.disabled = true;
         } else {
-          save.disabled = false; save.textContent = 'Save the request';
           var same = /project #(\d+) already has this title/.exec(m);
           if (same) { useProject(Number(same[1]), t); return; }
         }
@@ -5120,8 +5170,9 @@
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       if (go.getAttribute('aria-busy') === 'true') return;
-      go.setAttribute('aria-busy', 'true'); go.disabled = true; sel.disabled = true; seedSel.disabled = true;
-      runDrill(Number(sel.value), Number(seedSel.value), out).then(function () { go.removeAttribute('aria-busy'); go.disabled = false; sel.disabled = false; seedSel.disabled = false; });
+      var bar = FWMotion.progress(go, 'Running…');
+      sel.disabled = true; seedSel.disabled = true;
+      runDrill(Number(sel.value), Number(seedSel.value), out).then(function () { bar.reset(); sel.disabled = false; seedSel.disabled = false; });
     });
   }
 
@@ -5386,5 +5437,6 @@
   wireNav();
   eagleLoop();
   start();
+  document.documentElement.classList.remove('dock-wait');
   window.FW_STARTED = true; // index.html shows a "did not load fully" notice when this never gets set
 })();

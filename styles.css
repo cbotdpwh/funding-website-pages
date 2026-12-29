@@ -102,7 +102,7 @@ button, input, select, textarea { font: inherit; }
 .dock .nav :is(a, button) { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 44px; padding-inline: var(--space-md); border-radius: 999px; white-space: nowrap; text-decoration: none; color: var(--on-frame-muted); font-size: var(--text-sm); font-weight: 500; transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
 .dock .nav .icon { width: 18px; height: 18px; }
 .dock .nav :is(a, button):hover { color: var(--on-frame); background: var(--frame-hover); }
-.dock .nav :is(a, button)[aria-current] { color: var(--cream-ink); font-weight: 600; background: var(--cream); box-shadow: inset 0 -2px 0 var(--accent); view-transition-name: dock-current; }
+.dock .nav :is(a, button)[aria-current] { color: var(--cream-ink); font-weight: 600; background: var(--cream); box-shadow: inset 0 -2px 0 var(--accent); }
 .dock .nav button { border: 0; background: none; cursor: pointer; }
 @media (min-width: 48rem) { .dock .more, .dock .more-list { display: contents; } .dock .nav .more-btn { display: none; } } /* "More" is for phones (D-162); here the admin pages stand in the row */
 /* D-155: an admin's seven doors on a tablet held upright */
@@ -515,7 +515,7 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
 .ledger tr.focus td .sub { color: var(--ink); }
 .ledger tr.focus td:first-child { box-shadow: inset 3px 0 0 var(--pastel-blue); }
 .ledger .confirm { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
-.ledger .confirm p { flex-basis: 100%; font-size: var(--text-sm); }
+.ledger .confirm p { flex-basis: 100%; max-width: none; font-size: var(--text-sm); }
 .skeleton td .v span { position: relative; overflow: hidden; display: block; min-width: 3rem; height: 12px; border-radius: 4px; background: var(--surface-alt); }
 .skeleton td .v span::after, .kpis.skeleton .kpi span::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--surface), transparent); transform: translateX(-100%); animation: shimmer 1.4s var(--ease-in-out) infinite; }
 @keyframes shimmer { to { transform: translateX(100%); } }
@@ -560,7 +560,6 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
   .dock .more-btn[aria-expanded="true"] + .more-list { display: grid; }
   .dock .more-btn[aria-expanded="true"]:not([aria-current]) { color: var(--on-frame); background: var(--frame-hover); }
   .dock .more-list a { display: flex; gap: var(--space-sm); min-height: 48px; border-radius: var(--radius-panel); }
-  .dock .more-list a[aria-current] { view-transition-name: none; } /* the pill that slides is the one on "More" */
   .toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
   .ledger thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .ledger:not(.compact), .ledger:not(.compact) tbody, .ledger:not(.compact) tr, .ledger:not(.compact) td { display: block; width: 100%; }
@@ -589,18 +588,22 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
 }
 
 /* ---- page entrance: a short fade and 6px rise (Q-029), nothing on later updates ---- */
-/* Between pages the browser cross-fades the window while the frame, the menu and its
- * current pill stay put; the pill slides to the new page (D-069). Browsers without page
- * transitions get a short fade and rise instead. */
+/* D-165: a press on the menu slides the pill at once and grows the loading screen out of the place pressed (web/motion.js,
+ * web/loader.js). The next page then takes over: the old picture stays underneath while the new one fades in on top, so
+ * there is never a dark gap, and the menu is not redrawn at all. Browsers without page transitions get a short fade instead. */
 @view-transition { navigation: auto; }
 .frame-top { view-transition-name: frame-top; }
-::view-transition-old(root) { animation: vt-out 160ms var(--ease-out) both; }
-::view-transition-new(root) { animation: vt-in 340ms var(--ease-out) 60ms both; }
-/* the cream pill of the page you are on slides to the page you open; its label cross-fades */
-::view-transition-group(dock-current) { animation-duration: 420ms; animation-timing-function: var(--ease-out); }
-::view-transition-old(dock-current), ::view-transition-new(dock-current) { block-size: 100%; inline-size: 100%; object-fit: none; }
-@keyframes vt-out { to { opacity: 0; } }
+::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { animation: vt-in 240ms var(--ease-out) both; mix-blend-mode: normal; }
+.fw-grow::view-transition-new(root) { animation: none; } /* it opens as a circle from the place pressed (index.html) */
+::view-transition-group(dock) { animation-duration: 240ms; animation-timing-function: var(--ease-out); }
+::view-transition-old(dock) { animation: none; opacity: 0; }
+::view-transition-new(dock) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(dock):only-child { animation: dock-out 200ms var(--ease-out) both; opacity: 1; } /* to the front page, which has no menu */
+::view-transition-new(dock):only-child { animation: dock-in 360ms var(--ease-out) both; }
 @keyframes vt-in { from { opacity: 0; } }
+@keyframes dock-in { from { opacity: 0; transform: translateY(100%); } }
+@keyframes dock-out { to { opacity: 0; transform: translateY(100%); } }
 @supports not (view-transition-name: none) {
   [data-page]:not([hidden]) > .page-head { animation: rise 320ms var(--ease-out) both; }
   [data-page]:not([hidden]) > .page-head + * { animation: fade-in 320ms var(--ease-out) 80ms both; }
@@ -639,7 +642,7 @@ th.num .sorter { flex-direction: row-reverse; }
 .pager-page { padding-inline: var(--space-xs); }
 
 /* ---- toasts: a short "saved" note after each change ---- */
-.toasts { position: fixed; right: var(--space-md); bottom: 92px; display: grid; gap: var(--space-xs); z-index: 10; max-width: min(24rem, calc(100vw - 2 * var(--space-md))); }
+.toasts { position: fixed; right: var(--space-md); bottom: 92px; display: grid; gap: var(--space-xs); z-index: 16; max-width: min(24rem, calc(100vw - 2 * var(--space-md))); }
 .toast { display: flex; gap: var(--space-xs); align-items: flex-start; padding: var(--space-sm) var(--space-md); background: var(--pastel-mint); color: var(--ok-ink); border: var(--rule-hair) solid var(--pastel-mint-line); border-radius: var(--radius-input); font-size: var(--text-sm); animation: toast-in var(--dur-base) var(--ease-out) both; }
 .toast .icon { width: 18px; height: 18px; flex: none; margin-top: 1px; color: var(--ok-ink); }
 .toast.leaving { opacity: 0; transform: translateY(6px); transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out); }
@@ -697,11 +700,12 @@ th.num .sorter { flex-direction: row-reverse; }
 /* ---- loading screen (D-051, redrawn D-055; web/loader.js) ----
  * Chaste's eagle in a hard hat inside a round progress ring, in the middle of the
  * page, in front. The page then opens outward from the centre. */
-.loading-screen { position: fixed; left: 0; right: 0; bottom: 0; top: 0; z-index: 20; display: grid; place-items: center; padding: var(--space-lg); background: var(--frame); color: var(--on-frame); animation: fade-in var(--dur-base) var(--ease-out) both; }
+.loading-screen { position: fixed; left: 0; right: 0; bottom: 0; top: 0; z-index: 13; display: grid; place-items: center; padding: var(--space-lg); background: var(--frame); color: var(--on-frame); animation: fade-in var(--dur-base) var(--ease-out) both; }
 .loading-screen.splash { z-index: 40; }
 /* the page-to-page cover (D-099): up at once, with no fade, above the page's own loaders */
-.loading-screen.arrival { z-index: 30; animation: none; }
-.arriving main, .arriving .dock { visibility: hidden; }
+/* D-165: every loading screen but the welcome one sits under the menu, so the menu stays in view and in use */
+.loading-screen.arrival { z-index: 14; animation: none; }
+.arriving main, .dock-wait .dock { visibility: hidden; }
 .loading-screen.carried :is(.scene-pic, .river, .loading-title, .loading-about, .loading-step) { animation: none !important; }
 .splash .mascot { width: 290px; }
 /* leaving (D-078): the dark cover clears while the gear and eagle zoom toward
@@ -777,7 +781,12 @@ th.num .sorter { flex-direction: row-reverse; }
   .loading-screen.with-picture:not(.compact) { padding-bottom: calc(var(--space-3xl) + var(--space-md)); } /* D-102: keep the step line clear of the phone menu */
   .scene-side { justify-self: center; }
 }
-@media (max-height: 520px) and (min-width: 721px) { .loading-screen.with-picture .loading-about { display: none; } }
+@media (max-height: 520px) and (min-width: 480px) { /* a phone held sideways: picture and words side by side, above the menu */
+  .loading-screen.with-picture .loading-about { display: none; }
+  .loading-screen.with-picture:not(.compact) { padding-bottom: calc(var(--space-3xl) + var(--space-md)); }
+  .loading-screen.with-picture:not(.compact) .loading-inner { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); column-gap: var(--space-lg); }
+  .loading-screen.with-picture:not(.compact) .scene-pic { width: calc(var(--sp-grow) * min(100% / 1.12, 44vh, 44dvh)); }
+}
 /* the river (D-099, replaces the D-096 water channel): water flows in from the
  * left bank and fills the channel with the real load; a dredger rides its front.
  * Flat fills, soft shading and a warm outline, to sit beside Chaste's eagle. */
@@ -961,7 +970,6 @@ ul.doc-rows .row-no { display: none; }
 .check-act > .help:empty, .refresh-tool .help:empty { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .btn.upl { cursor: pointer; }
 .btn.upl:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.btn.upl.is-busy { opacity: 0.7; cursor: progress; }
 .add-doc { display: grid; gap: var(--space-sm); margin-top: var(--space-xs); }
 .add-doc form.fields { padding: var(--space-md); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-panel); background: var(--surface); max-width: 36rem; box-sizing: border-box; }
 @media (max-width: 47.99rem) {
@@ -1286,3 +1294,77 @@ button:disabled[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 .tick[data-by="ai"] .tick-state { color: var(--ink-muted); }
 .line-row.check .tick[data-by="ai"] .tick-state { color: var(--ink); }
 .ai-notes summary { cursor: pointer; min-height: 44px; align-content: center; }
+
+/* ==== movement with a job (D-163 to D-166; web/motion.js) ==== */
+/* ---- a button that becomes its own progress bar: the colour flows in from the left, like the water in the loading screen ---- */
+.btn { --bar-track: var(--surface-alt); --bar-fill: var(--tint-blue); --bar-ink: var(--ink); }
+.btn.primary { --bar-track: var(--tint-blue); --bar-fill: var(--pastel-blue); }
+.btn.go { --bar-track: var(--tint-mint); --bar-fill: var(--pastel-mint); --bar-ink: var(--ok-ink); }
+.btn.stop { --bar-track: var(--tint-rose); --bar-fill: var(--pastel-rose); --bar-ink: var(--rose-ink); }
+.btn:is(.is-progress, .hold) { position: relative; isolation: isolate; overflow: hidden; }
+.btn-word { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2xs); white-space: nowrap; }
+.btn-fill, .hold-lit { display: none; }
+.btn.is-progress, .btn.is-progress:hover { background: var(--bar-track); color: var(--bar-ink); opacity: 1; transform: none; box-shadow: none; cursor: progress; font-variant-numeric: tabular-nums; transition: background-color var(--dur-base) var(--ease-out); }
+.btn.is-progress .btn-fill { display: block; position: absolute; z-index: -1; inset: 0; background: var(--bar-fill); transform: scaleX(var(--p, 0)); transform-origin: left center; transition: transform 320ms var(--ease-smooth); }
+/* work that cannot be measured: a soft wave passes through, and no number is made up */
+.btn.is-flowing .btn-fill { background: linear-gradient(90deg, transparent, var(--bar-fill) 45%, var(--bar-fill) 55%, transparent); transform: translateX(-100%); transition: none; animation: bar-flow 1400ms var(--ease-in-out) infinite; }
+@keyframes bar-flow { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.btn.is-done, .btn.is-done:hover { --bar-fill: var(--pastel-mint); border-color: var(--pastel-mint-line); color: var(--ok-ink); cursor: default; }
+.btn-tick { width: 18px; height: 18px; flex: none; }
+.btn-tick path { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: draw 300ms var(--ease-out) 80ms both; }
+.ledger .btn.is-progress { max-width: 100%; }
+
+/* ---- press and hold: the dark red fills the button while it is held, and its words turn light where the red has reached ---- */
+.btn.hold { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; transition: transform var(--dur-base) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
+.btn.hold .hold-lit { display: grid; place-items: center; position: absolute; inset: -1px; background: var(--rose-ink); color: var(--cream); clip-path: inset(0 100% 0 0); pointer-events: none; }
+.btn.hold.is-holding, .btn.hold.is-holding:active { transform: scale(0.97); }
+.confirm > .help:empty { min-height: 0; }
+.confirm .linkish { white-space: normal; text-align: left; min-height: 24px; }
+
+/* ---- the menu's lit pill: a second, lit copy of the menu seen through a sliding pill-shaped window ---- */
+.dock-lit.nav { position: absolute; inset: 0; padding: inherit; border-radius: inherit; background: var(--cream); clip-path: inset(50%); pointer-events: none; }
+.dock-lit.nav :is(a, button) { color: var(--cream-ink); }
+.dock-lit.nav :is(a, button).is-here { box-shadow: inset 0 -2px 0 var(--accent); }
+.dock.has-lit .nav:not(.dock-lit) > li > :is(a, button)[aria-current] { color: var(--on-frame-muted); font-weight: 500; background: none; box-shadow: none; }
+@media (min-width: 48rem) { .dock.has-lit .nav:not(.dock-lit) .more-list a[aria-current] { color: var(--on-frame-muted); font-weight: 500; background: none; box-shadow: none; } }
+@media (max-width: 47.99rem) {
+  .dock .dock-lit .more-list { display: none; }
+  .dock .more-btn[aria-expanded="true"] + .more-list { transform-origin: 85% 100%; animation: more-in 220ms var(--ease-out) both; }
+}
+@keyframes more-in { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
+.dock .nav :is(a, button):active .icon { transform: scale(0.88); }
+.dock .nav .icon { transition: transform var(--dur-fast) var(--ease-out); }
+@media (forced-colors: active) {
+  .dock-lit.nav { display: none; }
+  .dock .nav:not(.dock-lit) :is(a, button)[aria-current] { outline: 2px solid; outline-offset: -4px; }
+  .btn.is-progress .btn-fill { background: Highlight; opacity: 0.4; }
+  .btn.hold .hold-lit { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+}
+
+/* ---- tabs inside a page: one orange line that slides to the tab you pick ---- */
+.tabs.has-mark { position: relative; }
+.tabs.has-mark a[aria-current] { border-bottom-color: transparent; }
+.tabs-mark { position: absolute; left: 0; bottom: 0; width: 1px; height: 2px; background: var(--accent); transform-origin: left center; transition: transform 300ms var(--ease-out); pointer-events: none; }
+
+/* ---- content that changes in place: old figures stay, dimmed, until the fresh ones are in; the saved part glows ---- */
+.refreshing { opacity: 0.55; transition: opacity var(--dur-base) var(--ease-out) 120ms; }
+.just-saved { position: relative; isolation: isolate; }
+.just-saved.fund-card::after { border-radius: var(--radius-panel); }
+.hold-help { width: 0; min-width: 100%; } /* its words never make a table column wider or narrower while the button is held */
+.saved-head:focus-visible { outline: none; } /* a heading the site itself brought into view; the glow shows where it is */
+.just-saved::after { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: var(--radius-input); background: var(--pastel-mint); opacity: 0; pointer-events: none; animation: saved-glow 2000ms var(--ease-out) both; }
+tr.just-saved::after { content: none; }
+tr.just-saved > td { animation: saved-row 2000ms var(--ease-out) both; }
+@keyframes saved-glow { 0% { opacity: 0; } 12% { opacity: 0.45; } 45% { opacity: 0.45; } 100% { opacity: 0; } }
+@keyframes saved-row { 0%, 40% { background-color: var(--tint-mint); } }
+
+/* ---- small arrivals ---- */
+.confirm { animation: confirm-in 200ms var(--ease-out) both; }
+@keyframes confirm-in { from { opacity: 0; transform: translateY(-4px); } }
+.toast { animation: toast-in 320ms var(--ease-out) both; }
+.toast .icon path { stroke-dasharray: 26; animation: toast-tick 360ms var(--ease-out) 160ms both; }
+@keyframes toast-tick { from { stroke-dashoffset: 26; } to { stroke-dashoffset: 0; } }
+.short-forms[open] > :not(summary), .read-table[open] > :not(summary), .ai-notes[open] > :not(summary) { animation: confirm-in 220ms var(--ease-out) both; }
+.doc-full[open] { animation: full-in 260ms var(--ease-out) both; }
+@keyframes full-in { from { opacity: 0; transform: scale(0.98); } }
+@media print { .btn-fill, .hold-lit, .dock-lit { display: none !important; } }

@@ -274,7 +274,7 @@
       var glide = function (t) {
         if (gone) return;
         var dt = last === null ? 16 : Math.min(64, t - last); last = t;
-        shown += (p - shown) * (1 - Math.exp(-dt / 160)); // closes most of the gap in about half a second
+        shown += (p - shown) * (1 - Math.exp(-dt / (finished ? 80 : 160))); // closes most of the gap in about half a second, faster once everything is in
         level(shown);
         requestAnimationFrame(glide);
       };
@@ -354,7 +354,7 @@
               }
               setTimeout(remove, still() ? 340 : 520); // calm: the cover simply fades (D-079)
             }, 0);
-          }, 560); // a moment to see the blue reach the top and the gear turn one tooth
+          }, opts.arrival ? 360 : 560); // a moment to see the water arrive (D-165: shorter between pages, which happens all day)
         });
       },
       /** Stop without finishing (an error is about to be shown). */
@@ -423,20 +423,36 @@
   function goRead() { try { return JSON.parse(sessionStorage.getItem(GO_KEY) || 'null'); } catch (e) { return null; } }
   function label(scene) { return 'Opening ' + PICTURES[scene].page.toLowerCase(); }
 
+  // D-165: the loading screen grows out of the place that was pressed, so the new page visibly comes from there: the middle
+  // of the menu item, or the point on a big card or a row where the finger or mouse was. When the next page is ready
+  // before the circle is full, it finishes the same circle (the line in index.html's head reads x, y and at).
+  function pressedAt(a, e) {
+    var r = a.getBoundingClientRect(), middle = e.detail === 0 || a.closest('.dock');
+    return { x: Math.round(middle ? r.left + r.width / 2 : e.clientX), y: Math.round(middle ? r.top + r.height / 2 : e.clientY) };
+  }
+  function growFrom(box, x, y) {
+    if (!box.animate || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    var b = box.getBoundingClientRect(), at = 'px at ' + (x - b.left) + 'px ' + (y - b.top) + 'px)';
+    box.animate([{ clipPath: 'circle(0' + at }, { clipPath: 'circle(' + Math.ceil(Math.hypot(innerWidth, innerHeight)) + at }], { duration: 520, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' });
+  }
+
   var leaving = null, leavingGo = null;
   document.addEventListener('click', function (e) {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
     if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download') || a.getAttribute('aria-current') === 'page') return;
     var page = pageOf(a.href), scene = PAGE_SCENE[page];
-    if (!scene || leaving || page === pageOf(location.href)) return; // the same page (filters, next page) has its own small loader
+    if (!scene || page === pageOf(location.href)) return; // the same page (filters, next page) has its own small loader
+    var pressed = pressedAt(a, e);
     // wait one turn, so a page that handles the click itself (and cancels it) is left alone
     setTimeout(function () {
-      if (e.defaultPrevented || leaving) return;
-      leavingGo = { scene: scene, page: page, at: Date.now(), p: 0 };
+      if (e.defaultPrevented) return;
+      leavingGo = Object.assign({ scene: scene, page: page, at: Date.now(), p: 0 }, pressed);
       goStore(leavingGo);
+      if (leaving) leaving.stop(); // another place was pressed before the first one opened
       leaving = create(label(scene), { scene: scene, arrival: true, delay: 0 });
       document.body.appendChild(leaving.el);
+      growFrom(leaving.el, pressed.x, pressed.y);
     }, 0);
   });
   // hand the water level over to the next page
@@ -452,8 +468,10 @@
     var here = pageOf(location.href);
     if (g && Date.now() - g.at < 15000 && g.page === here && PICTURES[g.scene]) {
       arriving = create(label(g.scene), { scene: g.scene, arrival: true, delay: 0, start: g.p });
-      arriving.el.classList.add('carried'); // the same screen as a moment ago: no entrance again
       document.body.appendChild(arriving.el);
+      // the same screen as a moment ago: its picture and words carry on from where they were, with no second entrance
+      if (arriving.el.getAnimations) arriving.el.getAnimations({ subtree: true }).forEach(function (an) { an.currentTime = Date.now() - g.at; });
+      else arriving.el.classList.add('carried');
     }
     document.documentElement.classList.remove('arriving');
   })();
@@ -461,7 +479,7 @@
   function arrival() {
     if (!arriving) return null;
     var ld = arriving; arriving = null;
-    return cover(ld, 900); // long enough to see the picture and the water rise
+    return cover(ld, 600); // long enough to see the picture and the water rise (D-165: was 900)
   }
 
   /**
