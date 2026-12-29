@@ -64,6 +64,8 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body { overflow-x: clip; }
 html { scrollbar-color: var(--ink-muted) var(--frame); scroll-padding-top: var(--space-3xl); scroll-padding-bottom: calc(var(--space-3xl) + var(--space-xl)); }
+/* D-186: the scroll bar's place is always kept free, so the page never moves sideways when a bar appears or goes. Phones lay their bar over the page. */
+@media (min-width: 48rem) { html { scrollbar-gutter: stable; } }
 body { margin: 0; padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); background: var(--frame); color: var(--on-frame); font-family: var(--font-body); font-size: var(--text-md); line-height: 1.5; -webkit-font-smoothing: antialiased; caret-color: var(--dpwh-navy); }
 ::selection { background: var(--dpwh-blue-soft); color: var(--ink); }
 :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
@@ -317,11 +319,12 @@ body[data-view="home"] main { padding-bottom: var(--space-2xl); }
 .pane.open .pane-cue::after { transform: translateY(2px) rotate(-135deg); }
 .pane:hover .pane-cue span { text-decoration: underline; text-underline-offset: 0.2em; }
 /* the figure is as big as its pane and its own length (--len, the longest of its row) allow; the drawing stands beside it only where there is room, else it drops out of sight */
-.pane-fig { --size: clamp(1rem, min(165cqi / var(--len, 7), 1.6rem + 8.5cqi), 3.25rem); --h: calc(var(--size) * 1.12); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; height: var(--h); overflow: clip; overflow-clip-margin: 4px; }
+.pane-fig { --size: clamp(1rem, min(165cqi / var(--len, 7), 1.6rem + 8.5cqi), 3.25rem); --h: calc(var(--size) * 1.12); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; row-gap: var(--space-sm); /* a drawing without room beside the figure goes to a second row, wholly out of sight */ height: var(--h); overflow: clip; overflow-clip-margin: 4px; }
 .pane.full ~ .pane .pane-fig { --size: clamp(1rem, min(165cqi / var(--len, 7), 1.2rem + 7cqi), 2.5rem); } /* the four at the top matter most, so they are the biggest */
 .pane .figure { font-size: var(--size); font-weight: 700; line-height: 1.12; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pane .figure.words { letter-spacing: -0.02em; font-size: calc(var(--size) * 0.75); line-height: var(--h); }
 .pane .art { flex: none; width: auto; max-width: 6rem; height: calc(var(--h) * 0.9); }
+.pane .art-coins { height: calc(var(--h) * 0.8); } /* a little smaller, so it stands clear of a long total */
 .pane .art-excavator { height: calc(var(--h) * 1.16); margin-block: calc(var(--h) * -0.08); }
 .pane .say b { font-weight: 600; color: var(--strong); }
 .pane .say { font-size: var(--text-sm); color: var(--quiet); overflow-wrap: anywhere; }
@@ -736,6 +739,11 @@ th.num .sorter { flex-direction: row-reverse; }
 .toasts { position: fixed; right: var(--space-md); bottom: 92px; display: grid; gap: var(--space-xs); z-index: 16; max-width: min(24rem, calc(100vw - 2 * var(--space-md))); }
 .toast { display: flex; gap: var(--space-xs); align-items: flex-start; padding: var(--space-sm) var(--space-md); background: var(--pastel-mint); color: var(--ok-ink); border: var(--rule-hair) solid var(--pastel-mint-line); border-radius: var(--radius-input); font-size: var(--text-sm); animation: toast-in var(--dur-base) var(--ease-out) both; }
 .toast .icon { width: 18px; height: 18px; flex: none; margin-top: 1px; color: var(--ok-ink); }
+.toast.newer { background: var(--surface); color: var(--ink); border-color: var(--ink-muted); box-shadow: var(--shadow-lift); } /* D-187: a newer version is ready; stays until answered */
+.toast.newer .icon { color: var(--dpwh-navy); }
+.toast.newer p { margin: 0; }
+.toast.newer .linkish { margin-right: var(--space-md); }
+@media (max-width: 47.99rem) { .toast.newer { padding-block: var(--space-xs) 0; } } /* the two words are 44px tall to press, so no more room is needed below them */
 .toast.leaving { opacity: 0; transform: translateY(6px); transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 

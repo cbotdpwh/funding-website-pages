@@ -461,14 +461,14 @@
   window.addEventListener('pageshow', function (e) { if (e.persisted && leaving) { leaving.stop(); leaving = null; goStore(null); } });
 
   // On arrival: put the page's loading screen up at once, before the site draws the page.
-  var arriving = null;
+  var arriving = null, cameWith = null;
   (function () {
     var g = goRead();
     goStore(null);
     var here = pageOf(location.href);
     if (g && Date.now() - g.at < 15000 && g.page === here && PICTURES[g.scene]) {
       arriving = create(label(g.scene), { scene: g.scene, arrival: true, delay: 0, start: g.p });
-      document.body.appendChild(arriving.el);
+      document.body.appendChild(arriving.el); cameWith = { go: g, ld: arriving };
       // the same screen as a moment ago: its picture and words carry on from where they were, with no second entrance
       if (arriving.el.getAnimations) arriving.el.getAnimations({ subtree: true }).forEach(function (an) { an.currentTime = Date.now() - g.at; });
       else arriving.el.classList.add('carried');
@@ -495,5 +495,10 @@
     return cover(ld, 0);
   }
 
-  window.FWLoader = { create: create, splash: splash, arrival: arrival, hold: hold };
+  /** The page is about to load once more while its cover is still up (a newer version, D-187): the same cover carries on. */
+  function again() {
+    if (cameWith && cameWith.ld.el.isConnected) goStore({ scene: cameWith.go.scene, page: cameWith.go.page, at: cameWith.go.at, p: cameWith.ld.shown() });
+  }
+
+  window.FWLoader = { create: create, splash: splash, arrival: arrival, hold: hold, again: again };
 })();
