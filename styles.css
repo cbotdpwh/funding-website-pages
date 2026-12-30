@@ -132,6 +132,8 @@ main { padding-block: var(--space-2xl) 128px; }
   .page-head > .back { align-self: center; }
 }
 .page-head p { color: var(--ink-muted); }
+#fund-sub.name { color: var(--ink); font-weight: 600; }
+#fund-place b { color: var(--ink); font-weight: 400; }
 .panel { background: var(--surface); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-panel); box-shadow: var(--shadow-panel); padding: var(--card-pad); max-width: 40rem; }
 .panel + .panel { margin-top: var(--space-md); }
 .panel h2 { margin-bottom: var(--space-xs); }
@@ -172,7 +174,7 @@ form.fields .help:empty { display: none; }
 .field input:hover, .field select:hover { border-color: var(--dpwh-navy); }
 .field input:focus-visible, .field select:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .field input:disabled { opacity: 0.55; cursor: not-allowed; }
-.field input[aria-invalid="true"] { border-color: var(--color-error); }
+.field input[aria-invalid="true"], .field textarea[aria-invalid="true"] { border-color: var(--color-error); }
 .help { font-size: var(--text-sm); color: var(--ink-muted); }
 .help.error { color: var(--color-error); }
 fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-xs); }
@@ -419,6 +421,7 @@ body[data-view="home"] main { padding-bottom: var(--space-2xl); }
 .hbars.stack td { grid-column: 1; }
 .all-rows { margin-top: var(--space-xs); }
 .chart-title { margin: 0 0 var(--space-2xs); font-size: var(--text-sm); font-weight: 600; }
+.hbars .at { margin-left: var(--space-2xs); font-weight: 400; font-size: var(--text-xs); color: var(--quiet); }
 .hbars .on { display: inline-flex; flex-wrap: wrap; column-gap: var(--space-md); align-items: center; margin-left: var(--space-xs); font-weight: 400; color: var(--quiet); }
 .hbars .on a { display: inline-flex; align-items: center; min-height: 28px; color: var(--dpwh-navy); }
 .hbars td { grid-column: 2; display: flex; align-items: center; gap: var(--space-xs); min-width: 0; padding: var(--space-3xs) 0; font-size: var(--text-xs); line-height: 1.25; font-variant-numeric: tabular-nums; color: inherit; }
@@ -574,6 +577,8 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
 .ledger tbody tr:last-child td { border-bottom: 0; }
 .ledger td.num, .ledger td.date { font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
 .ledger td .sub { display: block; color: var(--ink-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.ledger.requests td .main { font-weight: 600; } /* the name ends where the bold ends, also when all is in capitals */
+.ledger td .sub.site { color: var(--ink); } /* the place is told apart from the purpose under it (D-198) */
 .ledger td .sub.why { max-width: 32ch; } /* a note never takes the room of the names and addresses beside it (D-192) */
 .ledger td.num .sub { white-space: normal; max-width: 22ch; margin-left: auto; }
 .ledger tbody tr td { transition: background-color var(--dur-fast) var(--ease-out); }
@@ -603,6 +608,7 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
   .pane:nth-child(n+5):not(.full) h2 { display: grid; align-content: end; min-height: 2lh; } /* two panes side by side: their figures stay level when one name takes two lines */
   .dash-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hbars .on { display: flex; margin-left: 0; }
+  .hbars .at { display: block; margin-left: 0; }
   .hbars .on a { min-height: 36px; }
   .hbars tbody tr { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-2xs); }
   .hbars td { grid-column: 1; }
@@ -1502,6 +1508,7 @@ form.fields.wide .notice { max-width: none; }
 
 /* D-143/D-144: status remarks, the confirm box on the request page, the status updates table */
 .field textarea, .remarks-edit textarea { border: var(--rule-hair) solid var(--ink-muted); border-radius: var(--radius-input); background: var(--surface); color: var(--ink); font-size: var(--text-md); padding: var(--space-xs) var(--space-sm); width: 100%; max-width: 65ch; min-height: 88px; resize: vertical; }
+.field textarea.one-line { min-height: var(--control); padding-block: calc((var(--control) - 1.5em - 2px) / 2); line-height: 1.5; max-width: none; resize: none; overflow: hidden; field-sizing: content; } /* as tall as its text: a long project name is seen whole (D-198) */
 .field textarea:hover, .remarks-edit textarea:hover { border-color: var(--dpwh-navy); }
 .field textarea:focus-visible, .remarks-edit textarea:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .fund-block .confirm { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; margin-top: var(--space-sm); padding: var(--space-sm) var(--space-md); border: var(--rule-hair) solid var(--border); border-radius: var(--radius-input); max-width: 65ch; }
