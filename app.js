@@ -1888,10 +1888,15 @@
       if (focused && document.getElementById(focused)) document.getElementById(focused).focus({ preventScroll: true });
     }
   }
+  // D-198: "REGION III" is never cut in two at the end of a line; in a list of names the town and the province are enough.
+  function siteText(place) { return String(place || '').replace(/REGION (\S+)$/, 'REGION\u00a0$1'); }
+  function shortSite(place) { return String(place || '').replace(/, [^,]+$/, ''); }
+  function projectLine(p) { return '#' + p.id + ' ' + p.title + (p.place ? ' (' + shortSite(p.place) + ')' : ''); }
   // A project's title with the requests that miss something, each one press away (D-181)
   function projectLabel(r) {
     var f = document.createDocumentFragment(), more = r.requests - r.funds.length;
     f.appendChild(document.createTextNode((r.project || 'Project #' + r.id) + ' '));
+    if (r.place) { f.appendChild(el('span', { 'class': 'at' }, siteText(shortSite(r.place)))); f.appendChild(document.createTextNode(' ')); }
     var on = f.appendChild(el('span', { 'class': 'on' }));
     r.funds.forEach(function (q, i) { // with several requests each says how many it misses, so it is clear which to open first
       on.appendChild(el('a', { href: url('fund', { id: q.id }) }, (i ? '' : 'Request ') + '#' + q.id + (r.requests > 1 ? ' (' + fmt(q.missing) + ' missing)' : '')));
@@ -2017,7 +2022,7 @@
       form.appendChild(f);
       return control;
     }
-    var search = field('r-search', 'Search', el('input', { id: 'r-search', type: 'search', name: 'q', maxlength: '80', placeholder: 'Project, purpose, status or #number', autocomplete: 'off' }));
+    var search = field('r-search', 'Search', el('input', { id: 'r-search', type: 'search', name: 'q', maxlength: '80', placeholder: 'Project, place, status or #number', autocomplete: 'off' }));
     search.value = BOOT.list.search;
     var status = field('r-status', 'Status', el('select', { id: 'r-status', name: 'st' }));
     var purpose = field('r-purpose', 'Purpose', el('select', { id: 'r-purpose', name: 'pu' }));
@@ -2579,6 +2584,7 @@
       c = cell('Received', 'date'); c.v.textContent = r.received || '–'; tr.appendChild(c.td);
       c = cell('Project');
       c.v.appendChild(el('span', { 'class': 'main' }, r.project || 'Project not read yet'));
+      if (r.place) c.v.appendChild(el('span', { 'class': 'sub site' }, siteText(r.place))); // D-198: beside the name, not in it
       c.v.appendChild(el('span', { 'class': 'sub' }, [r.purpose, r.source].filter(Boolean).join(' · ') || 'Purpose not set'));
       tr.appendChild(c.td);
       c = cell('Equipment');
@@ -2765,7 +2771,8 @@
       listReady(region);
       region.textContent = '';
       $('#fund-title').textContent = 'Request #' + f.id;
-      $('#fund-sub').textContent = f.project || 'Project not read yet';
+      $('#fund-sub').textContent = f.project || 'Project not read yet'; $('#fund-sub').classList.toggle('name', !!f.project);
+      workSite(f);
       document.title = 'Request #' + f.id + ' · Funding requests';
       region.appendChild(fundFacts(f));
       // D-168: a request is a folder with three dividers, so each part fits on a screen instead of one page four screens long.
@@ -2875,6 +2882,13 @@
     var n = String(f.status || '').trim().toUpperCase();
     return !!f.evaluation && (n === 'FOR EVALUATION (RETURNED)' || n === 'FOR EVALUATION');
   }
+  // D-198: where the project is, on a line of its own beside the name. A back office from before that sends no place at all.
+  function workSite(f) {
+    var line = $('#fund-place');
+    line.textContent = ''; line.hidden = f.place === undefined || !f.project;
+    if (!line.hidden) { line.appendChild(document.createTextNode('Work site: ')); line.appendChild(el('b', {}, siteText(f.place) || 'Not known')); }
+  }
+
   function fundFacts(f) {
     var dl = el('dl', { 'class': 'facts' });
     function fact(label, value) {
@@ -3004,7 +3018,7 @@
     var form = el('form', { 'class': 'fields chg-form', novalidate: '' });
     var busy = {};
     (f.changes || []).forEach(function (c) { busy[c.field] = true; });
-    var now = { fund_purpose: f.purpose || '–', fund_project_id: f.project || '–', request_total: peso(f.requestTotal), request_received: f.received || '–' };
+    var now = { fund_purpose: f.purpose || '–', fund_project_id: (f.project || '–') + (f.place ? ' (' + siteText(f.place) + ')' : ''), request_total: peso(f.requestTotal), request_received: f.received || '–' };
     var sel = el('select', { required: '' });
     sel.appendChild(el('option', { value: '' }, 'Choose…'));
     (L.fields || []).forEach(function (fd) {
@@ -3028,7 +3042,7 @@
         warn = el('p', { 'class': 'notice warn', id: 'chg-warn' }, 'Changing the purpose deletes every file uploaded in this request’s checklist. The checklist starts again with the new purpose’s documents, all MISSING.');
         slot.appendChild(warn);
       } else if (fd === 'fund_project_id') {
-        input = formField(slot, 'chg-value', 'New project', choicesSelect(L.projects, 'Choose…', null, function (p) { return '#' + p.id + ' ' + p.title + (p.place ? ' (' + p.place + ')' : ''); }), help + ' Only projects already in the list can be chosen.');
+        input = formField(slot, 'chg-value', 'New project', choicesSelect(L.projects, 'Choose…', null, projectLine), help + ' Only projects already in the list can be chosen.');
       } else if (fd === 'request_total') {
         input = formField(slot, 'chg-value', 'New amount requested (pesos)', el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', required: '' }), help + ' For example 1,250,000.50.');
       } else if (fd === 'request_received') {
@@ -6041,7 +6055,7 @@
     var oldBox = el('div', { 'class': 'sub-fields' });
     var offName = {};
     L.offices.forEach(function (o) { offName[o.id] = o.name; });
-    var projSel = formField(oldBox, 'n-project-id', 'Project', choicesSelect(L.projects, 'Choose…', sug.project.id, function (p) { return '#' + p.id + ' ' + p.title; }), '');
+    var projSel = formField(oldBox, 'n-project-id', 'Project', choicesSelect(L.projects, 'Choose…', sug.project.id, projectLine), '');
     function projHelp() {
       var p = L.projects.filter(function (x) { return String(x.id) === projSel.value; })[0];
       projSel._help = (p && [offName[p.officeId], p.place].filter(Boolean).join(' · ')) || 'The office and the place come with the project.';
@@ -6051,8 +6065,12 @@
     form.appendChild(oldBox);
 
     var newBox = el('div', { 'class': 'sub-fields pair' });
-    var title = formField(newBox, 'n-title', 'Project title', el('input', { 'class': 'caps', autocomplete: 'off', maxlength: '200' }), 'The words after "Project:" in the letter, as written, for example DREDGING OF ANGAT RIVER. The place goes under Work site.');
+    var title = formField(newBox, 'n-title', 'Project title', el('textarea', { 'class': 'caps one-line', autocomplete: 'off', maxlength: '200', rows: '1' }), 'The name only, for example DREDGING OF ANGAT RIVER. The place goes under Work site.');
     title.value = sug.project.id ? '' : String(sug.project.title || '');
+    // The whole name is seen while it is checked (D-198); it is one line of text all the same, so Enter saves as in the other boxes.
+    title.addEventListener('input', function () { if (/[\r\n]/.test(title.value)) title.value = title.value.replace(/\s*[\r\n]+\s*/g, ' '); grow(title); });
+    title.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (form.requestSubmit) form.requestSubmit(); } });
+    setTimeout(function () { grow(title); }, 0);
     var office = el('select');
     office.appendChild(el('option', { value: '' }, 'Choose…'));
     var groups = {}, order = [];
@@ -6084,7 +6102,8 @@
     fsW.appendChild(placeHelp);
     // D-119: names in the letter that are not written as in the official list, and what they were matched to.
     var checks = sug.fromAi && sug.place && Array.isArray(sug.place.checks) ? sug.place.checks : [];
-    if (checks.length) {
+    var asides = sug.fromAi && sug.place && Array.isArray(sug.place.tell) ? sug.place.tell : []; // D-198: whole sentences about the name and the place
+    if (checks.length || asides.length) {
       var checkBox = el('div', { 'class': 'notice warn place-checks', id: 'n-place-c' });
       checks.forEach(function (c) {
         var said = 'The file writes the ' + c.level + ' as "' + c.said + '"';
@@ -6093,6 +6112,7 @@
           : said + ', but no ' + c.level + (c.within ? ' of ' + c.within : '') + ' in the official list matches it, so it is left as N/A. Pick it in the list above if you know which one it is.';
         checkBox.appendChild(el('p', {}, line));
       });
+      asides.forEach(function (x) { checkBox.appendChild(el('p', {}, String(x))); });
       fsW.appendChild(checkBox);
       sels.forEach(function (s) { s.setAttribute('aria-describedby', 'n-place-h n-place-c'); });
     }
@@ -6286,14 +6306,20 @@
     // Saving found a project with the same title (perhaps made after this page opened): choose it instead.
     // maybe: an earlier press got no answer, so that project may be the one of this very request (D-192).
     var unsure = false;
-    function useProject(id, t, maybe) {
-      if (!L.projects.some(function (p) { return p.id === id; })) {
-        L.projects.unshift({ id: id, title: t, officeId: null, place: '' });
-        projSel.insertBefore(el('option', { value: String(id) }, '#' + id + ' ' + t), projSel.options[1] || null);
+    function useProject(id, t, maybe, at) {
+      var p = L.projects.filter(function (x) { return x.id === id; })[0];
+      if (!p) {
+        p = { id: id, title: t, officeId: null, place: at || '' };
+        L.projects.unshift(p);
+        projSel.insertBefore(el('option', { value: String(id) }, projectLine(p)), projSel.options[1] || null);
       }
       rOld.disabled = false; rOld.checked = true; pickProject();
       projSel.value = String(id); projHelp();
-      flag(projSel, 'Project #' + id + ' already has this title, so it is chosen here. ' + (maybe ? 'It may come from this same request: an earlier press of Save got no answer. Look in the list first, and save again only if the request is not there.' : 'Check it, then save again.'));
+      var where = at || p.place, mine = placeText(pathNow()).toUpperCase(), other;
+      if (!where || where === mine) other = 'If yours is another project, choose "A new project" and add what is different to its title.';
+      else if (mine.slice(-where.length - 2) === ', ' + where) other = 'Its work site is only known as ' + siteText(where) + '. If yours is another project, choose "A new project" and add what is different to its title.';
+      else other = 'Your letter says ' + siteText(mine) + '. If yours is at another place, choose "A new project" and pick that place as far as you know it.';
+      flag(projSel, 'Project #' + id + ' already has this title' + (where ? ' at ' + siteText(where) : '') + ', so it is chosen here. ' + (maybe ? 'It may come from this same request: an earlier press of Save got no answer. Look in the list first, and save again only if the request is not there.' : 'Check it, then save again. ' + other));
       if (maybe) {
         msg.textContent = 'Is it saved already? ';
         msg.appendChild(el('a', { href: url('requests'), target: '_blank', rel: 'opener' }, 'Open the list of requests in a new tab'));
@@ -6312,7 +6338,7 @@
       var one = !(count > 1) && list.length === 1;
       sameBox = el('div', { 'class': 'notice warn same-ask', role: 'group', tabindex: '-1', 'aria-labelledby': 'same-t same-q' });
       sameBox.appendChild(el('p', { id: 'same-t', 'class': 'same-title' }, one ? 'Request #' + list[0].id + ' looks the same' : fmt(Math.max(count || 0, list.length)) + ' requests look the same' + (count > list.length ? '. ' + (list.length === 1 ? 'This is the newest' : 'These are the newest ' + fmt(list.length)) : '')));
-      sameBox.appendChild(el('p', { id: 'same-q' }, (one ? 'It has' : 'They have') + ' the same project, the same amount and the same date received. Is yours a different letter?'));
+      sameBox.appendChild(el('p', { id: 'same-q' }, (one ? 'It has' : 'They have') + (rNew.checked ? ' the same project name' : ' the same project') + ', the same amount and the same date received. Is yours a different letter?'));
       var ul = sameBox.appendChild(el('ul', { 'class': 'same-list' }));
       list.forEach(function (r) {
         var li = ul.appendChild(el('li'));
@@ -6321,7 +6347,7 @@
         if (facts) li.appendChild(el('span', { 'class': 'sub' }, facts));
       });
       if (count > list.length) {
-        var pj = L.projects.filter(function (p) { return p.id === Number(projSel.value); })[0];
+        var pj = rNew.checked ? { title: titleText(title.value) } : L.projects.filter(function (p) { return p.id === Number(projSel.value); })[0];
         if (pj) sameBox.appendChild(el('p', {})).appendChild(el('a', { href: url('requests', { q: pj.title.slice(0, 60).trim() }), target: '_blank', rel: 'opener' }, 'See every request of this project in a new tab'));
       }
       var a = sameBox.appendChild(el('div', { 'class': 'actions' })); // neither one is coloured: both are right, for a different letter
@@ -6335,6 +6361,7 @@
 
     form.addEventListener('submit', function (e) {
       e.preventDefault();
+      if (save.disabled) return; // Enter in the title asks for a save too: not while one is on its way, nor after a half one
       dropSame();
       msg.textContent = ''; msg.classList.remove('error');
       [step1.purpose, step1.date, step1.file, projSel, title, office, total, dpcn].forEach(function (i) { flag(i, ''); });
@@ -6364,9 +6391,11 @@
       var picked = step1.file.files[0], rd = step1.reading();
       // Asked before the file is sent, so nothing is stored for a letter that is already there. Not after a save without an answer:
       // that one is sent again as it was, and the back office knows whether it went through (D-127).
-      var ask = rOld.checked && !unsure, sending = false, bar = FWMotion.progress(save, ask ? 'Checking…' : 'Uploading…');
+      var ask = !unsure, sending = false, bar = FWMotion.progress(save, ask ? 'Checking…' : 'Uploading…');
       var lookSame = function () {
-        return call('sameRequest', { projectId: Number(projSel.value), received: step1.date.value, requestTotal: String(pesos) }).catch(function (e) {
+        var q = { received: step1.date.value, requestTotal: String(pesos) };
+        if (rOld.checked) q.projectId = Number(projSel.value); else { q.title = t; q.place = p; } // a new project of a known name too (D-198)
+        return call('sameRequest', q).catch(function (e) {
           if (/unknown action/i.test(String(e && e.message))) return null; // a back office that does not know the question yet
           throw e;
         });
@@ -6405,8 +6434,8 @@
         if (/only partly saved/.test(m)) {
           save.textContent = 'Not saved'; save.disabled = true;
         } else {
-          var same = /project #(\d+) already has this title/.exec(m);
-          if (same) { useProject(Number(same[1]), t, unsure); return; }
+          var same = /project #(\d+) already has this title(?: at (.+?)\. Choose it)?/.exec(m);
+          if (same) { useProject(Number(same[1]), t, unsure, same[2]); return; }
         }
         tell(msg, err);
         msg.setAttribute('tabindex', '-1'); msg.focus();
