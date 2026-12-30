@@ -1428,9 +1428,10 @@ form.fields.wide .notice { max-width: none; }
 }
 .ledger td .warn-text, .help.warn-text { color: var(--wait-ink); }
 .ledger td .muted { color: var(--ink-muted); }
-.ledger.changes .ch-label { display: block; font-weight: 600; }
+.ledger:is(.changes, .denied) .ch-label { display: block; font-weight: 600; }
 .ledger.changes .ch-move { display: block; overflow-wrap: anywhere; }
-.ledger.changes .ch-from { color: var(--ink-muted); }
+.ledger:is(.changes, .denied) .ch-to { font-weight: 600; }
+.ledger:is(.changes, .denied) .ch-from { color: var(--ink-muted); }
 .chg-wait { margin: var(--space-2xs) 0 0; padding-left: var(--space-md); }
 .chg-wait li { margin-top: var(--space-2xs); overflow-wrap: anywhere; }
 .chg-wait .sub { display: block; color: var(--ink); font-size: var(--text-xs); }
@@ -1443,20 +1444,22 @@ form.fields.wide .notice { max-width: none; }
 @media (min-width: 64rem) {
   .ledger.changes { table-layout: fixed; }
   .ledger.changes th:nth-child(1) { width: 4rem; } .ledger.changes th:nth-child(2) { width: 7.5rem; } .ledger.changes th:nth-child(5) { width: 15%; }
-  .ledger.changes th:nth-child(6) { width: 7rem; } .ledger.changes th:nth-child(7) { width: 12.5rem; }
+  .ledger.changes th:nth-child(6) { width: 7rem; } .ledger.changes th:nth-child(7) { width: 16rem; }
   .ledger.changes td { overflow-wrap: anywhere; }
 }
 @media (min-width: 48rem) and (max-width: 63.99rem) {
-  .ledger.changes, .ledger.changes tbody { display: block; }
-  .ledger.changes thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .ledger.changes tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--space-md); padding-block: var(--space-xs); border-bottom: var(--rule-hair) solid var(--border); }
-  .ledger.changes tr:last-child { border-bottom: 0; }
-  .ledger.changes td { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: var(--space-sm); padding: var(--space-2xs) var(--space-sm); border: 0; align-content: start; text-align: left; }
-  .ledger.changes td::before { content: attr(data-label); padding-top: var(--space-3xs); color: var(--ink-muted); font-size: var(--text-xs); }
-  .ledger.changes td > .v { min-width: 0; overflow-wrap: anywhere; }
-  .ledger.changes tr.focus td:first-child { box-shadow: none; }
-  .ledger.changes tr.focus td { background: none; }
-  .ledger.changes tr.focus { box-shadow: inset 3px 0 0 var(--dpwh-navy); background: var(--tint-blue); }
+  .ledger.slips, .ledger.slips tbody { display: block; min-width: 0; }
+  .ledger.slips thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ledger.slips tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--space-md); padding-block: var(--space-xs); border-bottom: var(--rule-hair) solid var(--border); }
+  .ledger.slips tr:last-child { border-bottom: 0; }
+  .ledger.slips td { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: var(--space-sm); padding: var(--space-2xs) var(--space-sm); border: 0; align-content: start; text-align: left; }
+  .ledger.slips td::before { content: attr(data-label); padding-top: var(--space-3xs); color: var(--ink-muted); font-size: var(--text-xs); }
+  .ledger.slips td > .v { min-width: 0; overflow-wrap: anywhere; }
+  .ledger.slips tr.focus td:first-child { box-shadow: none; }
+  .ledger.slips tr.focus td { background: none; }
+  .ledger.slips tr.focus { box-shadow: inset 3px 0 0 var(--dpwh-navy); background: var(--tint-blue); }
+  .ledger.slips tr:has(.confirm:not(.leaving)) { background: var(--tint-blue); }
+  .ledger.slips td:has(.why-field) { grid-column: 1 / -1; }
 }
 @media (max-width: 47.99rem) {
   .ledger tr.focus { background: var(--tint-blue); box-shadow: inset 3px 0 0 var(--dpwh-navy); }
@@ -1481,7 +1484,7 @@ form.fields.wide .notice { max-width: none; }
 .status-log td .linkish { margin-left: var(--space-xs); }
 .remarks-edit { display: grid; gap: var(--space-xs); }
 .remarks-edit .actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
-.ledger.changes .ch-label + .ch-move + .ch-label { margin-top: var(--space-xs); }
+.ledger:is(.changes, .denied) .ch-label + .ch-move + .ch-label { margin-top: var(--space-xs); }
 button:disabled[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 .fund-block h3.sub-head { font-size: var(--text-md); margin-bottom: var(--space-xs); }
 #details h3.sub-head { margin: var(--space-xs) 0 0; }
@@ -1609,6 +1612,22 @@ button:disabled[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 .btn.hold .hold-lit { display: grid; place-items: center; position: absolute; inset: -1px; background: var(--rose-ink); color: var(--cream); clip-path: inset(0 100% 0 0); pointer-events: none; }
 .btn.hold.is-holding, .btn.hold.is-holding:active { transform: scale(0.97); }
 .confirm > .help:empty { min-height: 0; }
+.confirm .why-field { flex-basis: 100%; } /* the one line that says why something is denied (D-195) */
+.why-field textarea { min-height: 60px; field-sizing: content; }
+.same-ask { max-width: none; }
+.same-list { list-style: none; padding: 0; margin: var(--space-2xs) 0 0; }
+@media (min-width: 64rem) { .ledger.denied :is(td, th):nth-child(2), .ledger.denied :is(td, th):nth-child(3) { min-width: 13rem; } }
+@media (min-width: 64rem) { .ledger td:has(.why-field) { min-width: 14rem; } .ledger .confirm:has(.why-field) { max-width: 18rem; } .ledger td:has(.why-said) { min-width: 11rem; } }
+.why-said { display: block; max-width: 40ch; color: var(--ink); overflow-wrap: anywhere; }
+.denied-card > * + * { margin-top: var(--space-2xs); }
+.denied-card + p { margin-top: var(--space-sm); }
+.notice.denied-card { margin-bottom: var(--space-md); }
+.denied-what, .same-title { font-weight: 600; font-size: var(--text-md); }
+.denied-why .sub { color: inherit; font-size: var(--text-sm); }
+.denied-why b { overflow-wrap: anywhere; }
+.same-list li + li, .same-ask .same-list + p { margin-top: var(--space-xs); }
+.same-list .sub { display: block; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.same-ask:focus { outline: none; }
 .sign-here { margin-top: var(--space-2xs); min-height: 44px; } /* the sign-in button, brought to the form that is waiting (D-192) */
 .confirm .linkish { white-space: normal; text-align: left; min-height: 24px; }
 

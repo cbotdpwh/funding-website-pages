@@ -269,7 +269,7 @@
   function guardLeaving() {
     ['input', 'change'].forEach(function (t) {
       document.addEventListener(t, function (e) {
-        var box = e.target.closest && !e.target.closest('.toolbar, .pick, .dash-filters, .choice-filter, [data-page="simulate"]') && e.target.closest('.allot-editor, #main form');
+        var box = e.target.closest && !e.target.closest('.toolbar, .pick, .dash-filters, .choice-filter, [data-page="simulate"]') && e.target.closest('.allot-editor, #main .confirm, #main form');
         if (box) box.setAttribute('data-typed', '');
       }, true);
     });
@@ -514,13 +514,12 @@
     }
     if (s.denied && s.denied.days > 0) { // D-192: said here, not only after the whole form is filled in and sent
       var dn = el('div', { 'class': 'panel' });
-      dn.appendChild(el('h2', {}, 'Request #' + s.denied.approvalId + ' was denied'));
-      dn.appendChild(el('p', {}, (s.denied.decided ? 'An admin denied it on ' + s.denied.decided + '. ' : '') + 'You can ask again in ' + fmt(s.denied.days) + (s.denied.days === 1 ? ' day' : ' days') + '. If you think it was a mistake, talk to an admin.'));
+      deniedCard(dn, s.denied, 'h2');
       body.appendChild(dn); return;
     }
     if (isAdmin(s)) { body.appendChild(el('p', { 'class': 'notice' }, 'You already have the ' + roleLabel(s.role).toLowerCase() + ' role, so there is nothing to request.')); return; }
 
-    if (s.denied) body.appendChild(el('p', { 'class': 'notice' }, deniedWords(s.denied)));
+    if (s.denied) deniedCard(body.appendChild(el('div', { 'class': 'notice' })), s.denied);
     body.appendChild(document.importNode($('#tpl-request-form').content, true));
     var form = $('form', body);
     var known = !!s.userId;
@@ -564,7 +563,7 @@
         body.textContent = '';
         var ok = el('div', { 'class': 'panel' });
         ok.appendChild(el('h2', {}, 'Request #' + r.approvalId + ' sent'));
-        ok.appendChild(el('p', {}, 'Every active admin has been emailed. You keep guest access until one of them approves.'));
+        ok.appendChild(el('p', {}, (r.adminsEmailed === false ? 'It waits on the admins’ Approvals page. No email could be sent to them today, so tell one of them if it is urgent.' : 'Every active admin has been emailed.') + ' You keep the access you have until one of them approves.'));
         store('tab', SESSION_KEY, null);
         body.appendChild(ok);
         ok.setAttribute('tabindex', '-1'); ok.focus();
@@ -648,9 +647,9 @@
   }
 
   // ---------- change requests (D-132) ----------
-  var CH_COLS = ['No.', 'Request', 'Change', 'Reason', 'Asked by', 'Status', 'Action'];
+  var CH_COLS = ['No.', 'Request', 'Change', 'Reason for asking', 'Asked by', 'Status', 'Action']; // the other reason, why it was denied, stands under Action (D-195)
   function changesShell() {
-    var table = el('table', { 'class': 'ledger changes' });
+    var table = el('table', { 'class': 'ledger changes slips' });
     table.appendChild(el('caption', { 'class': 'visually-hidden' }, BOOT.status === 'all' ? 'All change requests' : 'Change requests waiting for a decision'));
     var tr = el('tr');
     CH_COLS.forEach(function (c) { tr.appendChild(el('th', { scope: 'col' }, c)); });
@@ -675,7 +674,7 @@
     return ld;
   }
   function listReady(region) { region.setAttribute('aria-busy', 'false'); FWMotion.hush(region, false); }
-  function changeValue(r, v) { return v === '' || v === null || v === undefined ? '–' : r.money ? peso(Number(v)) : v; }
+  function changeValue(r, v) { return v === '' || v === null || v === undefined ? '(empty)' : r.money ? peso(Number(v)) : v; }
   // D-192: said above a list that was fetched again: somebody else was first, or the link of an email is about something already decided.
   function sayOnTop(region, text, link) {
     var note = el('p', { 'class': 'notice warn', role: 'alert', tabindex: '-1' }, text + (link ? ' ' : ''));
@@ -723,7 +722,7 @@
       return;
     }
     var t = changesShell();
-    res.rows.forEach(function (r) { $('tbody', t).appendChild(changeRow(r, region)); });
+    res.rows.forEach(function (r) { r.canWhy = res.whyReady; $('tbody', t).appendChild(changeRow(r, region)); });
     tableRoles(t);
     var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-label': 'Change requests, table, scrolls sideways' });
     wrap.appendChild(t);
@@ -752,13 +751,13 @@
       c.v.appendChild(el('span', { 'class': 'sub warn-text' }, fmt(r.checklistFiles) + (r.checklistFiles === 1 ? ' checklist file' : ' checklist files') + ' will be deleted from the request'));
     }
     tr.appendChild(c.td);
-    c = cell('Reason'); c.v.textContent = r.reason || 'No reason given'; if (!r.reason) c.v.classList.add('muted'); tr.appendChild(c.td);
+    c = cell('Reason for asking'); c.v.textContent = r.reason || 'No reason given'; if (!r.reason) c.v.classList.add('muted'); tr.appendChild(c.td);
     c = cell('Asked by'); c.v.appendChild(el('span', {}, r.askedBy)); c.v.appendChild(el('span', { 'class': 'sub' }, r.requested)); tr.appendChild(c.td);
     c = cell('Status'); c.v.appendChild(statusChip(r.status));
     if (r.decided) c.v.appendChild(el('span', { 'class': 'sub' }, r.decidedBy + ', ' + r.decided));
     tr.appendChild(c.td);
     c = cell('Action');
-    if (r.status !== 'Pending') c.v.appendChild(el('span', { 'class': 'sub' }, 'Decided'));
+    if (r.status !== 'Pending') decidedNote(c.v, r);
     else if (r.isOwn) c.v.appendChild(el('span', { 'class': 'sub' }, 'Your request: another admin or the owner decides'));
     else changeButtons(c.v, r, region);
     tr.appendChild(c.td);
@@ -806,6 +805,7 @@
     }
     if (decision === 'APPROVE' && r.over) box.appendChild(el('p', { 'class': 'help warn-text', id: 'cw-' + r.changeId }, 'This puts ' + (r.overSource || 'the fund source') + ' ' + peso(r.over) + ' over its total allotment.'));
     var warned = decision === 'APPROVE' && (r.field === 'fund_purpose' || r.closing || r.over);
+    var why = decision === 'DENY' ? whyBox(box, r, 'c' + r.changeId, 'Kept in the request’s history and sent to ' + r.askedBy + ' by email.') : null;
     // D-163: closing a request for good, or deleting its checklist files, is held; any other decision is one press.
     var careful = closingApprove || (decision === 'APPROVE' && r.field === 'fund_purpose' && r.checklistFiles > 0);
     confirmButtons(box, {
@@ -813,17 +813,48 @@
       ids: 'cq-' + r.changeId + (warned ? ' cw-' + r.changeId : ''),
       busy: decision === 'APPROVE' ? 'Approving…' : 'Denying…', done: decision === 'APPROVE' ? 'Approved' : 'Denied',
       cancel: function () { swapIn(cellEl, function () { changeButtons(cellEl, r, region); }); focusStill($('button', cellEl)); },
-      send: function () { return call('decideChange', r.changeId, decision); },
+      send: function () { return why ? call('decideChange', r.changeId, decision, why.value) : call('decideChange', r.changeId, decision); },
       after: function (res) {
         store('tab', DASH_KEY, null); store('tab', HOME_KEY, null); store('tab', LIST_KEY, null);
         var extra = res && res.notMoved && res.notMoved.length ? ' ' + res.notMoved.length + ' file(s) could not be moved in Drive; they are off the request all the same.' : '';
-        toast('Change #' + r.changeId + (decision === 'APPROVE' ? ' approved. Request #' + r.fundId + ' is updated.' : ' denied.') + ' Saved and logged.' + extra + overNote(res) + uploaderNote(res));
+        toast('Change #' + r.changeId + (decision === 'APPROVE' ? ' approved. Request #' + r.fundId + ' is updated.' : ' denied.') + ' Saved and logged.' + extra + overNote(res) + askerNote(res) + uploaderNote(res));
         loadChanges(region, { again: true });
       },
       old: function (words) { loadChanges(region, { again: true, old: words }); }
     });
     swapIn(cellEl, function () { cellEl.textContent = ''; cellEl.appendChild(box); });
     focusStill($(careful ? '[data-cancel]' : '.btn.primary', box));
+  }
+
+  // D-195: one optional line that says why something is denied. Not asked for on a sheet that has no place to keep it.
+  // What was typed stays with the row, so opening another row's question does not lose it.
+  function whyBox(box, r, id, help) {
+    if (!r.canWhy) return null;
+    var d = el('div', { 'class': 'field why-field' });
+    d.appendChild(el('label', { 'for': 'why-' + id }, 'Reason for denying (optional)'));
+    var t = el('textarea', { id: 'why-' + id, 'class': 'caps', maxlength: '300', rows: '2', 'aria-describedby': 'why-' + id + '-h' });
+    t.value = r.typedWhy || '';
+    t.addEventListener('input', function () { r.typedWhy = t.value; grow(t); });
+    setTimeout(function () { grow(t); }, 0); // once it is on the page
+    d.appendChild(t);
+    d.appendChild(el('p', { 'class': 'help', id: 'why-' + id + '-h' }, help));
+    box.appendChild(d);
+    return t;
+  }
+  // The box is as tall as what stands in it, so a long reason can be read back before it is sent.
+  function grow(t) {
+    if (window.CSS && CSS.supports && CSS.supports('field-sizing', 'content')) return; // the browser does it by itself (styles.css)
+    t.style.height = 'auto'; t.style.height = (t.scrollHeight + t.offsetHeight - t.clientHeight) + 'px';
+  }
+  function askerNote(res) {
+    if (!res || !res.askerEmail) return '';
+    if (res.askerEmail === 'NONE') return ' Nobody was emailed: the person who asked has no active account or address here.';
+    return res.askerEmail === 'SENT' ? ' The person who asked was emailed.' : ' The email to the person who asked could not be sent, so please tell them yourself.';
+  }
+  // In both lists a decided row has no buttons: why it was denied stands in their place.
+  function decidedNote(v, r) {
+    v.appendChild(el('span', { 'class': 'sub' }, r.why ? 'Reason for denying' : 'Decided'));
+    if (r.why) v.appendChild(el('span', { 'class': 'why-said' }, r.why));
   }
 
   // D-189: gives the keyboard its place without moving the page, which already rides along with what opens.
@@ -867,7 +898,7 @@
   var COLS = ['No.', 'Person', 'Now', 'Asks for', 'Requested', 'Status', 'Action'];
 
   function ledgerShell() {
-    var table = el('table', { 'class': 'ledger' });
+    var table = el('table', { 'class': 'ledger slips' });
     var cap = el('caption', { 'class': 'visually-hidden' }, BOOT.status === 'all' ? 'All role requests' : 'Role requests waiting for a decision');
     table.appendChild(cap);
     var tr = el('tr');
@@ -907,7 +938,8 @@
       return;
     }
     var t = ledgerShell();
-    res.rows.forEach(function (r) { $('tbody', t).appendChild(ledgerRow(r, region)); });
+    res.rows.forEach(function (r) { r.canWhy = res.whyReady; $('tbody', t).appendChild(ledgerRow(r, region)); });
+    tableRoles(t);
     region.appendChild(t);
     if (focusAfter) { var nb = $('button.go', t) || $('.tabs a[aria-current]'); if (nb) nb.focus({ preventScroll: true }); }
   }
@@ -939,7 +971,7 @@
     if (r.decided) c.v.appendChild(el('span', { 'class': 'sub' }, r.decidedBy + ', ' + r.decided));
     tr.appendChild(c.td);
     c = cell('Action');
-    if (r.status !== 'Pending') c.v.appendChild(el('span', { 'class': 'sub' }, 'Decided'));
+    if (r.status !== 'Pending') decidedNote(c.v, r);
     else if (r.isOwn) c.v.appendChild(el('span', { 'class': 'sub' }, 'Your request: another admin decides'));
     else actionButtons(c.v, r, region);
     tr.appendChild(c.td);
@@ -966,14 +998,15 @@
       : 'Deny ' + (r.name || r.email) + '’s request for the ' + roleLabel(r.requestedRole).toLowerCase() + ' role?';
     var p = el('p', { id: 'q-' + r.approvalId }, q);
     box.appendChild(p);
+    var why = decision === 'DENY' ? whyBox(box, r, 'r' + r.approvalId, 'They see it in their email and when they open the site.') : null;
     confirmButtons(box, {
       yes: decision === 'APPROVE' ? 'Yes, approve' : 'Yes, deny', ids: 'q-' + r.approvalId,
       busy: decision === 'APPROVE' ? 'Approving…' : 'Denying…', done: decision === 'APPROVE' ? 'Approved' : 'Denied',
       cancel: function () { swapIn(cell, function () { actionButtons(cell, r, region); }); focusStill($('button', cell)); },
-      send: function () { return call('decide', r.approvalId, decision); },
-      after: function () {
+      send: function () { return why ? call('decide', r.approvalId, decision, why.value) : call('decide', r.approvalId, decision); },
+      after: function (res) {
         store('tab', DASH_KEY, null); store('tab', HOME_KEY, null); store('tab', LIST_KEY, null);
-        toast('Request #' + r.approvalId + (decision === 'APPROVE' ? ' approved' : ' denied') + '. Saved and logged.');
+        toast('Request #' + r.approvalId + (decision === 'APPROVE' ? ' approved' : ' denied') + '. Saved and logged.' + askerNote(res));
         loadLedger(region, { again: true });
       },
       old: function (words) { loadLedger(region, { again: true, old: words }); }
@@ -1293,17 +1326,27 @@
     var link = function (words) { a.appendChild(el('a', { 'class': 'btn' + (first ? ' primary' : ''), href: url('request') }, words)); };
     if (s.inactive) p.appendChild(document.createTextNode('This account was removed. Ask an admin to restore it.'));
     else if (s.pending) { p.appendChild(document.createTextNode('Your request for the ' + roleLabel(s.pending.requestedRole).toLowerCase() + ' role is waiting for an admin.')); link('See your request'); }
-    else if (s.denied) { p.appendChild(document.createTextNode(deniedWords(s.denied))); link(s.denied.days ? 'See your request' : 'Ask again'); }
+    else if (s.denied) { deniedCard(n.insertBefore(el('div'), first ? p : a), s.denied, '', true); if (!s.denied.days) link('Ask again'); } // all of it stands here, so no button to read it again
     else { p.appendChild(document.createTextNode('Ask for access, and an admin will review it.')); link('Request access'); }
     if (first) { // the front page: the news first, and a way on for everyone
-      p.appendChild(document.createTextNode(' ' + page));
-      a.appendChild(el('a', { 'class': 'btn', href: url('dashboard') }, 'Open the dashboard'));
+      p.appendChild(document.createTextNode((p.firstChild ? ' ' : '') + page));
+      a.appendChild(el('a', { 'class': 'btn' + (a.firstChild ? '' : ' primary'), href: url('dashboard') }, 'Open the dashboard'));
     }
     if (!a.firstChild) a.remove();
     return n;
   }
-  function deniedWords(d) {
-    return 'Your last role request, #' + d.approvalId + ', was denied' + (d.decided ? ' on ' + d.decided : '') + '. You can ask again ' + (d.days ? 'in ' + fmt(d.days) + (d.days === 1 ? ' day.' : ' days.') : 'now.');
+  // D-195: the answer on a role request, the same wherever it is shown: what was denied, why, and what can be done now.
+  function deniedCard(box, d, title, where) { // where: also say on which page to ask again
+    box.classList.add('denied-card');
+    box.appendChild(el(title || 'p', title ? {} : { 'class': 'denied-what' }, 'Your request for ' + (d.role ? 'the ' + roleLabel(d.role).toLowerCase() : 'a') + ' role was denied'));
+    if (d.reason) {
+      var why = box.appendChild(el('p', { 'class': 'denied-why' }));
+      why.appendChild(el('span', { 'class': 'sub' }, 'Reason')); why.appendChild(document.createTextNode(' ')); why.appendChild(el('b', {}, d.reason));
+    }
+    var next = box.appendChild(el('p', {}, d.days ? 'You can ask again ' + (d.again ? 'after ' + d.again : 'in ' + fmt(d.days) + (d.days === 1 ? ' day' : ' days')) : 'You can ask again now'));
+    if (where && d.days) { next.appendChild(document.createTextNode(', on the page ')); next.appendChild(el('a', { href: url('request') }, 'Request access')); }
+    next.appendChild(document.createTextNode('. If you think it was a mistake, talk to an admin.'));
+    box.appendChild(el('p', { 'class': 'help' }, 'Request #' + d.approvalId + (d.decided ? ', denied on ' + d.decided : '') + '.'));
   }
   function renderHome() {
     var body = $('#home-body');
@@ -1317,6 +1360,7 @@
     }
     if (!isMember(s) && !isAdmin(s)) {
       $('#home-title').textContent = 'Front page';
+      $('#home-sub').textContent = ''; // there is nothing to pick yet
       body.appendChild(noRole(s, 'The front page is for users and admins; the dashboard is open to everyone.', true));
       return;
     }
@@ -1361,8 +1405,8 @@
     body.appendChild(grid);
     if (s.role === 'USER') {
       var more = el('p', { 'class': 'home-more' });
-      more.appendChild(document.createTextNode('Need the admin role? '));
-      more.appendChild(el('a', { href: url('request') }, 'Ask for it'));
+      more.appendChild(document.createTextNode(s.denied ? 'Your request for the ' + (s.denied.role ? roleLabel(s.denied.role).toLowerCase() + ' ' : '') + 'role was denied on ' + s.denied.decided + '. ' : 'Need the admin role? '));
+      more.appendChild(el('a', { href: url('request') }, !s.denied ? 'Ask for it' : s.denied.reason ? 'See why' : 'See your request'));
       body.appendChild(more);
     }
     // figures: the saved ones at once, then fresh ones quietly
@@ -5060,16 +5104,45 @@
     });
   }
 
+  // D-195: what was asked for and denied never changed the request, so it stands apart from the list of changes.
+  function deniedTable(h) {
+    var box = el('div', { 'class': 'status-log' });
+    box.appendChild(el('h3', { id: 'dlog-title' }, 'Denied change requests'));
+    var t = el('table', { 'class': 'ledger list denied slips' });
+    t.appendChild(el('caption', { 'class': 'visually-hidden' }, 'Change requests for this request that were denied, newest first'));
+    var hr = el('tr');
+    ['Denied on', 'Asked for', 'Reason for denying', 'By'].forEach(function (x, i) { hr.appendChild(el('th', { scope: 'col', 'class': i === 0 ? 'date' : '' }, x)); });
+    var thead = el('thead'); thead.appendChild(hr); t.appendChild(thead);
+    var tb = el('tbody');
+    h.denied.forEach(function (r) {
+      var tr = el('tr'), c;
+      c = cell('Denied on', 'date'); c.v.textContent = r.when || '–'; tr.appendChild(c.td);
+      c = cell('Asked for');
+      if (r.to) { c.v.appendChild(el('span', { 'class': 'ch-label' }, r.label)); c.v.appendChild(changeMove(r, r.from, r.to)); }
+      if (r.sourceTo) { c.v.appendChild(el('span', { 'class': 'ch-label' }, 'Fund source')); c.v.appendChild(changeMove(r, r.sourceFrom, r.sourceTo)); }
+      if (r.reason) c.v.appendChild(el('span', { 'class': 'sub' }, 'Reason for asking: ' + r.reason));
+      tr.appendChild(c.td);
+      c = cell('Reason for denying'); c.v.textContent = r.why || 'No reason recorded'; if (!r.why) c.v.classList.add('muted'); tr.appendChild(c.td);
+      c = cell('By'); c.v.appendChild(el('span', {}, r.by || '–')); c.v.appendChild(el('span', { 'class': 'sub' }, 'asked by ' + r.askedBy)); tr.appendChild(c.td);
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb); tableRoles(t);
+    var wrap = el('div', { 'class': 'table-scroll', tabindex: '0', role: 'region', 'aria-labelledby': 'dlog-title' }); wrap.appendChild(t);
+    box.appendChild(wrap);
+    return box;
+  }
+
   function historyBlock(h, f) {
     var sec = el('section', { 'class': 'fund-block', 'aria-labelledby': 'hist-title', id: 'history' });
     sec.appendChild(el('h2', { id: 'hist-title' }, 'Change history'));
-    var both = h.statusLog && h.statusLog.length;
+    var both = h.statusLog && h.statusLog.length, no = h.denied && h.denied.length;
     if (both) sec.appendChild(statusLogTable(h, f));
+    if (no) sec.appendChild(deniedTable(h));
     if (!h.rows.length) {
       sec.appendChild(el('p', { 'class': 'help' }, 'No changes are logged for this request yet.'));
       return sec;
     }
-    if (both) sec.appendChild(el('h3', { 'class': 'sub-head' }, 'Every change'));
+    if (both || no) sec.appendChild(el('h3', { 'class': 'sub-head' }, 'Changes made'));
     var t = el('table', { 'class': 'ledger list' });
     t.appendChild(el('caption', { 'class': 'visually-hidden' }, 'Changes to this request, newest first'));
     var hr = el('tr');
@@ -6071,8 +6144,41 @@
       projSel.focus();
     }
 
+    // D-195: a request with the same project, amount and date is already there. A question, never a wall.
+    var sameSeen = [], sameBox = null, sameSlot = el('div');
+    form.insertBefore(sameSlot, msg);
+    function dropSame(then) {
+      if (!sameBox) { if (then) then(); return; }
+      FWMotion.fold(sameSlot, function () { sameSlot.textContent = ''; sameBox = null; if (then) then(); }, { leave: sameSlot, host: form });
+    }
+    function askSame(list, count) { // list: the newest three at most; count: how many there are
+      var one = !(count > 1) && list.length === 1;
+      sameBox = el('div', { 'class': 'notice warn same-ask', role: 'group', tabindex: '-1', 'aria-labelledby': 'same-t same-q' });
+      sameBox.appendChild(el('p', { id: 'same-t', 'class': 'same-title' }, one ? 'Request #' + list[0].id + ' looks the same' : fmt(Math.max(count || 0, list.length)) + ' requests look the same' + (count > list.length ? '. ' + (list.length === 1 ? 'This is the newest' : 'These are the newest ' + fmt(list.length)) : '')));
+      sameBox.appendChild(el('p', { id: 'same-q' }, (one ? 'It has' : 'They have') + ' the same project, the same amount and the same date received. Is yours a different letter?'));
+      var ul = sameBox.appendChild(el('ul', { 'class': 'same-list' }));
+      list.forEach(function (r) {
+        var li = ul.appendChild(el('li'));
+        li.appendChild(el('a', { href: url('fund', { id: r.id }), target: '_blank', rel: 'opener' }, 'Look at request #' + r.id + ' in a new tab'));
+        var facts = [r.status, r.by || r.when ? 'logged' + (r.by ? ' by ' + r.by : '') + (r.when ? ' on ' + r.when : '') : ''].filter(Boolean).join(', ');
+        if (facts) li.appendChild(el('span', { 'class': 'sub' }, facts));
+      });
+      if (count > list.length) {
+        var pj = L.projects.filter(function (p) { return p.id === Number(projSel.value); })[0];
+        if (pj) sameBox.appendChild(el('p', {})).appendChild(el('a', { href: url('requests', { q: pj.title.slice(0, 60).trim() }), target: '_blank', rel: 'opener' }, 'See every request of this project in a new tab'));
+      }
+      var a = sameBox.appendChild(el('div', { 'class': 'actions' })); // neither one is coloured: both are right, for a different letter
+      var no = el('button', { type: 'button', 'class': 'btn' }, 'Same letter: do not save'), yes = el('button', { type: 'button', 'class': 'btn' }, 'Different letter: save it');
+      yes.addEventListener('click', function () { sameSeen = sameSeen.concat(list.map(function (r) { return r.id; })); focusStill(save); save.click(); });
+      no.addEventListener('click', function () { dropSame(function () { msg.textContent = 'Not saved. What you filled in is still here.'; }); focusStill(save); });
+      a.appendChild(no); a.appendChild(yes);
+      FWMotion.fold(sameSlot, function () { sameSlot.textContent = ''; sameSlot.appendChild(sameBox); }, { host: form });
+      focusStill(sameBox);
+    }
+
     form.addEventListener('submit', function (e) {
       e.preventDefault();
+      dropSame();
       msg.textContent = ''; msg.classList.remove('error');
       [step1.purpose, step1.date, step1.file, projSel, title, office, total, dpcn].forEach(function (i) { flag(i, ''); });
       var pesos = typedPesos(total.value);
@@ -6099,25 +6205,46 @@
       bad = bad || (!(pesos > 0) && flag(total, !total.value.trim() || pesos === 0 ? 'Type the amount in pesos, for example 4,612,500.00' : 'This amount cannot be read with certainty. ' + AMOUNT_HOW)) || null;
       if (bad) { bad.focus(); return; }
       var picked = step1.file.files[0], rd = step1.reading();
-      var bar = FWMotion.progress(save, 'Uploading…');
-      sendFile(picked, fileKind(picked), function (share) { bar.share(share, 'Uploading'); }).then(function (sent) {
+      // Asked before the file is sent, so nothing is stored for a letter that is already there. Not after a save without an answer:
+      // that one is sent again as it was, and the back office knows whether it went through (D-127).
+      var ask = rOld.checked && !unsure, sending = false, bar = FWMotion.progress(save, ask ? 'Checking…' : 'Uploading…');
+      var lookSame = function () {
+        return call('sameRequest', { projectId: Number(projSel.value), received: step1.date.value, requestTotal: String(pesos) }).catch(function (e) {
+          if (/unknown action/i.test(String(e && e.message))) return null; // a back office that does not know the question yet
+          throw e;
+        });
+      };
+      (ask ? lookSame() : Promise.resolve(null)).then(function (r) {
+        var found = r && r.same ? r.same.filter(function (x) { return sameSeen.indexOf(x.id) < 0; }) : [];
+        if (found.length) { var stop = new Error('same'); stop.same = found; stop.count = r.count; throw stop; }
+        if (ask) bar.wait('Uploading…');
+        return sendFile(picked, fileKind(picked), function (share) { bar.share(share, 'Uploading'); });
+      }).then(function (sent) {
         if (sent.uploadId) bar.wait('Saving…'); // a small file travels inside the save itself
+        sending = true;
         return call('saveRequest', {
           purposeId: Number(step1.purpose.value), received: step1.date.value, requestTotal: String(pesos),
           project: rOld.checked ? { id: Number(projSel.value) } : { title: t, officeId: Number(office.value), place: p },
           equipmentIds: chosen.map(function (c) { return c.id; }), unknownDpcn: unknown,
-          fromAi: !!(rd && rd.file === picked), file: sent
+          fromAi: !!(rd && rd.file === picked), file: sent, sameOk: sameSeen
         });
       }).then(function (r) { return bar.done('Saved').then(function () { return r; }); }).then(function (r) {
         store('tab', DASH_KEY, null); store('tab', HOME_KEY, null); store('tab', LIST_KEY, null);
         store('tab', FLASH_KEY, 'Request #' + r.fundId + ' saved. The file is stored as ' + r.file + '.' +
-          (r.flagged && r.flagged.length ? ' The admins were told about ' + r.flagged.join(', ') + '.' : ''));
+          (!r.flagged || !r.flagged.length ? '' : r.adminsEmailed === false ? ' ' + r.flagged.join(', ') + ' is not in the equipment list, and no email could be sent today: please tell an admin.' : ' The admins were told about ' + r.flagged.join(', ') + '.'));
         goTo(url('fund', { id: r.fundId }));
       }).catch(function (err) {
+        if (err.same) { bar.fail(); askSame(err.same, err.count); return; }
         forgetSent(picked, err);
-        if (err.noAnswer) unsure = true;
+        if (err.noAnswer && sending) unsure = true;
         var m = String((err && err.message) || err);
         bar.fail();
+        var twin = /request (#[\d, #]+) already has this project, amount/.exec(m); // somebody saved the same letter a moment before
+        if (twin) {
+          var ids = twin[1].match(/\d+/g).map(function (n) { return { id: Number(n) }; });
+          lookSame().then(function (r) { var now = r && r.same ? r.same.filter(function (x) { return sameSeen.indexOf(x.id) < 0; }) : []; askSame(now.length ? now : ids, now.length ? r.count : 0); }, function () { askSame(ids); });
+          return;
+        }
         if (/only partly saved/.test(m)) {
           save.textContent = 'Not saved'; save.disabled = true;
         } else {
