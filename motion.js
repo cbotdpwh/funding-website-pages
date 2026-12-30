@@ -105,7 +105,7 @@
     var lit = make('hold-lit'), litWord = make('btn-word', idle);
     lit.appendChild(litWord); btn.appendChild(lit);
     btn.classList.add('hold');
-    var timer = null, fill = null, t0 = 0, spent = false, plain = false, touched = 0, tapWay = null, place = null;
+    var timer = null, fill = null, t0 = 0, spent = false, plain = false, turned = 0, touched = 0, tapWay = null, place = null;
     var HELP = o.help || 'Press and hold until the button fills. Let go early and nothing changes.';
     // The help line keeps its height while its words change, so the button never moves away from the finger (styles.css .hold-help).
     function hint(text) { o.hint.style.minHeight = o.hint.offsetHeight + 'px'; o.hint.textContent = text; o.hint.classList.remove('error'); }
@@ -149,7 +149,7 @@
     }
     function twoPresses() {
       if (plain || spent) return;
-      plain = true; touched = Date.now();
+      plain = true; turned = Date.now();
       btn.classList.remove('hold');
       word.textContent = o.plain;
       hint('Press “' + o.plain + '” to go on, or Cancel.');
@@ -166,7 +166,8 @@
     });
     btn.addEventListener('contextmenu', function (e) { e.preventDefault(); }); // a long press on a phone would open a menu
     btn.addEventListener('keydown', function (e) {
-      if (plain || (e.key !== ' ' && e.key !== 'Enter')) return;
+      if (e.key !== ' ' && e.key !== 'Enter') return;
+      if (plain) { if (e.repeat) e.preventDefault(); return; } // the key that pressed the link is still down: that is not a second press
       e.preventDefault(); touched = Date.now();
       if (!e.repeat) begin();
     });
@@ -180,7 +181,7 @@
     btn.addEventListener('click', function (e) {
       e.preventDefault();
       if (spent) return;
-      if (plain) { if (Date.now() - touched > 350) finish(); return; } // not the tail of the press that switched it over
+      if (plain) { if (Date.now() - turned > 350) finish(); return; } // not the tail of the press that switched it over; counted from the switch, not from this press, which is itself over in a tenth of a second (D-191)
       // a press with no finger, mouse or key behind it comes from a screen reader or voice control
       if (e.detail === 0 && Date.now() - touched > 700) twoPresses();
     });
