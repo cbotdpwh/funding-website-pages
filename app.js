@@ -5553,7 +5553,10 @@
     var c = cell('No.', 'num'); c.v.textContent = '#' + r.id; tr.appendChild(c.td);
     c = cell('Choice'); c.v.textContent = r.name; tr.appendChild(c.td);
     if (list.amount) {
-      c = cell('Total', 'num'); c.v.appendChild(el('span', { 'class': 'total-now' }, r.amount === null || r.amount === undefined ? r.written || '—' : peso(r.amount)));
+      c = cell('Total', 'num');
+      var now = el('span', { 'class': 'total-now' }, r.amount === null || r.amount === undefined ? r.written || '—' : peso(r.amount));
+      if (r.changed) now.appendChild(el('span', { 'class': 'sub' }, 'Changed ' + r.changed)); // who and why: under "Earlier changes" (D-202)
+      c.v.appendChild(now);
       if (list.canTotal && !r.locked) c.v.appendChild(totalButton(tr, r, region));
       if (r.locked && !r.amount) c.td.classList.add('total-none'); // N/A is no fund
       tr.appendChild(c.td);
