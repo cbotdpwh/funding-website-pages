@@ -1353,6 +1353,29 @@ form.fields.wide .notice { max-width: none; }
 .choice-add .field:nth-of-type(2) { grid-column: 1; }
 .choice-add:has(.field:nth-of-type(2)) { grid-template-columns: minmax(12rem, 2fr) minmax(9rem, 1fr) auto; }
 .choice-add:has(.field:nth-of-type(2)) .field:nth-of-type(2) { grid-column: auto; }
+/* The total of a fund source opens in its own row, like a line in a passbook (D-200). */
+.choice-table td:has(.total-open) .v { display: grid; justify-items: end; gap: var(--space-3xs); } /* one under the other, so the fund's name keeps its room */
+.choice-table .total-open { padding-inline: var(--space-sm); font-size: var(--text-sm); border-color: var(--border-strong); }
+.choice-table .total-now { color: var(--ink); }
+.choice-table tr:has(+ .total-row .total-form:not(.leaving *)) { --ink-muted: var(--ink); } /* grey words are too pale on the blue */
+.choice-table tr:has(+ .total-row .total-form:not(.leaving *)) td { border-bottom-color: transparent; background: var(--tint-blue); }
+.choice-table .total-row td, .choice-table .total-row:hover td { padding: 0; background: var(--tint-blue); --ink-muted: var(--ink); }
+.choice-table .total-row:not(:has(.total-form)) td { border-bottom: 0; }
+.total-slot { position: relative; width: 0; min-width: 100%; } /* its words never widen or squeeze the columns above it */
+.total-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--space-xs) var(--space-md); padding: var(--space-2xs) var(--space-sm) var(--space-sm); }
+.total-form > :not(.field) { grid-column: 1 / -1; margin: 0; }
+.total-form .field { margin: 0; align-content: start; }
+.total-form .field textarea { min-height: 60px; field-sizing: content; }
+.total-form > .help:empty { display: none; }
+.total-form .confirm { flex: 1 1 100%; }
+.total-ask, .total-diff { font-variant-numeric: tabular-nums; }
+.total-diff { display: block; font-size: var(--text-sm); font-weight: 600; }
+.total-form .warn-text { font-weight: 600; }
+.total-form .ch-to { font-weight: 600; }
+.ledger .confirm .total-ask { font-size: var(--text-md); }
+.total-ask .ch-move, .total-lines .ch-move { display: block; overflow-wrap: anywhere; }
+.total-lines { list-style: none; margin: var(--space-2xs) 0 0; padding: 0; display: grid; gap: var(--space-xs); font-size: var(--text-sm); }
+.total-why { display: block; overflow-wrap: anywhere; }
 /* D-170: on phones a choice is one line: its number, its name (the money under it) and its switch */
 @media (max-width: 47.99rem) {
   .ledger.choice-table tbody tr { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto; align-items: center; gap: 0 var(--space-xs); padding: var(--space-3xs) var(--space-xs); }
@@ -1361,11 +1384,16 @@ form.fields.wide .notice { max-width: none; }
   .ledger.choice-table td::before { content: none; }
   .ledger.choice-table td:nth-child(1) { color: var(--ink-muted); font-size: var(--text-xs); }
   .ledger.choice-table td:nth-child(2) { grid-column: 2; grid-row: 1; padding-block: var(--space-2xs); }
-  .ledger.choice-table td:nth-child(3):not(:last-child) { grid-column: 2; grid-row: 2; padding-bottom: var(--space-2xs); color: var(--ink-muted); }
+  .ledger.choice-table td:nth-child(3):not(:last-child) { grid-column: 2 / -1; grid-row: 2; padding-bottom: var(--space-2xs); color: var(--ink-muted); }
   .ledger.choice-table td:last-child { grid-column: 3; grid-row: 1; }
-  .ledger.choice-table td:nth-child(4) { grid-row: 1 / span 2; }
   .ledger.choice-table td:last-child:has(.chip) { max-width: 7rem; padding-block: var(--space-2xs); }
   .choice-panel { padding: var(--space-sm); }
+  .ledger.choice-table td:nth-child(3):not(:last-child) .v { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-2xs); }
+  .choice-table .total-open { padding-inline: var(--space-xs); }
+  .ledger.choice-table td.total-none { display: none; }
+  .ledger.choice-table tbody .total-row { display: block; padding: 0; }
+  .ledger.choice-table .total-row td:first-child { max-width: none; font-size: var(--text-sm); }
+  .ledger.choice-table tbody tr:has(+ .total-row .total-form) { border-bottom-color: transparent; background: var(--tint-blue); }
   .ledger.choice-table td:last-child:has(.confirm, .help) { grid-column: 1 / -1; grid-row: 3; padding-block: var(--space-2xs); }
 }
 .choice-add .help { grid-column: 1 / -1; margin: 0; }

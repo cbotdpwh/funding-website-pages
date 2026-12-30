@@ -133,7 +133,7 @@
   // Only the back office's own word at the start counts: a message that repeats somebody's remark may hold "AUTH:" too (D-192).
   function isAuthError(err) { return /^((Exception|Error):\s*)*AUTH:/.test(String((err && err.message) || err)); }
   // D-127: saves carry a once-key, so sending one again after its answer was lost never saves it twice.
-  var ONCE_ACTIONS = ['saveRequest', 'evaluate', 'saveAllotment', 'saveSaa', 'checklistUpload', 'optionalUpload', 'programUpload', 'decide', 'updateUser', 'requestRole', 'addChoice', 'setChoiceStatus', 'askChange', 'decideChange', 'editRemarks', 'refreshAnswers'];
+  var ONCE_ACTIONS = ['saveRequest', 'evaluate', 'saveAllotment', 'saveSaa', 'checklistUpload', 'optionalUpload', 'programUpload', 'decide', 'updateUser', 'requestRole', 'addChoice', 'setChoiceStatus', 'changeTotal', 'askChange', 'decideChange', 'editRemarks', 'refreshAnswers'];
   // Long work: when it ends while the person is on another tab, this tab's title says so.
   var LONG_ACTIONS = ONCE_ACTIONS.concat(['readProgram', 'readUnitPrices', 'readRequest']);
   var NO_RETRY = ['uploadStart', 'uploadChunk', 'signOut', 'simStart', 'simSeed', 'simStep', 'simFinish'];
@@ -674,7 +674,7 @@
     return ld;
   }
   function listReady(region) { region.setAttribute('aria-busy', 'false'); FWMotion.hush(region, false); }
-  function changeValue(r, v) { return v === '' || v === null || v === undefined ? '(empty)' : r.money ? peso(Number(v)) : v; }
+  function changeValue(r, v) { return r.say ? r.say(v) : v === '' || v === null || v === undefined ? '(empty)' : r.money ? peso(Number(v)) : v; }
   // D-192: said above a list that was fetched again: somebody else was first, or the link of an email is about something already decided.
   function sayOnTop(region, text, link) {
     var note = el('p', { 'class': 'notice warn', role: 'alert', tabindex: '-1' }, text + (link ? ' ' : ''));
@@ -868,7 +868,7 @@
   //    old(words): somebody else was first, so what is on the screen is no longer true: fetch it again and say so (D-192)
   function confirmButtons(box, o) {
     var yes = el('button', { type: 'button', 'class': 'btn ' + (o.careful ? 'stop' : 'primary'), 'aria-describedby': o.ids }, o.yes);
-    var no = el('button', { type: 'button', 'class': 'btn', 'data-cancel': '' }, 'Cancel');
+    var no = el('button', { type: 'button', 'class': 'btn', 'data-cancel': '' }, o.no || 'Cancel');
     var msg = el('p', { 'class': 'help', role: 'status' });
     var grip = null;
     box.appendChild(yes); box.appendChild(no); box.appendChild(msg);
@@ -5380,7 +5380,7 @@
   // back on. Switching off never deletes: old requests keep the name, and new
   // forms stop offering it. Every change is saved and logged by the back office.
   var CHOICE_INTRO = {
-    sources: 'Where the money comes from. The allotment feeds the dashboard meters.',
+    sources: 'Where the money comes from. The dashboard counts with these totals.',
     purposes: 'What a request is for. Each purpose has its own checklist under Checklist items.',
     statuses: 'Where a request stands. The statuses on the path a request follows stay on.',
     checklist: 'The documents each fund purpose needs. A new item gets the next number for its purpose. Adding or switching off an item changes only requests logged after it; older requests keep their own list.',
@@ -5442,7 +5442,7 @@
     call('listChoices').then(function (res) {
       return ld.done().then(function () { return res; });
     }).then(function (res) {
-      var typed = keep.again ? typedChoices(region, keep) : {};
+      var typed = keep.again ? typedChoices(region, keep) : {}, open = keep.again ? openTotals(region, keep) : [];
       listReady(region);
       region.textContent = '';
       region.classList.add('choice-grid'); // two lists side by side on wide screens (D-077: use the whole window)
@@ -5456,6 +5456,7 @@
         var i = $('#' + id, region);
         if (i) { i.value = typed[id]; i.closest('form').setAttribute('data-typed', ''); }
       });
+      open.forEach(function (t) { var b = $('[data-choice="sources-' + t.id + '"] .total-open', region); if (b) b._open(t); });
       if (keep.focus) { var f = $(keep.focus, region); if (f) { f.focus({ preventScroll: true }); FWMotion.glow(f.closest('tr')); } }
     }).catch(function (e) {
       ld.stop();
@@ -5474,6 +5475,13 @@
       $all('input', form).forEach(function (i) { if (i.value.trim()) typed[i.id] = i.value; });
     });
     return typed;
+  }
+
+  // The same for a new total that is being typed. total: the fund whose new total was just saved; old: { id, words } when somebody else was first.
+  function openTotals(region, keep) {
+    return $all('.total-form', region).filter(function (f) { return !f.closest('.leaving') && f._id !== keep.total; }).map(function (f) {
+      return { id: f._id, total: $('input', f).value, why: $('textarea', f).value, typed: f.hasAttribute('data-typed'), say: keep.old && keep.old.id === f._id ? keep.old.words : '' };
+    });
   }
 
   function choicePanel(list, purposes, region, keep) {
@@ -5502,7 +5510,7 @@
       sec.appendChild(f);
     }
 
-    var cols = ['No.', 'Choice'].concat(list.amount ? ['Allotment'] : [], ['On the forms']);
+    var cols = ['No.', 'Choice'].concat(list.amount ? ['Total'] : [], ['On the forms']);
     var table = el('table', { 'class': 'ledger choice-table' });
     table.appendChild(el('caption', { 'class': 'visually-hidden' }, list.title));
     var tr = el('tr');
@@ -5530,7 +5538,12 @@
     var tr = el('tr', { 'data-choice': list.key + '-' + r.id, 'class': r.active ? '' : 'is-off' });
     var c = cell('No.', 'num'); c.v.textContent = '#' + r.id; tr.appendChild(c.td);
     c = cell('Choice'); c.v.textContent = r.name; tr.appendChild(c.td);
-    if (list.amount) { c = cell('Allotment', 'num'); c.v.textContent = r.amount === null || r.amount === undefined ? '—' : peso(r.amount); tr.appendChild(c.td); }
+    if (list.amount) {
+      c = cell('Total', 'num'); c.v.appendChild(el('span', { 'class': 'total-now' }, r.amount === null || r.amount === undefined ? r.written || '—' : peso(r.amount)));
+      if (list.canTotal && !r.locked) c.v.appendChild(totalButton(tr, r, region));
+      if (r.locked && !r.amount) c.td.classList.add('total-none'); // N/A is no fund
+      tr.appendChild(c.td);
+    }
     c = cell('On the forms');
     if (r.locked) {
       c.v.appendChild(el('span', { 'class': 'chip ok' }, 'Always on'));
@@ -5539,6 +5552,149 @@
     tr.appendChild(c.td);
     return tr;
   }
+
+  // ---------- the total of a fund source (Q-103, D-200) ----------
+  // Like a line in a passbook: the old total is never rubbed out; the new one is written under it, with why, who and when.
+  // The row itself opens for the form and folds up again.
+  function totalButton(tr, r, region) {
+    var id = 'tot-' + r.id, row = null, slot = null;
+    var b = el('button', { type: 'button', 'class': 'btn total-open', 'aria-expanded': 'false', 'aria-label': 'Change total of ' + r.name }, 'Change total');
+    function shut() {
+      b.setAttribute('aria-expanded', 'false'); b.removeAttribute('aria-controls');
+      var old = row; row = null;
+      FWMotion.fold(slot, function () { slot.textContent = ''; }, { leave: slot, hold: tr, host: tr.closest('section') });
+      setTimeout(function () { old.remove(); }, 900); // an empty row says nothing to a screen reader
+    }
+    function open(kept) {
+      row = el('tr', { 'class': 'total-row' });
+      slot = el('div', { id: id, 'class': 'total-slot' });
+      row.appendChild(el('td', { colspan: '4' })).appendChild(slot);
+      tr.parentNode.insertBefore(row, tr.nextSibling);
+      b.setAttribute('aria-expanded', 'true'); b.setAttribute('aria-controls', id);
+      var form = totalForm(tr, r, region, kept || null, function () { shut(); focusStill(b); });
+      if (kept) { slot.appendChild(form); return; } // the lists were drawn afresh: it stands open as before
+      FWMotion.fold(slot, function () { slot.appendChild(form); }, { hold: tr, host: tr.closest('section') });
+      var i = $('input', form); focusStill(i); i.select();
+    }
+    b._open = open;
+    b.addEventListener('click', function () { if (row) shut(); else open(); });
+    return b;
+  }
+  function totalWords(n) { return n === null || n === undefined ? 'no total' : typeof n === 'string' ? n : peso(n); } // words: written so in the sheet
+  function totalForm(tr, r, region, kept, cancel) {
+    var id = 'tot-' + r.id, info = null, looking = null, sure = null, gone = false;
+    var form = el('form', { 'class': 'total-form', novalidate: '' });
+    form._id = r.id;
+    var plain = r.amount === null || r.amount === undefined ? '' : peso(r.amount).replace('₱', '');
+    var fa = el('div', { 'class': 'field' });
+    fa.appendChild(el('label', { 'for': id + '-n' }, 'New total in pesos'));
+    var amt = el('input', { id: id + '-n', inputmode: 'decimal', autocomplete: 'off', value: plain, 'aria-describedby': id + '-nh' });
+    fa.appendChild(amt);
+    fa.appendChild(el('p', { 'class': 'help', id: id + '-nh' }, 'Leave it empty if no total is known.'));
+    form.appendChild(fa);
+    var fw = el('div', { 'class': 'field' });
+    fw.appendChild(el('label', { 'for': id + '-w' }, 'Reason for the change'));
+    var why = el('textarea', { id: id + '-w', 'class': 'caps', maxlength: '300', rows: '2', required: '', 'aria-describedby': id + '-wh' });
+    fw.appendChild(why);
+    fw.appendChild(el('p', { 'class': 'help', id: id + '-wh' }, 'Needed: it stays in the log.'));
+    form.appendChild(fw);
+    var acts = el('div', { 'class': 'actions' });
+    var go = el('button', { type: 'submit', 'class': 'btn primary' }, 'Check the change'), no = el('button', { type: 'button', 'class': 'btn' }, 'Cancel');
+    acts.appendChild(go); acts.appendChild(no); form.appendChild(acts);
+    var msg = el('p', { 'class': 'help', role: 'status' }); form.appendChild(msg);
+    var log = el('details', { 'class': 'total-log' }), sum = el('summary', {}, 'Earlier changes'), lines = el('div');
+    log.appendChild(sum); log.appendChild(lines); form.appendChild(log);
+    if (kept) {
+      amt.value = kept.total; why.value = kept.why;
+      if (kept.typed) form.setAttribute('data-typed', '');
+      if (kept.say) { msg.textContent = kept.say; msg.classList.add('error'); }
+    }
+    setTimeout(function () { grow(why); }, 0);
+    lines.appendChild(el('p', { 'class': 'help' }, 'Looking them up…'));
+    function look() {
+      looking = call('fundTotal', r.id).then(function (x) { info = x; drawLog(); return x; });
+      looking.catch(function () { lines.textContent = ''; lines.appendChild(el('p', { 'class': 'help' }, 'The earlier changes could not be read just now.')); });
+      return looking;
+    }
+    function drawLog() {
+      sum.textContent = 'Earlier changes (' + info.count + ')';
+      lines.textContent = '';
+      if (!info.count) { lines.appendChild(el('p', { 'class': 'help' }, 'This total was not changed on this site before.')); return; }
+      var top = info.changes[0].to, now = info.written || info.total;
+      if (top !== now) lines.appendChild(el('p', { 'class': 'help warn-text' }, 'The total now is ' + totalWords(now) + ', not the one in the newest line: a save was cut short, or it was changed in the Google Sheet itself.'));
+      var ul = el('ul', { 'class': 'total-lines' });
+      info.changes.forEach(function (c) {
+        var li = el('li');
+        li.appendChild(el('span', { 'class': 'sub' }, c.when.slice(0, 16) + (c.by ? ' by ' + c.by : '')));
+        li.appendChild(totalMove(c.from, c.to));
+        li.appendChild(el('span', { 'class': 'total-why' }, c.reason || 'No reason recorded'));
+        ul.appendChild(li);
+      });
+      lines.appendChild(ul);
+      if (info.count > info.changes.length) lines.appendChild(el('p', { 'class': 'help' }, 'The newest ' + info.changes.length + ' are shown. The older ones are in the log of the Google Sheet.'));
+    }
+    look();
+    function unsure() { if (sure) sure.remove(); sure = null; go.hidden = no.hidden = false; }
+    function back() { FWMotion.fold(acts, unsure, { leave: sure, host: form, hold: acts }); }
+    form.addEventListener('input', function (e) { grow(why); e.target.removeAttribute('aria-invalid'); if (sure) back(); }); // another figure, another question
+    no.addEventListener('click', function () { gone = true; cancel(); });
+    // While the site checks or saves, the boxes hold still: what is saved is what the question shows, never something typed in between (D-201).
+    function still(on) { amt.readOnly = why.readOnly = on; }
+    function bad(field, words) { msg.textContent = words; msg.classList.add('error'); if (field) { field.setAttribute('aria-invalid', 'true'); field.focus(); } }
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (sure || go.classList.contains('is-progress')) return;
+      msg.textContent = ''; msg.classList.remove('error');
+      var n = typedPesos(amt.value), had = r.amount === undefined ? null : r.amount;
+      if (Math.abs(typedNumber(amt.value)) >= 1e12) { bad(amt, 'This total is too large: it must stay under 1,000,000,000,000 pesos.'); return; }
+      if (n !== null && !(n >= 0)) { bad(amt, 'This amount cannot be read with certainty. ' + AMOUNT_HOW); return; }
+      if (n === had) { bad(amt, had === null ? 'Type the new total.' : 'This is the total it has now. Type the new one.'); return; }
+      if ((why.value.toUpperCase().match(/[A-Z0-9À-ÖØ-Þ]/g) || []).length < 3) { bad(why, 'Write why the total changes, for example TYPING ERROR or FUND WAS TOPPED UP.'); return; }
+      // What is already approved from this fund belongs in the question, as it is now and not as it was when the row was opened.
+      var bar = FWMotion.progress(go, 'Checking…'), total = amt.value, reason = why.value;
+      still(true);
+      (info ? look() : looking || look()).then(function () { still(false); bar.reset(); if (!gone && form.isConnected) ask(n, total, reason); })
+        .catch(function (err) { still(false); bar.fail(); looking = null; tell(msg, err); });
+    });
+    function ask(n, total, reason) {
+      if ((info.total === null) !== (r.amount === null) || (info.total !== null && info.total !== r.amount)) { wasOld('The total of ' + r.name + ' changed while your page was open. It is now ' + totalWords(info.total) + '.'); return; }
+      var q = id + '-q', had = r.amount, asked;
+      sure = el('div', { 'class': 'confirm', role: 'group', 'aria-labelledby': q });
+      asked = el('p', { id: q }, 'Change the total of '); asked.appendChild(el('strong', {}, r.name)); asked.appendChild(document.createTextNode('?')); sure.appendChild(asked);
+      var move = el('p', { 'class': 'total-ask', id: q + 'm' }); move.appendChild(totalMove(info.written || had, n));
+      if (n !== null && had !== null) move.appendChild(el('span', { 'class': 'total-diff' }, peso(Math.abs(n - had)) + (n > had ? ' more' : ' less')));
+      sure.appendChild(move);
+      var far = n && had && (n / had >= 9.5 || had / n >= 9.5), // a zero too many or too few, also when a centavo or two differs
+         over = n === null ? 0 : info.approved - n;
+      if (far) sure.appendChild(el('p', { 'class': 'help warn-text', id: q + 'f' }, 'The new total is ' + (n > had ? 'about ten times the old one, or more' : 'about a tenth of the old one, or less') + '. Count the zeros once more.'));
+      sure.appendChild(el('p', { 'class': 'help' + (over > 0 || n === null ? ' warn-text' : ''), id: q + 'a' }, n === null
+        ? (info.approved ? peso(info.approved) + ' is already allotted from this fund (approved for SAA). ' : '') + 'Without a total it no longer counts in “Funds left” on the dashboard, and nobody is warned when more is approved than the fund has.'
+        : !info.approved ? 'Nothing is allotted from this fund yet.'
+        : peso(info.approved) + ' is already allotted from this fund (approved for SAA), so ' + (over > 0 ? 'it would be ' + peso(over) + ' over its total.' : peso(-over) + ' would be left.')));
+      var pair = confirmButtons(sure, {
+        yes: 'Yes, change it', ids: [q, q + 'm'].concat(far ? q + 'f' : [], q + 'a').join(' '), busy: 'Saving…', done: 'Changed', no: 'Go back and correct',
+        cancel: function () { back(); focusStill(go); },
+        send: function () {
+          still(true);
+          return call('changeTotal', { id: r.id, total: total, reason: reason, shown: had === undefined ? null : had }).catch(function (e) { still(false); throw e; });
+        },
+        after: function (res) {
+          form.removeAttribute('data-typed'); // saved: leaving now loses nothing
+          choicesChanged();
+          toast('The total of ' + res.name + ' is now ' + totalWords(res.total) + '. Saved and logged.');
+          loadChoices(region, { again: true, total: r.id, focus: '[data-choice="sources-' + r.id + '"] .total-open' });
+        },
+        old: wasOld
+      });
+      // hold: the page follows the question, not the top of the row, so on a small phone both answers stand above the menu
+      FWMotion.fold(acts, function () { go.hidden = no.hidden = true; acts.appendChild(sure); }, { host: form, hold: acts });
+      focusStill(pair.no);
+    }
+    // Somebody else changed it meanwhile: the lists are read afresh and what was typed here stays.
+    function wasOld(words) { choicesChanged(); loadChoices(region, { again: true, old: { id: r.id, words: oldWords(words) }, focus: '#' + id + '-n' }); }
+    return form;
+  }
+  function totalMove(from, to) { return changeMove({ say: totalWords }, from, to); }
 
   // An on/off switch, like the panel in Chaste's picture. Switching off asks
   // first, in place; switching back on is safe, so it saves at once.
@@ -5601,7 +5757,7 @@
     var amt = null;
     if (list.amount) {
       var fa = el('div', { 'class': 'field' });
-      fa.appendChild(el('label', { 'for': nid + '-amt' }, 'Allotment in pesos (optional)'));
+      fa.appendChild(el('label', { 'for': nid + '-amt' }, 'Total in pesos (optional)'));
       amt = el('input', { id: nid + '-amt', inputmode: 'decimal', autocomplete: 'off' });
       fa.appendChild(amt);
       form.appendChild(fa);
@@ -5621,6 +5777,7 @@
       if (pick) item.purposeId = Number(pick.value);
       var bar = FWMotion.progress(b, 'Adding…');
       call('addChoice', list.key, item).then(function (res) { return bar.done('Added').then(function () { return res; }); }).then(function (res) {
+        form.removeAttribute('data-typed');
         choicesChanged();
         toast('Added ' + res.name + (pick ? ' to ' + pick.options[pick.selectedIndex].text : '') + '. Saved and logged.');
         loadChoices(region, { again: true, purpose: pick ? Number(pick.value) : null, focus: '#' + nid, added: list.key });
