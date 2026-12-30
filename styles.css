@@ -574,6 +574,7 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
 .ledger tbody tr:last-child td { border-bottom: 0; }
 .ledger td.num, .ledger td.date { font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
 .ledger td .sub { display: block; color: var(--ink-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.ledger td .sub.why { max-width: 32ch; } /* a note never takes the room of the names and addresses beside it (D-192) */
 .ledger td.num .sub { white-space: normal; max-width: 22ch; margin-left: auto; }
 .ledger tbody tr td { transition: background-color var(--dur-fast) var(--ease-out); }
 .ledger tbody tr:not(.skeleton):hover td { background: var(--thead); }
@@ -619,8 +620,8 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
   .ledger .share { width: 40%; }
   .bar-inner { gap: var(--space-xs); }
   /* D-170: the seal, the account and Sign out share one line on a phone; the email is on the front page */
-  .bar-inner { flex-wrap: nowrap; }
-  .brand { min-width: 0; }
+  .bar-inner { flex-wrap: wrap; }
+  .brand { flex: 1 1 min-content; } /* as wide as its longest word at least: with very big letters the account goes to a line of its own, never over the name (D-192) */
   .brand img { width: 40px; height: 40px; }
   .brand-text b { font-size: var(--text-md); }
   .brand-text span { display: none; }
@@ -633,7 +634,7 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
   .dock { left: 0; right: 0; bottom: 0; transform: none; max-width: none; border-radius: 0; padding: var(--space-2xs) max(var(--space-xs), env(safe-area-inset-right)) calc(var(--space-2xs) + env(safe-area-inset-bottom)) max(var(--space-xs), env(safe-area-inset-left)); }
   .dock .nav { justify-content: center; }
   .dock .nav > li { flex: 1 1 auto; max-width: 8rem; }
-  .dock .nav > li > :is(a, button) { display: flex; flex-direction: column; justify-content: center; gap: var(--space-3xs); width: 100%; min-height: 52px; padding-inline: var(--space-3xs); border-radius: var(--radius-panel); font-size: var(--text-xs); }
+  .dock .nav > li > :is(a, button) { display: flex; flex-direction: column; justify-content: center; gap: var(--space-3xs); width: 100%; min-height: 52px; padding-inline: var(--space-3xs); border-radius: var(--radius-panel); font-size: min(var(--text-xs), 4.6vw); } /* 4.6vw: with very big letters the words grow as far as they fit, and are never cut (D-192) */
   .dock .nav > li > :is(a, button) .icon { width: 20px; height: 20px; }
   /* the admin pages open as a small list above "More" */
   .dock .more, .dock .more-btn { position: relative; }
@@ -654,6 +655,7 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
   .ledger tr.focus td:first-child { box-shadow: none; }
   .ledger tr.focus { box-shadow: inset 3px 0 0 var(--dpwh-navy); }
   .ledger.list .chip.dot { white-space: normal; } /* a long status wraps instead of being cut at the edge */
+  .ledger.list td.nil { display: none; } /* a line with nothing in it is left out of a slip (D-192) */
   .ledger.compact thead { position: static; width: auto; height: auto; clip-path: none; }
 }
 @media (max-width: 24rem) { .pane { padding-inline: 10px; } .pane h2 { letter-spacing: -0.025em; } } /* so "Projects missing documents" fits on two lines (D-181) */
@@ -675,7 +677,6 @@ body[data-view="signin"] main { padding-bottom: var(--space-xl); }
   .stand li { background: var(--surface); }
   .stand li :is(b, span) { color: var(--ink) !important; }
   .tile, .pane, .pane-more, .ledger, .empty, .panel { box-shadow: none; break-inside: avoid; animation: none; }
-  .meter > span { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
 
 /* ---- page entrance: a short fade and 6px rise (Q-029), nothing on later updates ---- */
@@ -1608,6 +1609,7 @@ button:disabled[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 .btn.hold .hold-lit { display: grid; place-items: center; position: absolute; inset: -1px; background: var(--rose-ink); color: var(--cream); clip-path: inset(0 100% 0 0); pointer-events: none; }
 .btn.hold.is-holding, .btn.hold.is-holding:active { transform: scale(0.97); }
 .confirm > .help:empty { min-height: 0; }
+.sign-here { margin-top: var(--space-2xs); min-height: 44px; } /* the sign-in button, brought to the form that is waiting (D-192) */
 .confirm .linkish { white-space: normal; text-align: left; min-height: 24px; }
 
 /* ---- the menu's lit pill: a second, lit copy of the menu seen through a sliding pill-shaped window ---- */
@@ -1639,7 +1641,7 @@ button:disabled[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 .refreshing { opacity: 0.55; transition: opacity var(--dur-base) var(--ease-out) 120ms; }
 .just-saved { position: relative; isolation: isolate; }
 .just-saved.fund-card::after { border-radius: var(--radius-panel); }
-.hold-help { width: 0; min-width: 100%; } /* its words never make a table column wider or narrower while the button is held */
+.hold-help, .hold-other { width: 0; min-width: 100%; } /* its words never make a table column wider or narrower while the button is held */
 .saved-head:focus-visible { outline: none; } /* a heading the site itself brought into view; the glow shows where it is */
 .just-saved::after { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: var(--radius-input); background: var(--pastel-mint); opacity: 0; pointer-events: none; animation: saved-glow 2000ms var(--ease-out) both; }
 tr.just-saved::after { content: none; }
@@ -1653,4 +1655,11 @@ tr.just-saved > td { animation: saved-row 2000ms var(--ease-out) both; }
 @keyframes toast-tick { from { stroke-dashoffset: 26; } to { stroke-dashoffset: 0; } }
 .doc-full[open] { animation: full-in 260ms var(--ease-out) both; }
 @keyframes full-in { from { opacity: 0; transform: scale(0.98); } }
-@media print { .btn-fill, .hold-lit, .dock-lit { display: none !important; } }
+@media print {
+  .btn-fill, .hold-lit, .dock-lit { display: none !important; }
+  /* D-192: printers leave out coloured areas, so bars ask for theirs, and a document that is in has a drawn tick in its ring */
+  :is(.meter, .hbar, .doc-meter, .kmeter), :is(.meter, .doc-meter, .kmeter) > span { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .row-mark { border-color: var(--ink-muted); }
+  .row-mark.is-in { border-color: var(--ink); background: none; }
+  .row-mark.is-in::before { border-color: var(--ink); }
+}

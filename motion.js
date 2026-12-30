@@ -99,18 +99,24 @@
   // For a step that closes, removes or deletes: like the button on a water dispenser, it works only while it is held, and
   // letting go early stops it. Mouse, finger, pen, Space and Enter all hold. Someone who cannot hold a button, or whose
   // screen reader can only "press", gets two separate presses instead.
-  // o: plain (the words of the two-press button), hint (where the help shows), help (its first words), confirm()
+  // o: alone (no Cancel stands beside the button), plain (the words of the two-press button), hint (where the help shows), help (its first words), confirm()
   function hold(btn, o) {
     var word = wordOf(btn), idle = word.textContent;
     var lit = make('hold-lit'), litWord = make('btn-word', idle);
     lit.appendChild(litWord); btn.appendChild(lit);
     btn.classList.add('hold');
-    var timer = null, fill = null, t0 = 0, spent = false, plain = false, turned = 0, touched = 0, tapWay = null, place = null;
+    var timer = null, fill = null, t0 = 0, spent = false, plain = false, turned = 0, touched = 0, place = null;
     var HELP = o.help || 'Press and hold until the button fills. Let go early and nothing changes.';
     // The help line keeps its height while its words change, so the button never moves away from the finger (styles.css .hold-help).
     function hint(text) { o.hint.style.minHeight = o.hint.offsetHeight + 'px'; o.hint.textContent = text; o.hint.classList.remove('error'); }
     o.hint.classList.add('hold-help');
     hint(HELP);
+    // The other way stands there from the start and after a save that failed, not only once somebody has let go too early (D-192).
+    var other = document.createElement('p'), tapWay = other.appendChild(document.createElement('button'));
+    other.className = 'help hold-other';
+    tapWay.type = 'button'; tapWay.className = 'linkish'; tapWay.textContent = 'I cannot hold it: use a second press';
+    tapWay.addEventListener('click', function () { twoPresses(); btn.focus(); });
+    o.hint.parentNode.insertBefore(other, o.hint.nextSibling);
 
     function begin(e) {
       if (spent || plain || timer) return;
@@ -130,13 +136,7 @@
       var left = 100 - Math.min(1, (Date.now() - t0) / HOLD_MS) * 100;
       if (fill) { fill.cancel(); fill = null; }
       move(lit, [{ clipPath: 'inset(0 ' + left + '% 0 0)' }, { clipPath: 'inset(0 100% 0 0)' }], { duration: 260, easing: OUT });
-      hint('You let go early, so nothing changed. Hold until the button is full. ');
-      if (!tapWay) {
-        tapWay = document.createElement('button');
-        tapWay.type = 'button'; tapWay.className = 'linkish'; tapWay.textContent = 'I cannot hold it: use a second press';
-        tapWay.addEventListener('click', function () { twoPresses(); btn.focus(); });
-      }
-      o.hint.appendChild(tapWay);
+      hint('You let go early, so nothing changed. Hold until the button is full.');
     }
     function finish() {
       timer = null;
@@ -144,15 +144,15 @@
       spent = true;
       btn.classList.remove('is-holding');
       if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) { /* not on this device */ } }
-      hint('');
+      hint(''); other.style.visibility = 'hidden'; // its line stays, so nothing below jumps
       o.confirm();
     }
     function twoPresses() {
       if (plain || spent) return;
-      plain = true; turned = Date.now();
+      plain = true; turned = Date.now(); other.style.visibility = 'hidden';
       btn.classList.remove('hold');
       word.textContent = o.plain;
-      hint('Press “' + o.plain + '” to go on, or Cancel.');
+      hint('Press “' + o.plain + '” to go on' + (o.alone ? '.' : ', or Cancel.')); // alone: there is no Cancel beside it (D-192)
     }
 
     btn.addEventListener('pointerdown', function (e) { touched = Date.now(); if (e.button === 0 && e.isPrimary !== false) begin(e); });
@@ -187,7 +187,7 @@
     });
     return {
       /** The save did not go through: the button waits to be held again. */
-      again: function () { spent = false; if (fill) { fill.cancel(); fill = null; } if (!plain) btn.classList.add('hold'); word.textContent = plain ? o.plain : idle; },
+      again: function () { spent = false; other.style.visibility = plain ? 'hidden' : ''; if (fill) { fill.cancel(); fill = null; } if (!plain) btn.classList.add('hold'); word.textContent = plain ? o.plain : idle; },
       stop: letGo
     };
   }
@@ -588,6 +588,13 @@
     way.key = o.key || nodes[0] || held; way.back = nodes.length === 1 || !!o.key;
     way.spot = o.spot || function () { return held.getBoundingClientRect().top; }; way.at = o.at === undefined ? way.spot() : o.at;
     var calm = still() || !window.requestAnimationFrame || !host.animate, high = o.high === undefined ? tall(host) : o.high, above = host.getBoundingClientRect().top, ghost = null;
+    // One that still moves right beside this one leans on the same neighbours, and each would put back what the other had changed:
+    // a field stayed half open for good (D-192). So this one takes the other's parts along from where they stand.
+    var near = folds.filter(function (f) { return f.nodes.some(function (n) { return nodes.some(function (m) { return m !== n && m.parentNode === n.parentNode; }); }); });
+    near.forEach(function (f) {
+      if (f.shuts) { f.end(); return; }
+      f.nodes.forEach(function (n) { if (!nodes.some(function (m) { return m === n || m.contains(n) || n.contains(m); })) nodes.push(n); });
+    });
     var list = nodes.map(function (n) {
       var on = shown(n);
       if (on) seen = seen.concat([].filter.call(n.querySelectorAll('*'), shown));
@@ -623,7 +630,7 @@
     if (calm) { next.start().end(); return true; }
 
     var way1 = Math.max.apply(null, list.map(function (p) { return Math.abs(p.b - p.a); })), opens = end > high;
-    var ms = Math.min(FOLD.most, FOLD.least + way1 * FOLD.each) / (opens ? 1 : FOLD.back), me = { nodes: list.map(function (p) { return p.n; }), q: 0, ride: next }, u = 0, last = null, plays = [], back = [], spare = null, hostCss = '';
+    var ms = Math.min(FOLD.most, FOLD.least + way1 * FOLD.each) / (opens ? 1 : FOLD.back), me = { nodes: list.map(function (p) { return p.n; }), q: 0, ride: next, shuts: !!o.undo }, u = 0, last = null, plays = [], back = [], spare = null, hostCss = '';
     function when(p, y) { // the moment its lower edge passes this height
       var t = 0, up = p.b > p.a;
       y = up ? Math.min(y, p.b - Math.max(6, (p.b - p.a) * 0.06)) : y;
